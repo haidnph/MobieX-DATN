@@ -92,11 +92,11 @@ class AdminDashboardStatsTest extends TestCase
 
     public function test_admin_can_view_settled_revenue_and_stock_alerts(): void
     {
-        // 1. Paid & confirmed order: 10,000,000 -> Should count towards settled revenue
-        $this->createOrder('paid', 'confirmed', 10000000);
+        // 1. Paid & completed (delivered) order: 10,000,000 -> Should count towards settled revenue
+        $this->createOrder('paid', 'delivered', 10000000);
 
-        // 2. Paid & delivered order: 5,000,000 -> Should count
-        $this->createOrder('paid', 'delivered', 5000000);
+        // 2. Paid & completed (received) order: 5,000,000 -> Should count
+        $this->createOrder('paid', 'received', 5000000);
 
         // 3. Paid but cancelled order: 3,000,000 -> Should NOT count towards revenue
         $this->createOrder('paid', 'cancelled', 3000000);
@@ -192,8 +192,11 @@ class AdminDashboardStatsTest extends TestCase
         $order1 = $this->createOrder('paid', 'delivered', 10000000);
         $order1->update(['payment_method' => 'vnpay']);
 
-        $order2 = $this->createOrder('paid', 'confirmed', 6000000);
+        $order2 = $this->createOrder('paid', 'delivered', 6000000);
         $order2->update(['payment_method' => 'momo']);
+
+        $order3 = $this->createOrder('paid', 'confirmed', 4000000);
+        $order3->update(['payment_method' => 'zalopay']);
 
         $response = $this->actingAs($this->adminUser, 'sanctum')
             ->getJson('/api/admin/dashboard/stats');
@@ -225,7 +228,7 @@ class AdminDashboardStatsTest extends TestCase
         $data = $response->json('data');
         $this->assertEquals(16000000, $data['total_revenue']);
         $this->assertEquals(8000000, $data['average_order_value']);
-        $this->assertEquals(1, $data['order_status_distribution']['delivered']['count']);
+        $this->assertEquals(2, $data['order_status_distribution']['delivered']['count']);
         $this->assertEquals(1, $data['order_status_distribution']['confirmed']['count']);
 
         // Check revenue chart summary for 30 days

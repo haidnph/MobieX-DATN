@@ -1316,9 +1316,24 @@ Route::prefix('admin')
             )->name('dashboard.stats');
 
             Route::get(
+                '/dashboard/summary',
+                [AdminDashboardController::class, 'summary'],
+            )->name('dashboard.summary');
+
+            Route::get(
                 '/dashboard/revenue-chart',
                 [AdminDashboardController::class, 'revenueChart'],
             )->name('dashboard.revenue-chart');
+
+            Route::get(
+                '/dashboard/top-products',
+                [AdminDashboardController::class, 'topProducts'],
+            )->name('dashboard.top-products');
+
+            Route::get(
+                '/dashboard/order-status',
+                [AdminDashboardController::class, 'orderStatusDistribution'],
+            )->name('dashboard.order-status');
         });
 
         // Admin Spec Definition Management

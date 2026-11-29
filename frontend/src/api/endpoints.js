@@ -130,7 +130,10 @@ const EP = {
 
   // ── Admin: Dashboard ──────────────────────────────────
   ADMIN_DASHBOARD_STATS: '/admin/dashboard/stats',
+  ADMIN_DASHBOARD_SUMMARY: '/admin/dashboard/summary',
   ADMIN_DASHBOARD_REVENUE_CHART: '/admin/dashboard/revenue-chart',
+  ADMIN_DASHBOARD_TOP_PRODUCTS: '/admin/dashboard/top-products',
+  ADMIN_DASHBOARD_ORDER_STATUS: '/admin/dashboard/order-status',
 
   // ── Admin: Products ───────────────────────────────────
   ADMIN_PRODUCTS: '/admin/products',

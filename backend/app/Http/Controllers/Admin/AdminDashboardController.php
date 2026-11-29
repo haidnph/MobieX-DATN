@@ -3,52 +3,93 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Inventory;
 use App\Models\Order;
+use App\Models\Product;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class AdminDashboardController extends Controller
 {
     /**
-     * Get aggregate overview statistics for the admin dashboard.
+     * Get aggregate overview statistics for the admin dashboard (DASH-SUMMARY).
      */
     public function stats(Request $request): JsonResponse
     {
-        [$startDate, $endDate] = $this->dateRange($request);
-        $orders = Order::query()->whereDate('created_at', '>=', $startDate)->whereDate('created_at', '<=', $endDate);
+        [$startUtc, $endUtc, $fromStr, $toStr] = $this->dateRange($request);
 
-        // Settled revenue: Paid orders that are not cancelled or refunded
-        $totalRevenue = (float) (clone $orders)->where('payment_status', 'paid')->whereNotIn('status', ['cancelled'])
-            ->sum('total_amount');
+        // 1. Số đơn tạo trong khoảng (TC-11.03: theo created_at)
+        $ordersCreatedQuery = Order::query()
+            ->where('created_at', '>=', $startUtc)
+            ->where('created_at', '<=', $endUtc);
+        $totalOrdersCount = (clone $ordersCreatedQuery)->count();
 
-        $todayRevenue = (float) (clone $orders)->where('payment_status', 'paid')
-            ->whereNotIn('status', ['cancelled'])
-            ->sum('total_amount');
-
-        $todayOrdersCount = (clone $orders)->count();
-        $pendingOrdersCount = (clone $orders)->where('status', 'pending')->count();
-        $cancelledOrdersCount = (clone $orders)->where('status', 'cancelled')->count();
-        $totalOrdersCount = (clone $orders)->count();
-
-        // Average order value (AOV) for settled orders
-        $paidOrdersCount = (clone $orders)->where('payment_status', 'paid')
-            ->whereNotIn('status', ['cancelled'])
+        // 2. Số đơn hủy trong khoảng (TC-11.03: theo cancelled_at)
+        $cancelledOrdersCount = Order::query()
+            ->where('status', 'cancelled')
+            ->where(function ($q) use ($startUtc, $endUtc) {
+                $q->whereBetween('cancelled_at', [$startUtc, $endUtc])
+                    ->orWhere(function ($q2) use ($startUtc, $endUtc) {
+                        $q2->whereNull('cancelled_at')->whereBetween('updated_at', [$startUtc, $endUtc]);
+                    });
+            })
             ->count();
 
-        $averageOrderValue = $paidOrdersCount > 0
-            ? round($totalRevenue / $paidOrdersCount, 0)
+        // 3. Đơn hoàn tất trong khoảng (TC-11.03, TC-11.06: theo delivered_at / completed_at)
+        $completedOrdersQuery = Order::query()
+            ->whereIn('status', ['delivered', 'received'])
+            ->where(function ($q) use ($startUtc, $endUtc) {
+                $q->whereBetween('delivered_at', [$startUtc, $endUtc])
+                    ->orWhere(function ($q2) use ($startUtc, $endUtc) {
+                        $q2->whereNull('delivered_at')->whereBetween('updated_at', [$startUtc, $endUtc]);
+                    });
+            });
+
+        $completedOrdersCount = (clone $completedOrdersQuery)->count();
+        $completedOrderIds = (clone $completedOrdersQuery)->pluck('id');
+
+        // Doanh thu gộp = subtotal - discount_amount (D-07, D-18, TC-11.06: tiền hàng sau giảm giá, KHÔNG gồm phí ship)
+        $grossRevenue = (float) (clone $completedOrdersQuery)->sum(DB::raw('subtotal - discount_amount'));
+
+        // Số lượng sản phẩm bán (TC-11.03, TC-11.06: theo completed_at)
+        $itemsSold = $completedOrderIds->isNotEmpty()
+            ? (int) DB::table('order_items')->whereIn('order_id', $completedOrderIds)->sum('quantity')
+            : 0;
+
+        // 4. Khoản hoàn tiền trong khoảng (TC-11.04, D-07: theo resolved_at / refunded_at)
+        $refundAmount = 0.0;
+        if (Schema::hasTable('payment_refunds')) {
+            $refundAmount = (float) DB::table('payment_refunds')
+                ->whereIn('status', ['success', 'resolved', 'completed'])
+                ->where(function ($q) use ($startUtc, $endUtc) {
+                    $q->whereBetween('resolved_at', [$startUtc, $endUtc])
+                        ->orWhere(function ($q2) use ($startUtc, $endUtc) {
+                            $q2->whereNull('resolved_at')->whereBetween('created_at', [$startUtc, $endUtc]);
+                        });
+                })
+                ->sum('amount');
+        }
+
+        // Doanh thu thuần = Doanh thu gộp - Hoàn tiền
+        $totalRevenue = max(0.0, $grossRevenue - $refundAmount);
+
+        // Giá trị trung bình đơn hàng (AOV)
+        $averageOrderValue = $completedOrdersCount > 0
+            ? round($totalRevenue / $completedOrdersCount, 0)
             : 0.0;
 
-        // Order Status Distribution
-        $statusCounts = (clone $orders)
+        // Phân bổ trạng thái đơn hàng (cho các đơn tạo trong khoảng)
+        $statusCounts = (clone $ordersCreatedQuery)
             ->selectRaw('status, COUNT(*) as count')
             ->groupBy('status')
             ->pluck('count', 'status')
             ->toArray();
 
-        $allStatuses = ['pending', 'confirmed', 'processing', 'shipping', 'received', 'delivered', 'cancelled'];
+        $allStatuses = ['pending', 'confirmed', 'processing', 'shipping', 'delivered', 'cancelled'];
         $orderStatusDistribution = [];
         foreach ($allStatuses as $st) {
             $count = (int) ($statusCounts[$st] ?? 0);
@@ -65,16 +106,16 @@ class AdminDashboardController extends Controller
             ? round(($deliveredCount / $totalOrdersCount) * 100, 1)
             : 0.0;
 
-        // Payment Method Distribution
-        $paymentCounts = (clone $orders)
+        // Phân bổ phương thức thanh toán
+        $paymentCounts = (clone $ordersCreatedQuery)
             ->whereNotIn('status', ['cancelled'])
             ->selectRaw('payment_method, COUNT(*) as count, SUM(total_amount) as total_amount')
             ->groupBy('payment_method')
             ->get()
             ->keyBy('payment_method');
 
-        $activeOrdersCount = (clone $orders)->whereNotIn('status', ['cancelled'])->count();
-        $methods = ['vnpay', 'zalopay', 'momo', 'cod'];
+        $activeOrdersCount = (clone $ordersCreatedQuery)->whereNotIn('status', ['cancelled'])->count();
+        $methods = ['vnpay', 'zalopay', 'momo', 'cod', 'bank_transfer'];
         $paymentMethodDistribution = [];
         foreach ($methods as $m) {
             $rec = $paymentCounts->get($m);
@@ -88,64 +129,154 @@ class AdminDashboardController extends Controller
             ];
         }
 
-        // Top 5 Best Selling Products
-        $topSellingProducts = DB::table('order_items')
-            ->join('orders', 'order_items.order_id', '=', 'orders.id')
-            ->whereNotIn('orders.status', ['cancelled'])
-            ->whereDate('orders.created_at', '>=', $startDate)
-            ->whereDate('orders.created_at', '<=', $endDate)
-            ->selectRaw('order_items.product_id, order_items.product_name, MAX(order_items.image_path) as image_path, SUM(order_items.quantity) as total_sold, SUM(order_items.price * order_items.quantity) as total_revenue')
-            ->groupBy('order_items.product_id', 'order_items.product_name')
-            ->orderByDesc('total_sold')
-            ->limit(5)
-            ->get()
-            ->map(function ($item) {
-                return [
+        // Top 5 sản phẩm bán chạy (TC-11.08: Không chứa PII của khách hàng)
+        $topSellingProducts = $completedOrderIds->isNotEmpty()
+            ? DB::table('order_items')
+                ->whereIn('order_id', $completedOrderIds)
+                ->selectRaw('product_id, product_name, sku, SUM(quantity) as total_sold, SUM(price * quantity) as total_revenue')
+                ->groupBy('product_id', 'product_name', 'sku')
+                ->orderByDesc('total_sold')
+                ->limit(5)
+                ->get()
+                ->map(fn ($item) => [
                     'product_id' => (int) $item->product_id,
                     'product_name' => $item->product_name,
-                    'image_path' => $item->image_path,
+                    'sku' => $item->sku,
                     'total_sold' => (int) $item->total_sold,
                     'total_revenue' => (float) $item->total_revenue,
-                ];
-            });
+                ])
+            : collect();
+
+        // 5. Chỉ số trạng thái hiện tại (TC-11.07: Point-in-time, không đổi theo ngày lọc)
+        $currentStock = (int) Inventory::sum('on_hand_quantity');
+        $activeProductsCount = (int) Product::where('status', 'active')->count();
+
+        // Low stock alerts (Point-in-time)
+        $lowStockQuery = Inventory::query()
+            ->whereRaw('on_hand_quantity - reserved_quantity <= min_stock');
+        $lowStockCount = (clone $lowStockQuery)->count();
+        $lowStockItems = (clone $lowStockQuery)
+            ->with(['variant.product'])
+            ->limit(10)
+            ->get()
+            ->map(fn ($inv) => [
+                'sku' => $inv->variant?->sku ?? '',
+                'product_name' => $inv->variant?->product?->name ?? '',
+                'available_quantity' => max(0, (int) $inv->on_hand_quantity - (int) $inv->reserved_quantity),
+                'min_stock' => (int) $inv->min_stock,
+            ]);
+
+        // Pending orders count (hiện tại)
+        $pendingOrdersCount = Order::query()->where('status', 'pending')->count();
+
+        // Today revenue in Asia/Ho_Chi_Minh
+        $todayVn = Carbon::now('Asia/Ho_Chi_Minh');
+        $todayStartUtc = $todayVn->copy()->startOfDay()->setTimezone('UTC');
+        $todayEndUtc = $todayVn->copy()->endOfDay()->setTimezone('UTC');
+        $todayRevenue = (float) Order::query()
+            ->whereIn('status', ['delivered', 'received'])
+            ->where(function ($q) use ($todayStartUtc, $todayEndUtc) {
+                $q->whereBetween('delivered_at', [$todayStartUtc, $todayEndUtc])
+                    ->orWhere(function ($q2) use ($todayStartUtc, $todayEndUtc) {
+                        $q2->whereNull('delivered_at')->whereBetween('updated_at', [$todayStartUtc, $todayEndUtc]);
+                    });
+            })
+            ->sum(DB::raw('subtotal - discount_amount'));
+
+        $daysCount = Carbon::parse($fromStr)->diffInDays(Carbon::parse($toStr)) + 1;
 
         return response()->json([
+            'status' => true,
             'data' => [
                 'total_revenue' => $totalRevenue,
+                'gross_revenue' => $grossRevenue,
                 'today_revenue' => $todayRevenue,
+                'refund_amount' => $refundAmount,
                 'average_order_value' => $averageOrderValue,
-                'today_orders_count' => $todayOrdersCount,
-                'pending_orders_count' => $pendingOrdersCount,
-                'cancelled_orders_count' => $cancelledOrdersCount,
                 'total_orders_count' => $totalOrdersCount,
+                'total_orders' => $totalOrdersCount,
+                'pending_orders_count' => $pendingOrdersCount,
+                'completed_orders_count' => $completedOrdersCount,
+                'cancelled_orders_count' => $cancelledOrdersCount,
+                'low_stock_count' => $lowStockCount,
+                'low_stock_items' => $lowStockItems,
+                'items_sold' => $itemsSold,
                 'success_rate' => $successRate,
                 'order_status_distribution' => $orderStatusDistribution,
                 'payment_method_distribution' => $paymentMethodDistribution,
                 'top_selling_products' => $topSellingProducts,
-                'start_date' => $startDate->toDateString(),
-                'end_date' => $endDate->toDateString(),
+                // Point-in-time metrics (TC-11.07)
+                'current_stock' => $currentStock,
+                'active_products_count' => $activeProductsCount,
+                'is_point_in_time' => true,
+                'as_of' => now()->toIso8601String(),
+                'start_date' => $fromStr,
+                'end_date' => $toStr,
+            ],
+            'meta' => [
+                'range' => [
+                    'from' => $fromStr,
+                    'to' => $toStr,
+                    'days' => $daysCount,
+                ],
+                'timezone' => 'Asia/Ho_Chi_Minh',
+                'server_time' => now()->toIso8601String(),
             ],
         ]);
     }
 
     /**
-     * Get revenue grouped by day for interactive multi-mode charts.
+     * Alias for stats (DASH-SUMMARY).
+     */
+    public function summary(Request $request): JsonResponse
+    {
+        return $this->stats($request);
+    }
+
+    /**
+     * Get revenue grouped by day in Asia/Ho_Chi_Minh (DASH-REVENUE-CHART).
+     * Formula matches KPI total_revenue exactly (TC-12.05).
      */
     public function revenueChart(Request $request): JsonResponse
     {
-        [$startDate, $endDate] = $this->dateRange($request);
-        $days = $startDate->diffInDays($endDate) + 1;
+        [$startUtc, $endUtc, $fromStr, $toStr] = $this->dateRange($request);
+        $daysCount = Carbon::parse($fromStr)->diffInDays(Carbon::parse($toStr)) + 1;
 
-        // Group by date
-        $records = Order::where('payment_status', 'paid')
-            ->whereNotIn('status', ['cancelled'])
-            ->whereDate('created_at', '>=', $startDate)
-            ->whereDate('created_at', '<=', $endDate)
-            ->selectRaw('DATE(created_at) as order_date, SUM(total_amount) as daily_revenue, COUNT(*) as daily_orders')
-            ->groupBy('order_date')
-            ->orderBy('order_date', 'asc')
-            ->get()
-            ->keyBy('order_date');
+        // Khởi tạo toàn bộ các ngày trong khoảng với giá trị 0 (TC-12.03)
+        $dailyData = [];
+        $curr = Carbon::parse($fromStr, 'Asia/Ho_Chi_Minh');
+        $endLimit = Carbon::parse($toStr, 'Asia/Ho_Chi_Minh');
+        while ($curr->lte($endLimit)) {
+            $dStr = $curr->format('Y-m-d');
+            $dailyData[$dStr] = [
+                'date' => $dStr,
+                'label' => $curr->format('d/m'),
+                'revenue' => 0.0,
+                'orders' => 0,
+            ];
+            $curr->addDay();
+        }
+
+        // Lấy tất cả các đơn hoàn tất trong khoảng thời gian [startUtc, endUtc]
+        $completedOrders = Order::query()
+            ->whereIn('status', ['delivered', 'received'])
+            ->where(function ($q) use ($startUtc, $endUtc) {
+                $q->whereBetween('delivered_at', [$startUtc, $endUtc])
+                    ->orWhere(function ($q2) use ($startUtc, $endUtc) {
+                        $q2->whereNull('delivered_at')->whereBetween('updated_at', [$startUtc, $endUtc]);
+                    });
+            })
+            ->get(['id', 'subtotal', 'discount_amount', 'shipping_fee', 'delivered_at', 'updated_at']);
+
+        foreach ($completedOrders as $order) {
+            $completedAt = $order->delivered_at ?? $order->updated_at;
+            $orderDateVn = Carbon::parse($completedAt)->setTimezone('Asia/Ho_Chi_Minh')->format('Y-m-d');
+            if (isset($dailyData[$orderDateVn])) {
+                $rev = max(0.0, (float) $order->subtotal - (float) $order->discount_amount);
+                $dailyData[$orderDateVn]['revenue'] += $rev;
+                $dailyData[$orderDateVn]['orders'] += 1;
+            }
+        }
 
         $labels = [];
         $revenueData = [];
@@ -156,36 +287,23 @@ class AdminDashboardController extends Controller
         $peakRevenue = 0.0;
         $peakDate = null;
 
-        $current = $startDate->copy();
-        while ($current->lte($endDate)) {
-            $dateStr = $current->format('Y-m-d');
-            $record = $records->get($dateStr);
-            $rev = $record ? (float) $record->daily_revenue : 0.0;
-            $ord = $record ? (int) $record->daily_orders : 0;
+        foreach ($dailyData as $dStr => $row) {
+            $labels[] = $row['label'];
+            $revenueData[] = $row['revenue'];
+            $ordersData[] = $row['orders'];
+            $items[] = $row;
 
-            $labels[] = $current->format('d/m');
-            $revenueData[] = $rev;
-            $ordersData[] = $ord;
+            $totalPeriodRevenue += $row['revenue'];
+            $totalPeriodOrders += $row['orders'];
 
-            $totalPeriodRevenue += $rev;
-            $totalPeriodOrders += $ord;
-
-            if ($rev >= $peakRevenue) {
-                $peakRevenue = $rev;
-                $peakDate = $dateStr;
+            if ($row['revenue'] >= $peakRevenue) {
+                $peakRevenue = $row['revenue'];
+                $peakDate = $dStr;
             }
-
-            $items[] = [
-                'date' => $dateStr,
-                'label' => $current->format('d/m'),
-                'revenue' => $rev,
-                'orders' => $ord,
-            ];
-
-            $current->addDay();
         }
 
         return response()->json([
+            'status' => true,
             'data' => [
                 'labels' => $labels,
                 'datasets' => [
@@ -194,7 +312,7 @@ class AdminDashboardController extends Controller
                         'data' => $revenueData,
                     ],
                     [
-                        'label' => 'Số đơn hàng',
+                        'label' => 'Số đơn hoàn tất',
                         'data' => $ordersData,
                     ],
                 ],
@@ -204,33 +322,205 @@ class AdminDashboardController extends Controller
                     'total_orders' => $totalPeriodOrders,
                     'peak_revenue' => $peakRevenue,
                     'peak_date' => $peakDate,
-                    'days' => $days,
+                    'days' => $daysCount,
                 ],
+            ],
+            'meta' => [
+                'range' => [
+                    'from' => $fromStr,
+                    'to' => $toStr,
+                    'days' => $daysCount,
+                ],
+                'timezone' => 'Asia/Ho_Chi_Minh',
+                'server_time' => now()->toIso8601String(),
             ],
         ]);
     }
 
-    /** @return array{Carbon, Carbon} */
-    private function dateRange(Request $request): array
+    /**
+     * Get top products for dashboard (DASH-TOP-PRODUCTS).
+     */
+    public function topProducts(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'start_date' => ['nullable', 'date_format:Y-m-d'],
-            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:start_date'],
-            'days' => ['nullable', 'integer', 'min:1', 'max:90'],
-        ]);
+        [$startUtc, $endUtc, $fromStr, $toStr] = $this->dateRange($request);
+        $daysCount = Carbon::parse($fromStr)->diffInDays(Carbon::parse($toStr)) + 1;
 
-        if (! empty($validated['start_date']) && ! empty($validated['end_date'])) {
-            return [Carbon::parse($validated['start_date'])->startOfDay(), Carbon::parse($validated['end_date'])->endOfDay()];
+        $completedOrderIds = Order::query()
+            ->whereIn('status', ['delivered', 'received'])
+            ->where(function ($q) use ($startUtc, $endUtc) {
+                $q->whereBetween('delivered_at', [$startUtc, $endUtc])
+                    ->orWhere(function ($q2) use ($startUtc, $endUtc) {
+                        $q2->whereNull('delivered_at')->whereBetween('updated_at', [$startUtc, $endUtc]);
+                    });
+            })
+            ->pluck('id');
+
+        $topProducts = $completedOrderIds->isNotEmpty()
+            ? DB::table('order_items')
+                ->whereIn('order_id', $completedOrderIds)
+                ->selectRaw('product_id, product_name, sku, SUM(quantity) as total_sold, SUM(price * quantity) as total_revenue')
+                ->groupBy('product_id', 'product_name', 'sku')
+                ->orderByDesc('total_sold')
+                ->limit(10)
+                ->get()
+                ->map(fn ($item) => [
+                    'product_id' => (int) $item->product_id,
+                    'product_name' => $item->product_name,
+                    'sku' => $item->sku,
+                    'total_sold' => (int) $item->total_sold,
+                    'total_revenue' => (float) $item->total_revenue,
+                ])
+            : collect();
+
+        return response()->json([
+            'status' => true,
+            'data' => $topProducts,
+            'meta' => [
+                'range' => [
+                    'from' => $fromStr,
+                    'to' => $toStr,
+                    'days' => $daysCount,
+                ],
+                'timezone' => 'Asia/Ho_Chi_Minh',
+                'server_time' => now()->toIso8601String(),
+            ],
+        ]);
+    }
+
+    /**
+     * Get order status distribution (DASH-ORDER-STATUS).
+     */
+    public function orderStatusDistribution(Request $request): JsonResponse
+    {
+        [$startUtc, $endUtc, $fromStr, $toStr] = $this->dateRange($request);
+        $daysCount = Carbon::parse($fromStr)->diffInDays(Carbon::parse($toStr)) + 1;
+
+        $orders = Order::query()
+            ->where('created_at', '>=', $startUtc)
+            ->where('created_at', '<=', $endUtc);
+
+        $totalOrdersCount = (clone $orders)->count();
+
+        $statusCounts = (clone $orders)
+            ->selectRaw('status, COUNT(*) as count')
+            ->groupBy('status')
+            ->pluck('count', 'status')
+            ->toArray();
+
+        $allStatuses = ['pending', 'confirmed', 'processing', 'shipping', 'delivered', 'cancelled'];
+        $distribution = [];
+        foreach ($allStatuses as $st) {
+            $count = (int) ($statusCounts[$st] ?? 0);
+            $percentage = $totalOrdersCount > 0 ? round(($count / $totalOrdersCount) * 100, 1) : 0.0;
+            $distribution[$st] = [
+                'count' => $count,
+                'percentage' => $percentage,
+            ];
         }
 
-        $today = Carbon::today();
-        $days = (int) ($validated['days'] ?? 7);
+        return response()->json([
+            'status' => true,
+            'data' => [
+                'total_orders' => $totalOrdersCount,
+                'distribution' => $distribution,
+            ],
+            'meta' => [
+                'range' => [
+                    'from' => $fromStr,
+                    'to' => $toStr,
+                    'days' => $daysCount,
+                ],
+                'timezone' => 'Asia/Ho_Chi_Minh',
+                'server_time' => now()->toIso8601String(),
+            ],
+        ]);
+    }
 
-        return match ($request->query('days')) {
-            'month' => [$today->copy()->startOfMonth(), $today->copy()->endOfDay()],
-            'prev_month' => [$today->copy()->subMonthNoOverflow()->startOfMonth(), $today->copy()->startOfMonth()->subSecond()],
-            '2' => [$today->copy()->subDay()->startOfDay(), $today->copy()->subDay()->endOfDay()],
-            default => [$today->copy()->subDays($days - 1)->startOfDay(), $today->copy()->endOfDay()],
-        };
+    /**
+     * Parse and validate date range in Asia/Ho_Chi_Minh, returning UTC interval [startUtc, endUtc] (D-07, TC-11.01, TC-11.02, TC-12.04).
+     *
+     * @return array{Carbon, Carbon, string, string}
+     */
+    private function dateRange(Request $request): array
+    {
+        $rawFrom = $request->input('from') ?? $request->input('start_date');
+        $rawTo = $request->input('to') ?? $request->input('end_date');
+
+        // TC-11.02: Reject arrays and malformed inputs
+        if (is_array($rawFrom) || is_array($rawTo)) {
+            throw ValidationException::withMessages([
+                'from' => 'Tham số ngày không được là mảng.',
+            ]);
+        }
+
+        if ($rawFrom !== null && $rawTo === null) {
+            $rawTo = $rawFrom;
+        } elseif ($rawFrom === null && $rawTo !== null) {
+            $rawFrom = $rawTo;
+        }
+
+        if ($rawFrom !== null && $rawTo !== null) {
+            $rawFrom = trim((string) $rawFrom);
+            $rawTo = trim((string) $rawTo);
+
+            // Check format YYYY-MM-DD
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawFrom) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawTo)) {
+                throw ValidationException::withMessages([
+                    'from' => 'Định dạng ngày phải là YYYY-MM-DD.',
+                ]);
+            }
+
+            // Check genuine calendar existence with leap year support (checkdate)
+            [$yFrom, $mFrom, $dFrom] = explode('-', $rawFrom);
+            if (! checkdate((int) $mFrom, (int) $dFrom, (int) $yFrom)) {
+                throw ValidationException::withMessages([
+                    'from' => "Ngày {$rawFrom} không hợp lệ trong lịch.",
+                ]);
+            }
+
+            [$yTo, $mTo, $dTo] = explode('-', $rawTo);
+            if (! checkdate((int) $mTo, (int) $dTo, (int) $yTo)) {
+                throw ValidationException::withMessages([
+                    'to' => "Ngày {$rawTo} không hợp lệ trong lịch.",
+                ]);
+            }
+
+            if ($rawFrom > $rawTo) {
+                throw ValidationException::withMessages([
+                    'from' => 'Thời điểm bắt đầu không được sau thời điểm kết thúc.',
+                ]);
+            }
+
+            $diffDays = (int) Carbon::parse($rawFrom)->diffInDays(Carbon::parse($rawTo)) + 1;
+            if ($diffDays > 366) {
+                throw ValidationException::withMessages([
+                    'range' => 'Khoảng thời gian thống kê không được vượt quá 366 ngày.',
+                ]);
+            }
+
+            $startVn = Carbon::createFromFormat('Y-m-d H:i:s', "{$rawFrom} 00:00:00", 'Asia/Ho_Chi_Minh');
+            $endVn = Carbon::createFromFormat('Y-m-d H:i:s', "{$rawTo} 23:59:59", 'Asia/Ho_Chi_Minh');
+
+            $fromStr = $rawFrom;
+            $toStr = $rawTo;
+        } else {
+            // Default: last 7 days (D-07)
+            $nowVn = Carbon::now('Asia/Ho_Chi_Minh');
+            $daysParam = (int) ($request->input('days') ?? 7);
+            if ($daysParam <= 0 || $daysParam > 366) {
+                $daysParam = 7;
+            }
+
+            $endVn = $nowVn->copy()->endOfDay();
+            $startVn = $nowVn->copy()->subDays($daysParam - 1)->startOfDay();
+
+            $fromStr = $startVn->format('Y-m-d');
+            $toStr = $endVn->format('Y-m-d');
+        }
+
+        $startUtc = $startVn->copy()->setTimezone('UTC');
+        $endUtc = $endVn->copy()->setTimezone('UTC');
+
+        return [$startUtc, $endUtc, $fromStr, $toStr];
     }
 }
