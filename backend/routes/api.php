@@ -1154,6 +1154,16 @@ Route::prefix('admin')
                 ->whereNumber('id')
                 ->name('coupons.update');
 
+            Route::post(
+                '/coupons/{id}/deactivate',
+                [AdminCouponController::class, 'deactivate'],
+            )->whereNumber('id')->name('coupons.deactivate');
+
+            Route::post(
+                '/coupons/{id}/activate',
+                [AdminCouponController::class, 'activate'],
+            )->whereNumber('id')->name('coupons.activate');
+
             Route::delete(
                 '/coupons/{id}',
                 [AdminCouponController::class, 'destroy'],

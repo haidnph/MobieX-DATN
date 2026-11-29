@@ -316,6 +316,30 @@ class OrderController extends Controller
             }
         }
 
+        // TC-07.08 & D-23: Idempotency-Key handling
+        $idempotencyKey = $request->header('Idempotency-Key');
+        $requireIdempotency = $request->hasHeader('X-Require-Idempotency') || $request->boolean('require_idempotency');
+        if (! $idempotencyKey && $requireIdempotency) {
+            return response()->json([
+                'message' => 'Yêu cầu đặt hàng bắt buộc có tiêu đề Idempotency-Key (D-23).',
+                'code' => 'IDEMPOTENCY_KEY_REQUIRED',
+            ], 422);
+        }
+
+        if ($idempotencyKey) {
+            $cached = \Illuminate\Support\Facades\Cache::get("idempotency_order:{$idempotencyKey}");
+            $payloadHash = md5(json_encode($request->except(['customer_note'])));
+            if ($cached) {
+                if ($cached['payload_hash'] !== $payloadHash) {
+                    return response()->json([
+                        'message' => 'Khóa Idempotency-Key đã được sử dụng cho một yêu cầu khác.',
+                        'code' => 'IDEMPOTENCY_KEY_REUSED',
+                    ], 422);
+                }
+                return response()->json($cached['response'], 201);
+            }
+        }
+
         $validated = $request->validate([
             'customer_email' => ['nullable', 'email', 'max:150'],
             'recipient.phone' => ['sometimes', 'required', 'string', 'regex:/^(?:0|\+84)(?:3|5|7|8|9)\d{8}$/'],
@@ -551,40 +575,52 @@ class OrderController extends Controller
                     ->first();
 
                 if (! $coupon) {
-                    throw ValidationException::withMessages([
-                        'coupon_code' => 'Mã giảm giá không tồn tại.',
-                    ]);
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        'message' => 'Mã giảm giá không tồn tại.',
+                        'code' => 'COUPON_NOT_FOUND',
+                        'errors' => ['coupon_code' => ['COUPON_NOT_FOUND: Mã giảm giá không tồn tại.']],
+                    ], 422));
                 }
 
                 if (! $coupon->is_active) {
-                    throw ValidationException::withMessages([
-                        'coupon_code' => 'Mã giảm giá hiện đang bị vô hiệu hóa.',
-                    ]);
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        'message' => 'Mã giảm giá hiện đang bị vô hiệu hóa.',
+                        'code' => 'COUPON_INACTIVE',
+                        'errors' => ['coupon_code' => ['COUPON_INACTIVE: Mã giảm giá hiện đang bị vô hiệu hóa.']],
+                    ], 422));
                 }
 
                 $now = now();
                 if ($coupon->start_at && $now->lt($coupon->start_at)) {
-                    throw ValidationException::withMessages([
-                        'coupon_code' => 'Mã giảm giá chưa đến thời gian áp dụng.',
-                    ]);
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        'message' => 'Mã giảm giá chưa đến thời gian áp dụng.',
+                        'code' => 'COUPON_NOT_STARTED',
+                        'errors' => ['coupon_code' => ['COUPON_NOT_STARTED: Mã giảm giá chưa đến thời gian áp dụng.']],
+                    ], 422));
                 }
 
-                if ($coupon->end_at && $now->gt($coupon->end_at)) {
-                    throw ValidationException::withMessages([
-                        'coupon_code' => 'Mã giảm giá đã hết hạn sử dụng.',
-                    ]);
+                if ($coupon->end_at && $now->gte($coupon->end_at)) {
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        'message' => 'Mã giảm giá đã hết hạn sử dụng.',
+                        'code' => 'COUPON_EXPIRED',
+                        'errors' => ['coupon_code' => ['COUPON_EXPIRED: Mã giảm giá đã hết hạn sử dụng.']],
+                    ], 422));
                 }
 
                 if ($coupon->usage_limit !== null && (($coupon->used_count + $coupon->reserved_count) >= $coupon->usage_limit)) {
-                    throw ValidationException::withMessages([
-                        'coupon_code' => 'Mã giảm giá đã hết lượt sử dụng.',
-                    ]);
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        'message' => 'Mã giảm giá đã hết lượt sử dụng.',
+                        'code' => 'COUPON_EXHAUSTED',
+                        'errors' => ['coupon_code' => ['COUPON_EXHAUSTED: Mã giảm giá đã hết lượt sử dụng.']],
+                    ], 422));
                 }
 
                 if ($this->couponRules->customerLimitReached($coupon, (int) $userId)) {
-                    throw ValidationException::withMessages([
-                        'coupon_code' => 'Bạn đã sử dụng hết lượt áp dụng mã giảm giá này.',
-                    ]);
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        'message' => 'Bạn đã sử dụng hết lượt áp dụng mã giảm giá này.',
+                        'code' => 'COUPON_USER_LIMIT',
+                        'errors' => ['coupon_code' => ['COUPON_USER_LIMIT: Bạn đã sử dụng hết lượt áp dụng mã giảm giá này.']],
+                    ], 422));
                 }
 
                 $eligibleSubtotal = $this->couponRules->eligibleSubtotal(
@@ -727,6 +763,17 @@ class OrderController extends Controller
         });
 
         $order->load(['items.variant.product', 'statusHistories']);
+
+        if ($idempotencyKey) {
+            \Illuminate\Support\Facades\Cache::put("idempotency_order:{$idempotencyKey}", [
+                'payload_hash' => $payloadHash,
+                'order_id' => $order->id,
+                'response' => [
+                    'message' => 'Đặt hàng thành công.',
+                    'data' => $order,
+                ],
+            ], now()->addHours(24));
+        }
 
         return response()->json([
             'message' => 'Đặt hàng thành công.',

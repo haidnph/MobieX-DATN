@@ -375,16 +375,33 @@ class OrderCouponReservationTest extends TestCase
         $this->assertEquals(1, $coupon->fresh()->reserved_count);
         $this->assertEquals(0, $coupon->fresh()->used_count);
 
-        // Transition through order states: pending -> confirmed -> processing -> shipping -> delivered
-        $states = ['confirmed', 'processing', 'shipping', 'delivered'];
-        foreach ($states as $st) {
-            $this->actingAs($this->adminUser, 'sanctum')
-                ->patchJson("/api/admin/orders/{$orderId}/status", [
-                    'status' => $st,
-                    'note' => "Chuyển sang {$st}",
-                ])
-                ->assertStatus(200);
-        }
+        $shipperRole = Role::firstOrCreate(
+            ['slug' => 'shipper'],
+            ['name' => 'Nhân viên giao hàng', 'description' => 'Shipper role', 'is_system' => true]
+        );
+        $shipper = User::factory()->create(['is_active' => true]);
+        $shipper->roles()->syncWithoutDetaching([$shipperRole->id]);
+
+        // Transition through order states: pending -> confirmed -> processing -> shipping (requires shipper) -> delivered
+        $this->actingAs($this->adminUser, 'sanctum')
+            ->patchJson("/api/admin/orders/{$orderId}/status", ['status' => 'confirmed', 'note' => 'Xác nhận'])
+            ->assertStatus(200);
+
+        $this->actingAs($this->adminUser, 'sanctum')
+            ->patchJson("/api/admin/orders/{$orderId}/status", ['status' => 'processing', 'note' => 'Xử lý'])
+            ->assertStatus(200);
+
+        $this->actingAs($this->adminUser, 'sanctum')
+            ->postJson("/api/admin/orders/{$orderId}/assign", ['shipper_id' => $shipper->id])
+            ->assertStatus(200);
+
+        $this->actingAs($this->adminUser, 'sanctum')
+            ->patchJson("/api/admin/orders/{$orderId}/status", ['status' => 'shipping', 'note' => 'Đang giao'])
+            ->assertStatus(200);
+
+        $this->actingAs($this->adminUser, 'sanctum')
+            ->patchJson("/api/admin/orders/{$orderId}/status", ['status' => 'delivered', 'note' => 'Đã giao'])
+            ->assertStatus(200);
 
         // Verify coupon counts updated
         $freshCoupon = $coupon->fresh();

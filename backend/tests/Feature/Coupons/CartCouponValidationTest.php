@@ -7,6 +7,7 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Category;
 use App\Models\Coupon;
+use App\Models\Inventory;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
@@ -53,6 +54,12 @@ class CartCouponValidationTest extends TestCase
             'sku' => 'IP15-128',
             'price' => 20000000,
             'is_active' => true,
+        ]);
+
+        Inventory::create([
+            'product_variant_id' => $this->variant->id,
+            'quantity' => 100,
+            'reserved_quantity' => 0,
         ]);
     }
 
@@ -287,6 +294,11 @@ class CartCouponValidationTest extends TestCase
             'sku' => 'OTHER-IP-COUPON',
             'price' => 10000000,
             'is_active' => true,
+        ]);
+        Inventory::create([
+            'product_variant_id' => $otherVariant->id,
+            'quantity' => 100,
+            'reserved_quantity' => 0,
         ]);
         CartItem::create([
             'cart_id' => $cart->id,

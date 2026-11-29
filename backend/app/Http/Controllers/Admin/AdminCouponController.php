@@ -46,6 +46,9 @@ class AdminCouponController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        if ($request->has('code')) {
+            $request->merge(['code' => strtoupper(trim((string) $request->input('code')))]);
+        }
         if ($request->has('type') && ! $request->has('discount_type')) {
             $request->merge(['discount_type' => $request->input('type')]);
         }
@@ -59,12 +62,16 @@ class AdminCouponController extends Controller
             $request->merge(['max_discount' => $request->input('max_discount_amount')]);
         }
 
+        $isPercent = $request->input('discount_type') === 'percent';
+
         $validated = $request->validate([
-            'code' => ['required', 'string', 'max:50', 'unique:coupons,code'],
+            'code' => ['required', 'string', 'max:50', 'regex:/^[A-Z0-9_\-]+$/', 'unique:coupons,code'],
             'name' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'discount_type' => ['required', Rule::in(['fixed', 'percent'])],
-            'discount_value' => ['required', 'numeric', 'min:0'],
+            'discount_value' => $isPercent
+                ? ['required', 'integer', 'between:1,100']
+                : ['required', 'integer', 'min:1'],
             'min_order_amount' => ['nullable', 'numeric', 'min:0'],
             'max_discount' => ['nullable', 'numeric', 'min:0'],
             'usage_limit' => ['nullable', 'integer', 'min:1'],
@@ -77,7 +84,7 @@ class AdminCouponController extends Controller
             'brand_ids' => ['nullable', 'array'],
             'brand_ids.*' => ['integer', 'distinct', 'exists:brands,id'],
             'start_at' => ['nullable', 'date'],
-            'end_at' => ['nullable', 'date', 'after_or_equal:start_at'],
+            'end_at' => ['nullable', 'date', 'after:start_at'],
             'is_active' => ['nullable', 'boolean'],
             'show_on_home' => ['sometimes', 'boolean'],
             'applies_to_sale_items' => ['sometimes', 'boolean'],
@@ -209,20 +216,45 @@ class AdminCouponController extends Controller
         ]);
     }
 
+    /**
+     * ADM-CPN-DEACTIVATE: Ngừng kích hoạt mã giảm giá (TC-07.02, D-02, D-03).
+     */
+    public function deactivate(int|string $id): JsonResponse
+    {
+        $coupon = Coupon::findOrFail($id);
+        $coupon->update(['is_active' => false]);
+
+        return response()->json([
+            'message' => 'Đã ngừng kích hoạt mã giảm giá thành công.',
+            'data' => $coupon->fresh(),
+        ]);
+    }
+
+    /**
+     * ADM-CPN-ACTIVATE: Kích hoạt lại mã giảm giá (TC-07.05, D-02).
+     */
+    public function activate(int|string $id): JsonResponse
+    {
+        $coupon = Coupon::findOrFail($id);
+        $coupon->update(['is_active' => true]);
+
+        return response()->json([
+            'message' => 'Đã kích hoạt lại mã giảm giá thành công.',
+            'data' => $coupon->fresh(),
+        ]);
+    }
+
+    /**
+     * ADM-CPN-DELETE: Không xóa cứng voucher (TC-07.01, D-03).
+     */
     public function destroy(int|string $id): JsonResponse
     {
         $coupon = Coupon::findOrFail($id);
 
-        if ($coupon->orders()->exists() || $coupon->used_count > 0) {
-            return response()->json([
-                'message' => 'Không thể xóa mã giảm giá đã phát sinh đơn hàng. Vui lòng chuyển trạng thái sang không hoạt động.',
-            ], 422);
-        }
-
-        $coupon->delete();
-
+        // D-03 & TC-07.01: Tuyệt đối không xóa cứng voucher; mã chỉ ngừng hoặc kích hoạt lại để bảo toàn lịch sử.
         return response()->json([
-            'message' => 'Xóa mã giảm giá thành công.',
-        ]);
+            'message' => 'Hệ thống không cho phép xóa mã giảm giá để bảo toàn lịch sử và tính toàn vẹn dữ liệu. Vui lòng chuyển trạng thái sang ngừng hoạt động (D-03).',
+            'code' => 'COUPON_CANNOT_BE_DELETED',
+        ], 409);
     }
 }

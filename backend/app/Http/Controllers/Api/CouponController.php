@@ -63,12 +63,16 @@ class CouponController extends Controller
         if (! $coupon) {
             return response()->json([
                 'message' => 'Mã giảm giá không tồn tại.',
+                'code' => 'COUPON_NOT_FOUND',
+                'errors' => ['coupon_code' => ['COUPON_NOT_FOUND: Mã giảm giá không tồn tại.']],
             ], 422);
         }
 
         if (! $coupon->is_active) {
             return response()->json([
                 'message' => 'Mã giảm giá hiện đang bị vô hiệu hóa.',
+                'code' => 'COUPON_INACTIVE',
+                'errors' => ['coupon_code' => ['COUPON_INACTIVE: Mã giảm giá hiện đang bị vô hiệu hóa.']],
             ], 422);
         }
 
@@ -76,24 +80,32 @@ class CouponController extends Controller
         if ($coupon->start_at && $now->lt($coupon->start_at)) {
             return response()->json([
                 'message' => 'Mã giảm giá chưa đến thời gian áp dụng.',
+                'code' => 'COUPON_NOT_STARTED',
+                'errors' => ['coupon_code' => ['COUPON_NOT_STARTED: Mã giảm giá chưa đến thời gian áp dụng.']],
             ], 422);
         }
 
-        if ($coupon->end_at && $now->gt($coupon->end_at)) {
+        if ($coupon->end_at && $now->gte($coupon->end_at)) {
             return response()->json([
                 'message' => 'Mã giảm giá đã hết hạn sử dụng.',
+                'code' => 'COUPON_EXPIRED',
+                'errors' => ['coupon_code' => ['COUPON_EXPIRED: Mã giảm giá đã hết hạn sử dụng.']],
             ], 422);
         }
 
         if ($coupon->usage_limit !== null && (($coupon->used_count + $coupon->reserved_count) >= $coupon->usage_limit)) {
             return response()->json([
                 'message' => 'Mã giảm giá đã hết lượt sử dụng.',
+                'code' => 'COUPON_EXHAUSTED',
+                'errors' => ['coupon_code' => ['COUPON_EXHAUSTED: Mã giảm giá đã hết lượt sử dụng.']],
             ], 422);
         }
 
         if ($this->couponRules->customerLimitReached($coupon, (int) $userId)) {
             return response()->json([
                 'message' => 'Bạn đã sử dụng hết lượt áp dụng mã giảm giá này.',
+                'code' => 'COUPON_USER_LIMIT',
+                'errors' => ['coupon_code' => ['COUPON_USER_LIMIT: Bạn đã sử dụng hết lượt áp dụng mã giảm giá này.']],
             ], 422);
         }
 
@@ -119,12 +131,16 @@ class CouponController extends Controller
         if ($eligibleSubtotal <= 0) {
             return response()->json([
                 'message' => 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.',
+                'code' => 'COUPON_NOT_APPLICABLE',
+                'errors' => ['coupon_code' => ['COUPON_NOT_APPLICABLE: Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.']],
             ], 422);
         }
 
         if ($eligibleSubtotal < (float) $coupon->min_order_amount) {
             return response()->json([
                 'message' => 'Giá trị đơn hàng chưa đạt mức tối thiểu '.number_format((float) $coupon->min_order_amount).' VND để áp dụng mã.',
+                'code' => 'COUPON_MIN_ORDER_NOT_MET',
+                'errors' => ['coupon_code' => ['COUPON_MIN_ORDER_NOT_MET: Giá trị đơn hàng chưa đạt mức tối thiểu '.number_format((float) $coupon->min_order_amount).' VND để áp dụng mã.']],
             ], 422);
         }
 

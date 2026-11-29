@@ -21,9 +21,9 @@ export default function AdminCouponPage() {
   const [coupons, setCoupons] = useState([])
   const [loading, setLoading] = useState(true)
 
-  // Delete dialog
-  const [deleteTarget, setDeleteTarget] = useState(null)
-  const [deleting, setDeleting] = useState(false)
+  // Toggle status dialog (Deactivate / Activate - YC-07 & D-03)
+  const [toggleTarget, setToggleTarget] = useState(null)
+  const [toggling, setToggling] = useState(false)
 
   const fetchCoupons = () => {
     setLoading(true)
@@ -41,18 +41,24 @@ export default function AdminCouponPage() {
     fetchCoupons()
   }, [])
 
-  const handleDelete = async () => {
-    if (!deleteTarget) return
-    setDeleting(true)
+  const handleToggleStatus = async () => {
+    if (!toggleTarget) return
+    setToggling(true)
+    const isActivating = !toggleTarget.is_active
     try {
-      await axiosClient.delete(EP.ADMIN_COUPON_DETAIL(deleteTarget.id))
-      showToast('Đã xóa mã giảm giá!', 'info')
-      setDeleteTarget(null)
+      if (isActivating) {
+        await axiosClient.post(`/admin/coupons/${toggleTarget.id}/activate`)
+        showToast('Đã kích hoạt lại mã giảm giá thành công!', 'success')
+      } else {
+        await axiosClient.post(`/admin/coupons/${toggleTarget.id}/deactivate`)
+        showToast('Đã ngừng kích hoạt mã giảm giá!', 'info')
+      }
+      setToggleTarget(null)
       fetchCoupons()
     } catch (err) {
-      showToast(err.message || 'Không thể xóa mã giảm giá', 'error')
+      showToast(err.message || 'Không thể thay đổi trạng thái mã giảm giá', 'error')
     } finally {
-      setDeleting(false)
+      setToggling(false)
     }
   }
 
@@ -166,11 +172,17 @@ export default function AdminCouponPage() {
                         </Link>
                         <button
                           type="button"
-                          onClick={() => setDeleteTarget(c)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-error-container/20 hover:bg-error-container/40 rounded-lg text-xs font-semibold text-error transition-colors cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-error focus-visible:outline-none"
+                          onClick={() => setToggleTarget(c)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:outline-none ${
+                            c.is_active
+                              ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-400 focus-visible:ring-amber-500'
+                              : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-400 focus-visible:ring-emerald-500'
+                          }`}
                         >
-                          <span className="material-symbols-outlined text-xs">delete</span>
-                          Xóa
+                          <span className="material-symbols-outlined text-xs">
+                            {c.is_active ? 'pause_circle' : 'play_circle'}
+                          </span>
+                          {c.is_active ? 'Tạm dừng' : 'Kích hoạt'}
                         </button>
                       </td>
                     </tr>
@@ -182,15 +194,19 @@ export default function AdminCouponPage() {
         )}
       </div>
 
-      {/* Delete Confirmation */}
+      {/* Toggle Status Confirmation (YC-07 & D-03: Không xóa cứng) */}
       <ConfirmDialog
-        open={!!deleteTarget}
-        title="Chuyển vào Thùng rác"
-        message={`Bạn có chắc chắn muốn chuyển mã "${deleteTarget?.code}" vào Thùng rác? Bạn có thể khôi phục lại bất kỳ lúc nào.`}
-        confirmLabel="Chuyển vào Thùng rác"
-        onConfirm={handleDelete}
-        onCancel={() => setDeleteTarget(null)}
-        loading={deleting}
+        open={!!toggleTarget}
+        title={toggleTarget?.is_active ? 'Tạm dừng mã giảm giá' : 'Kích hoạt lại mã giảm giá'}
+        message={
+          toggleTarget?.is_active
+            ? `Bạn có chắc chắn muốn tạm dừng mã "${toggleTarget?.code}"? Khách hàng sẽ không thể tiếp tục áp dụng mã này khi đặt hàng.`
+            : `Kích hoạt lại mã "${toggleTarget?.code}" để khách hàng tiếp tục sử dụng?`
+        }
+        confirmLabel={toggleTarget?.is_active ? 'Tạm dừng mã' : 'Kích hoạt mã'}
+        onConfirm={handleToggleStatus}
+        onCancel={() => setToggleTarget(null)}
+        loading={toggling}
       />
     </div>
   )
