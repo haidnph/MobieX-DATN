@@ -5,11 +5,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
-import Button from '../../components/common/Button'
-import Input from '../../components/common/Input'
-import ConfirmDialog from '../../components/feedback/ConfirmDialog'
-import Spinner from '../../components/common/Spinner'
-import Badge from '../../components/common/Badge'
+import {
+  Button,
+  Input,
+  Badge,
+  ConfirmModal,
+  Spinner,
+  Icon,
+} from '../../design-system'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { useAuth } from '../../contexts/AuthContext'
 
@@ -382,7 +385,7 @@ export default function AdminTrashPage() {
       </div>
 
       {/* ── Dialog: Confirm Restore Single ── */}
-      <ConfirmDialog
+      <ConfirmModal
         open={Boolean(restoreTarget)}
         title="Khôi phục mục này?"
         message={`Bạn có chắc chắn muốn khôi phục "${restoreTarget?.name || restoreTarget?.title || restoreTarget?.code || 'mục này'}"? Mục sẽ xuất hiện trở lại trong danh sách hoạt động.`}
@@ -391,11 +394,11 @@ export default function AdminTrashPage() {
         variant="primary"
         loading={actionLoading}
         onConfirm={() => handleRestore(restoreTarget)}
-        onCancel={() => setRestoreTarget(null)}
+        onClose={() => setRestoreTarget(null)}
       />
 
       {/* ── Dialog: Confirm Force Delete Single ── */}
-      <ConfirmDialog
+      <ConfirmModal
         open={Boolean(deleteTarget)}
         title="Xóa vĩnh viễn?"
         message={`CẢNH BÁO: Bạn đang chuẩn bị xóa vĩnh viễn "${deleteTarget?.name || deleteTarget?.title || deleteTarget?.code || 'mục này'}". Dữ liệu này sẽ KHÔNG THỂ KHÔI PHỤC được nữa.`}
@@ -404,11 +407,11 @@ export default function AdminTrashPage() {
         variant="danger"
         loading={actionLoading}
         onConfirm={() => handleForceDelete(deleteTarget)}
-        onCancel={() => setDeleteTarget(null)}
+        onClose={() => setDeleteTarget(null)}
       />
 
       {/* ── Dialog: Confirm Restore All ── */}
-      <ConfirmDialog
+      <ConfirmModal
         open={confirmRestoreAll}
         title={`Khôi phục toàn bộ ${currentTypeConfig.label.toLowerCase()}?`}
         message={`Hệ thống sẽ đưa tất cả ${currentCount} ${currentTypeConfig.label.toLowerCase()} trong thùng rác trở lại trạng thái hoạt động.`}
@@ -417,11 +420,11 @@ export default function AdminTrashPage() {
         variant="primary"
         loading={actionLoading}
         onConfirm={handleRestoreAll}
-        onCancel={() => setConfirmRestoreAll(false)}
+        onClose={() => setConfirmRestoreAll(false)}
       />
 
       {/* ── Dialog: Confirm Empty Trash ── */}
-      <ConfirmDialog
+      <ConfirmModal
         open={confirmEmptyTrash}
         title={`Dọn sạch thùng rác ${currentTypeConfig.label.toLowerCase()}?`}
         message={`NGUY HIỂM: Tất cả ${currentCount} ${currentTypeConfig.label.toLowerCase()} trong thùng rác sẽ bị xóa hoàn toàn khỏi cơ sở dữ liệu. Hành động này không thể hoàn tác!`}
@@ -430,7 +433,7 @@ export default function AdminTrashPage() {
         variant="danger"
         loading={actionLoading}
         onConfirm={handleEmptyTrash}
-        onCancel={() => setConfirmEmptyTrash(false)}
+        onClose={() => setConfirmEmptyTrash(false)}
       />
     </div>
   )

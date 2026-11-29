@@ -10,10 +10,15 @@ import { formatDateTime } from '../../utils/formatDate'
 import { useToast } from '../../contexts/ToastContext'
 import { getProviderTransactionReference } from './paymentRefundReference'
 import { useAuth } from '../../contexts/AuthContext'
-import Badge from '../../components/common/Badge'
-import Button from '../../components/common/Button'
-import Spinner from '../../components/common/Spinner'
-import Modal from '../../components/common/Modal'
+import {
+  Badge,
+  Button,
+  Input,
+  Select,
+  Spinner,
+  Modal,
+  Icon,
+} from '../../design-system'
 
 const STATUS_CONFIG = {
   pending: { label: 'Chờ xác nhận', variant: 'pending' },

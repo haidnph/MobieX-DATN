@@ -8,8 +8,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
 import ProductForm from './product/ProductForm'
-import Spinner from '../../components/common/Spinner'
-import Button from '../../components/common/Button'
+import { Spinner, Button, Icon } from '../../design-system'
 
 export default function AdminProductEditPage() {
   const { id } = useParams()

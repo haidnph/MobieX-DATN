@@ -5,10 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import Button from '../../../components/common/Button'
-import Input from '../../../components/common/Input'
-import Spinner from '../../../components/common/Spinner'
-import ConfirmDialog from '../../../components/feedback/ConfirmDialog'
+import { Button, Input, Spinner, ConfirmModal, Icon } from '../../../design-system'
 import ProductImageGallery from '../../../components/admin/ProductImageGallery'
 import VariantImageManager from '../../../components/admin/VariantImageManager'
 import axiosClient from '../../../api/axiosClient'
@@ -1472,18 +1469,18 @@ if (categoryAttributes.length === 0) {
       </div>
 
       {/* Cancel Confirmation Dialog */}
-      <ConfirmDialog
+      <ConfirmModal
         open={showCancelConfirm}
         title="Rời khỏi trang?"
         message="Các thông tin bạn vừa chỉnh sửa chưa được lưu lại. Bạn có chắc chắn muốn hủy bỏ và quay lại danh sách sản phẩm không?"
-        confirmLabel="Đồng ý rời đi"
-        cancelLabel="Tiếp tục chỉnh sửa"
+        confirmText="Đồng ý rời đi"
+        cancelText="Tiếp tục chỉnh sửa"
         onConfirm={() => {
           setShowCancelConfirm(false)
           setIsDirty(false)
           if (onCancel) onCancel()
         }}
-        onCancel={() => setShowCancelConfirm(false)}
+        onClose={() => setShowCancelConfirm(false)}
       />
     </form>
   )

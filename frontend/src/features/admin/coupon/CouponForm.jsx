@@ -6,10 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import axiosClient from '../../../api/axiosClient'
 import EP from '../../../api/endpoints'
-import Button from '../../../components/common/Button'
-import Input from '../../../components/common/Input'
-import Badge from '../../../components/common/Badge'
-import ConfirmDialog from '../../../components/feedback/ConfirmDialog'
+import { Button, Input, Badge, ConfirmModal, Icon } from '../../../design-system'
 import { formatCurrencyVND } from '../../../utils/formatCurrencyVND'
 
 function toDatetimeLocal(isoString) {
@@ -953,18 +950,18 @@ export default function CouponForm({
       </div>
 
       {/* Cancel Confirmation Dialog */}
-      <ConfirmDialog
+      <ConfirmModal
         open={showCancelConfirm}
         title="Rời khỏi trang?"
         message="Các thông tin bạn vừa chỉnh sửa chưa được lưu lại. Bạn có chắc chắn muốn hủy bỏ và quay lại danh sách mã giảm giá không?"
-        confirmLabel="Đồng ý rời đi"
-        cancelLabel="Tiếp tục chỉnh sửa"
+        confirmText="Đồng ý rời đi"
+        cancelText="Tiếp tục chỉnh sửa"
         onConfirm={() => {
           setShowCancelConfirm(false)
           setIsDirty(false)
           if (onCancel) onCancel()
         }}
-        onCancel={() => setShowCancelConfirm(false)}
+        onClose={() => setShowCancelConfirm(false)}
       />
     </form>
   )

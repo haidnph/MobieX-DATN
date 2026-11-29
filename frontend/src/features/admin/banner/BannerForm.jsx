@@ -5,8 +5,7 @@
 import { useEffect, useState, useRef } from 'react'
 import axiosClient from '../../../api/axiosClient'
 import EP from '../../../api/endpoints'
-import Input from '../../../components/common/Input'
-import Button from '../../../components/common/Button'
+import { Input, Button, Icon } from '../../../design-system'
 import { resolveImageUrl } from '../../../utils/resolveImageUrl'
 
 export default function BannerForm({

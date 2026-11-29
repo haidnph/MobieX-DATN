@@ -2,9 +2,7 @@
 // Modal for configuring individual section metadata and content settings.
 
 import { useEffect, useState } from 'react'
-import Modal from '../../../components/common/Modal'
-import Input from '../../../components/common/Input'
-import Button from '../../../components/common/Button'
+import { Modal, Input, Button, Icon } from '../../../design-system'
 import ProductPickerModal from './ProductPickerModal'
 import axiosClient from '../../../api/axiosClient'
 import EP from '../../../api/endpoints'

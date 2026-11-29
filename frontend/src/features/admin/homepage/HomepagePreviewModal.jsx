@@ -4,8 +4,7 @@
 import { useEffect, useState } from 'react'
 import axiosClient from '../../../api/axiosClient'
 import EP from '../../../api/endpoints'
-import Modal from '../../../components/common/Modal'
-import Spinner from '../../../components/common/Spinner'
+import { Modal, Spinner, Icon } from '../../../design-system'
 import { resolveImageUrl } from '../../../utils/resolveImageUrl'
 import { formatCurrencyVND } from '../../../utils/formatCurrencyVND'
 

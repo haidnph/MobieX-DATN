@@ -5,12 +5,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
-import Button from '../../components/common/Button'
-import Input from '../../components/common/Input'
-import Modal from '../../components/common/Modal'
-import ConfirmDialog from '../../components/feedback/ConfirmDialog'
-import Spinner from '../../components/common/Spinner'
-import Badge from '../../components/common/Badge'
+import {
+  Button,
+  Input,
+  Select,
+  Badge,
+  Modal,
+  ConfirmModal,
+  Spinner,
+  Icon,
+} from '../../design-system'
 
 function slugify(text) {
   return text
@@ -419,14 +423,14 @@ export default function AdminCategoryPage() {
       </Modal>
 
       {/* Delete Confirmation */}
-      <ConfirmDialog
+      <ConfirmModal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title="Chuyển vào Thùng rác"
         message={`Bạn có chắc chắn muốn chuyển danh mục "${deleteTarget?.name}" vào Thùng rác? Bạn có thể khôi phục lại bất kỳ lúc nào.`}
         confirmText="Chuyển vào Thùng rác"
-        variant="error"
+        variant="danger"
         loading={deleting}
       />
     </div>

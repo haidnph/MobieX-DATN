@@ -9,12 +9,18 @@ import { formatDate } from '../../utils/formatDate'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
-import Button from '../../components/common/Button'
-import Modal from '../../components/common/Modal'
-import ConfirmDialog from '../../components/feedback/ConfirmDialog'
-import Spinner from '../../components/common/Spinner'
-import Badge from '../../components/common/Badge'
-import Pagination from '../../components/common/Pagination'
+import {
+  Button,
+  Input,
+  Select,
+  Badge,
+  StatCard,
+  Modal,
+  ConfirmModal,
+  Spinner,
+  Pagination,
+  Icon,
+} from '../../design-system'
 import { canAssignUserRole, canManageUserAccount } from './userManagementAccess'
 
 export const ROLE_CONFIG = {
@@ -57,6 +63,14 @@ export const ROLE_CONFIG = {
     icon: 'warehouse',
     badgeClass: 'text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800/60',
     description: 'Quản lý tồn kho, nhập/xuất kho và cập nhật vận chuyển.',
+  },
+  shipper: {
+    label: 'Nhân viên giao hàng',
+    sublabel: 'Giao vận & Shipper',
+    variant: 'warning',
+    icon: 'local_shipping',
+    badgeClass: 'text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800/60',
+    description: 'Nhận đơn, giao hàng và cập nhật trạng thái vận chuyển.',
   },
   sales: {
     label: 'Bán hàng',
@@ -935,45 +949,26 @@ export default function AdminUserPage() {
         <div className="space-y-6">
           {/* Top Quick Stats */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-            <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 shadow-sm flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-2xl">group</span>
-              </div>
-              <div>
-                <p className="text-xs text-outline font-medium">Tổng người dùng</p>
-                <p className="text-xl font-bold text-on-surface mt-0.5">{stats.total || totalCount}</p>
-              </div>
-            </div>
-
-            <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 shadow-sm flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-2xl">verified_user</span>
-              </div>
-              <div>
-                <p className="text-xs text-outline font-medium">Đang hoạt động</p>
-                <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{stats.active || 0}</p>
-              </div>
-            </div>
-
-            <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 shadow-sm flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-error/10 text-error flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-2xl">lock</span>
-              </div>
-              <div>
-                <p className="text-xs text-outline font-medium">Đã bị khóa</p>
-                <p className="text-xl font-bold text-error mt-0.5">{stats.blocked || 0}</p>
-              </div>
-            </div>
-
-            <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 shadow-sm flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-2xl">shield</span>
-              </div>
-              <div>
-                <p className="text-xs text-outline font-medium">Vai trò có thể cấp</p>
-                <p className="text-xl font-bold text-purple-600 dark:text-purple-400 mt-0.5">{adminRoles.length}</p>
-              </div>
-            </div>
+            <StatCard
+              title="Tổng người dùng"
+              value={stats.total || totalCount}
+              icon="group"
+            />
+            <StatCard
+              title="Đang hoạt động"
+              value={stats.active || 0}
+              icon="verified_user"
+            />
+            <StatCard
+              title="Đã bị khóa"
+              value={stats.blocked || 0}
+              icon="lock"
+            />
+            <StatCard
+              title="Vai trò có thể cấp"
+              value={adminRoles.length}
+              icon="shield"
+            />
           </div>
 
           {/* Search, Filter & Sort Bar */}
@@ -1302,14 +1297,14 @@ export default function AdminUserPage() {
           {/* Pagination */}
           {totalPages > 1 && (
             <div className="flex justify-center mt-6">
-              <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+              <Pagination currentPage={page} lastPage={totalPages} onPageChange={setPage} />
             </div>
           )}
         </div>
       )}
 
       {/* ── Save Matrix Confirmation Modal ────────────────────────────────────── */}
-      <ConfirmDialog
+      <ConfirmModal
         open={showSaveMatrixConfirm}
         onClose={() => setShowSaveMatrixConfirm(false)}
         onConfirm={handleSaveMatrixConfirm}

@@ -8,7 +8,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
 import ProductForm from './product/ProductForm'
-import Spinner from '../../components/common/Spinner'
+import { Spinner, Icon } from '../../design-system'
 
 export default function AdminProductCreatePage() {
   const navigate = useNavigate()

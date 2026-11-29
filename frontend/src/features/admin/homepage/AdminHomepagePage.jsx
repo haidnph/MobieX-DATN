@@ -7,13 +7,10 @@ import { Link } from 'react-router-dom'
 import axiosClient from '../../../api/axiosClient'
 import EP from '../../../api/endpoints'
 import { useToast } from '../../../contexts/ToastContext'
-import Button from '../../../components/common/Button'
-import Spinner from '../../../components/common/Spinner'
-import Badge from '../../../components/common/Badge'
+import { Button, Spinner, Badge, ConfirmModal, Icon } from '../../../design-system'
 import SectionEditModal from './SectionEditModal'
 import HomepagePreviewModal from './HomepagePreviewModal'
 import HomepageAuditLogsModal from './HomepageAuditLogsModal'
-import ConfirmDialog from '../../../components/feedback/ConfirmDialog'
 
 const SECTION_TYPE_META = {
   banner_slider:   { label: 'Hero Banner Slider', icon: 'view_carousel', color: 'text-primary' },
@@ -433,23 +430,23 @@ export default function AdminHomepagePage() {
       />
 
       {/* Reset Defaults Confirmation */}
-      <ConfirmDialog
+      <ConfirmModal
         open={resetConfirmOpen}
         title="Khôi phục cấu hình mặc định"
         message="Hành động này sẽ thiết lập lại toàn bộ cấu trúc các section trang chủ về cấu hình chuẩn ban đầu của MobieX. Bạn có chắc chắn muốn tiếp tục?"
-        confirmLabel="Đặt lại mặc định"
+        confirmText="Đặt lại mặc định"
         onConfirm={handleResetDefaults}
-        onCancel={() => setResetConfirmOpen(false)}
+        onClose={() => setResetConfirmOpen(false)}
       />
 
       {/* Revert Changes Confirmation */}
-      <ConfirmDialog
+      <ConfirmModal
         open={revertConfirmOpen}
         title="Hủy bỏ các thay đổi nháp"
         message="Hành động này sẽ khôi phục lại cấu hình trang chủ về trạng thái đã xuất bản gần nhất, hủy bỏ tất cả các thay đổi nháp hiện tại."
-        confirmLabel="Khôi phục bản xuất bản"
+        confirmText="Khôi phục bản xuất bản"
         onConfirm={handleRevert}
-        onCancel={() => setRevertConfirmOpen(false)}
+        onClose={() => setRevertConfirmOpen(false)}
       />
     </div>
   )

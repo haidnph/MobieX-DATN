@@ -1,5 +1,6 @@
 // src/features/admin/AdminInventoryPage.jsx
-// Admin warehouse and inventory management: stock monitoring, low-stock alerts, manual import/export, and audit logs.
+// Standardized Admin Warehouse & Inventory Management powered by MobieX Design System.
+// Features: Real-time stock telemetry, low-stock warnings, idempotent import/export, and audit logs.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -8,20 +9,25 @@ import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDateTime } from '../../utils/formatDate'
 import { useToast } from '../../contexts/ToastContext'
-import Button from '../../components/common/Button'
-import Input from '../../components/common/Input'
-import Modal from '../../components/common/Modal'
-import Spinner from '../../components/common/Spinner'
-import Badge from '../../components/common/Badge'
-import Pagination from '../../components/common/Pagination'
+import {
+  Button,
+  Input,
+  Select,
+  Badge,
+  StatCard,
+  Modal,
+  Spinner,
+  Pagination,
+  Icon,
+} from '../../design-system'
 import { clearInventoryOperationKey, getInventoryOperationKey } from './inventoryOperationKey'
 
 const TRANSACTION_TYPES = {
-  import: { label: 'Nhập kho', variant: 'success', icon: 'arrow_downward' },
-  export: { label: 'Xuất kho', variant: 'error', icon: 'arrow_upward' },
-  dispatch: { label: 'Xuất đơn hàng', variant: 'neutral', icon: 'local_shipping' },
-  reserve: { label: 'Giữ hàng', variant: 'warning', icon: 'lock' },
-  release: { label: 'Hoàn kho hủy đơn', variant: 'info', icon: 'undo' },
+  import:   { label: 'Nhập kho',          variant: 'success', icon: 'arrow_downward' },
+  export:   { label: 'Xuất kho',          variant: 'error',   icon: 'arrow_upward' },
+  dispatch: { label: 'Xuất đơn hàng',     variant: 'neutral', icon: 'local_shipping' },
+  reserve:  { label: 'Giữ hàng',          variant: 'warning', icon: 'lock' },
+  release:  { label: 'Hoàn kho hủy đơn',  variant: 'info',    icon: 'undo' },
 }
 
 export default function AdminInventoryPage() {
@@ -136,7 +142,7 @@ export default function AdminInventoryPage() {
       const idempotency = getInventoryOperationKey('import', payload)
       await axiosClient.post(EP.INVENTORY_IMPORT, { ...payload, idempotency_key: idempotency.key })
       clearInventoryOperationKey(idempotency.storageKey)
-      showToast(`Đã nhập ${payload.quantity} sản phẩm vào kho thành công!`)
+      showToast(`Đã nhập ${payload.quantity} sản phẩm vào kho thành công!`, 'success')
       setImportModalOpen(false)
       fetchInventories()
       if (activeTab === 'transactions') fetchTransactions()
@@ -173,7 +179,7 @@ export default function AdminInventoryPage() {
       const idempotency = getInventoryOperationKey('export', payload)
       await axiosClient.post(EP.INVENTORY_EXPORT, { ...payload, idempotency_key: idempotency.key })
       clearInventoryOperationKey(idempotency.storageKey)
-      showToast(`Đã xuất ${payload.quantity} sản phẩm khỏi kho!`)
+      showToast(`Đã xuất ${payload.quantity} sản phẩm khỏi kho!`, 'success')
       setExportModalOpen(false)
       fetchInventories()
       if (activeTab === 'transactions') fetchTransactions()
@@ -225,49 +231,34 @@ export default function AdminInventoryPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-on-surface">Quản lý Kho & Tồn kho</h1>
-          <p className="text-sm text-outline mt-1">
+          <p className="text-sm text-on-surface-variant mt-0.5">
             Theo dõi tồn kho thực tế, số lượng giữ cho đơn hàng, nhập/xuất kho và kiểm toán giao dịch
           </p>
         </div>
       </div>
 
       {/* Metrics Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-outline">
-            <span className="text-xs font-semibold uppercase tracking-wider">Tổng Tồn Thực Tế</span>
-            <span className="material-symbols-outlined text-primary">warehouse</span>
-          </div>
-          <p className="text-2xl font-bold text-on-surface mt-2">{metrics.totalOnHand}</p>
-          <span className="text-xs text-outline mt-1">Hàng đang có trong kho</span>
-        </div>
-
-        <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-outline">
-            <span className="text-xs font-semibold uppercase tracking-wider">Đang Giữ (Orders)</span>
-            <span className="material-symbols-outlined text-warning">lock</span>
-          </div>
-          <p className="text-2xl font-bold text-warning mt-2">{metrics.totalReserved}</p>
-          <span className="text-xs text-outline mt-1">Khách đã đặt chưa xuất</span>
-        </div>
-
-        <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-outline">
-            <span className="text-xs font-semibold uppercase tracking-wider">Khả Dụng Bán</span>
-            <span className="material-symbols-outlined text-secondary">check_circle</span>
-          </div>
-          <p className="text-2xl font-bold text-secondary mt-2">{metrics.totalAvailable}</p>
-          <span className="text-xs text-outline mt-1">Sẵn sàng mở bán online</span>
-        </div>
-
-        <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-outline">
-            <span className="text-xs font-semibold uppercase tracking-wider">Cảnh Báo Hết Hàng</span>
-            <span className="material-symbols-outlined text-error">warning</span>
-          </div>
-          <p className="text-2xl font-bold text-error mt-2">{metrics.lowStockCount}</p>
-          <span className="text-xs text-outline mt-1">Dưới mức tối thiểu</span>
-        </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        <StatCard
+          title="Tổng tồn thực tế"
+          value={metrics.totalOnHand}
+          icon="warehouse"
+        />
+        <StatCard
+          title="Đang giữ (Orders)"
+          value={metrics.totalReserved}
+          icon="lock"
+        />
+        <StatCard
+          title="Khả dụng mở bán"
+          value={metrics.totalAvailable}
+          icon="check_circle"
+        />
+        <StatCard
+          title="Cảnh báo hết hàng"
+          value={metrics.lowStockCount}
+          icon="warning"
+        />
       </div>
 
       {/* Tabs */}
@@ -276,27 +267,27 @@ export default function AdminInventoryPage() {
           type="button"
           onClick={() => setActiveTab('inventory')}
           className={[
-            'pb-3 text-sm font-semibold transition-all relative flex items-center gap-2 cursor-pointer active:scale-95 focus-visible:outline-none',
+            'pb-3 text-sm font-semibold transition-all relative flex items-center gap-2 cursor-pointer select-none',
             activeTab === 'inventory'
               ? 'text-primary border-b-2 border-primary'
-              : 'text-outline hover:text-on-surface',
+              : 'text-on-surface-variant hover:text-on-surface',
           ].join(' ')}
         >
-          <span className="material-symbols-outlined text-lg">inventory_2</span>
-          Bảng Tồn Kho Biến Thể
+          <Icon name="inventory_2" size="sm" />
+          <span>Bảng Tồn Kho Biến Thể</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('transactions')}
           className={[
-            'pb-3 text-sm font-semibold transition-all relative flex items-center gap-2 cursor-pointer active:scale-95 focus-visible:outline-none',
+            'pb-3 text-sm font-semibold transition-all relative flex items-center gap-2 cursor-pointer select-none',
             activeTab === 'transactions'
               ? 'text-primary border-b-2 border-primary'
-              : 'text-outline hover:text-on-surface',
+              : 'text-on-surface-variant hover:text-on-surface',
           ].join(' ')}
         >
-          <span className="material-symbols-outlined text-lg">history</span>
-          Lịch Sử Giao Dịch Kho
+          <Icon name="history" size="sm" />
+          <span>Lịch Sử Giao Dịch Kho</span>
         </button>
       </div>
 
@@ -305,33 +296,24 @@ export default function AdminInventoryPage() {
         <div className="space-y-4">
           {/* Controls Bar */}
           <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 flex flex-col sm:flex-row gap-4 items-center justify-between">
-            <div className="relative w-full sm:w-80">
-              <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-lg">
-                search
-              </span>
-              <input
-                type="text"
+            <div className="w-full sm:w-80">
+              <Input
+                icon="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm theo sản phẩm, SKU..."
-                className="w-full pl-9 pr-4 py-2 bg-surface-container-low text-on-surface text-sm rounded-xl border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
 
             <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
-              <button
-                type="button"
+              <Button
+                variant={lowStockOnly ? 'danger' : 'outline'}
+                size="sm"
+                leftIcon="warning"
                 onClick={() => setLowStockOnly(!lowStockOnly)}
-                className={[
-                  'px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all border cursor-pointer active:scale-95 focus-visible:outline-none',
-                  lowStockOnly
-                    ? 'bg-error text-on-error border-error'
-                    : 'bg-surface-container-low text-on-surface-variant border-outline-variant/30 hover:bg-surface-container-high',
-                ].join(' ')}
               >
-                <span className="material-symbols-outlined text-sm">warning</span>
                 Chỉ hiển thị sắp hết hàng
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -343,25 +325,25 @@ export default function AdminInventoryPage() {
               </div>
             ) : filteredInventories.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 text-outline gap-2">
-                <span className="material-symbols-outlined text-4xl">inventory_2</span>
-                <p className="text-sm">Không tìm thấy bản ghi tồn kho nào phù hợp</p>
+                <Icon name="inventory_2" size="xl" />
+                <p className="text-sm font-semibold">Không tìm thấy bản ghi tồn kho nào phù hợp</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
-                    <tr className="border-b border-outline-variant/20 bg-surface-container-high/50 text-xs font-semibold text-outline uppercase tracking-wider">
-                      <th className="py-3 px-4">Sản phẩm & Phiên bản</th>
-                      <th className="py-3 px-4">SKU</th>
-                      <th className="py-3 px-4 text-center">Tồn thực tế</th>
-                      <th className="py-3 px-4 text-center">Đang giữ</th>
-                      <th className="py-3 px-4 text-center">Khả dụng</th>
-                      <th className="py-3 px-4 text-center">Cảnh báo tối thiểu</th>
-                      <th className="py-3 px-4 text-center">Tình trạng</th>
-                      <th className="py-3 px-4 text-right">Hành động</th>
+                    <tr className="border-b border-outline-variant/20 bg-surface-container-high/50 text-xs font-semibold text-on-surface-variant uppercase tracking-wider">
+                      <th className="py-3.5 px-4">Sản phẩm & Phiên bản</th>
+                      <th className="py-3.5 px-4">SKU</th>
+                      <th className="py-3.5 px-4 text-center">Tồn thực tế</th>
+                      <th className="py-3.5 px-4 text-center">Đang giữ</th>
+                      <th className="py-3.5 px-4 text-center">Khả dụng</th>
+                      <th className="py-3.5 px-4 text-center">Cảnh báo tối thiểu</th>
+                      <th className="py-3.5 px-4 text-center">Tình trạng</th>
+                      <th className="py-3.5 px-4 text-right">Hành động</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-outline-variant/10 text-on-surface-variant">
+                  <tbody className="divide-y divide-outline-variant/10 text-on-surface">
                     {filteredInventories.map((inv) => {
                       const onHand = Number(inv.on_hand_quantity ?? 0)
                       const reserved = Number(inv.reserved_quantity ?? 0)
@@ -372,11 +354,11 @@ export default function AdminInventoryPage() {
 
                       return (
                         <tr key={inv.id} className="hover:bg-surface-container-high/30 transition-colors">
-                          <td className="py-3.5 px-4 font-medium text-on-surface">
+                          <td className="py-3.5 px-4">
                             <p className="font-semibold text-on-surface">
                               {inv.variant?.product?.name || 'Sản phẩm'}
                             </p>
-                            <p className="text-xs text-outline mt-0.5">
+                            <p className="text-xs text-on-surface-variant mt-0.5">
                               {inv.variant?.option_signature || 'Bản tiêu chuẩn'}
                             </p>
                           </td>
@@ -389,11 +371,11 @@ export default function AdminInventoryPage() {
                           <td className="py-3.5 px-4 text-center text-xs text-outline font-mono">{minStock}</td>
                           <td className="py-3.5 px-4 text-center">
                             {isOut ? (
-                              <Badge variant="error">Hết hàng</Badge>
+                              <Badge variant="error" size="sm">Hết hàng</Badge>
                             ) : isLow ? (
-                              <Badge variant="warning">Sắp hết</Badge>
+                              <Badge variant="warning" size="sm">Sắp hết</Badge>
                             ) : (
-                              <Badge variant="success">Ổn định</Badge>
+                              <Badge variant="success" size="sm">Ổn định</Badge>
                             )}
                           </td>
                           <td className="py-3.5 px-4 text-right">
@@ -401,19 +383,17 @@ export default function AdminInventoryPage() {
                               <Button
                                 size="sm"
                                 variant="primary"
+                                leftIcon="add"
                                 onClick={() => handleOpenImport(inv)}
-                                className="flex items-center gap-1 text-xs px-2.5 py-1"
                               >
-                                <span className="material-symbols-outlined text-sm">add</span>
                                 Nhập kho
                               </Button>
                               <Button
                                 size="sm"
-                                variant="ghost"
+                                variant="outline"
+                                leftIcon="remove"
                                 onClick={() => handleOpenExport(inv)}
-                                className="flex items-center gap-1 text-xs px-2.5 py-1 hover:text-error"
                               >
-                                <span className="material-symbols-outlined text-sm">remove</span>
                                 Xuất kho
                               </Button>
                             </div>
@@ -434,7 +414,7 @@ export default function AdminInventoryPage() {
         <div className="space-y-4">
           <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 flex flex-col sm:flex-row gap-4 items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-xs text-outline font-medium">Lọc theo loại:</span>
+              <span className="text-xs text-on-surface-variant font-medium">Lọc theo loại:</span>
               <select
                 value={transactionTypeFilter}
                 onChange={(e) => {
@@ -448,7 +428,7 @@ export default function AdminInventoryPage() {
                 <option value="export">Xuất kho (Export)</option>
                 <option value="dispatch">Xuất đơn hàng (Dispatch)</option>
                 <option value="reserve">Giữ hàng (Reserve)</option>
-                <option value="release">Hoàn kho (Release)</option>
+                <option value="release">Hoàn kho hủy đơn (Release)</option>
               </select>
             </div>
           </div>
@@ -460,44 +440,47 @@ export default function AdminInventoryPage() {
               </div>
             ) : transactions.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 text-outline gap-2">
-                <span className="material-symbols-outlined text-4xl">history</span>
-                <p className="text-sm">Chưa có giao dịch kho nào được ghi nhận</p>
+                <Icon name="history" size="xl" />
+                <p className="text-sm font-semibold">Chưa có bản ghi giao dịch kho nào</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
-                    <tr className="border-b border-outline-variant/20 bg-surface-container-high/50 text-xs font-semibold text-outline uppercase tracking-wider">
-                      <th className="py-3 px-4">Thời gian</th>
-                      <th className="py-3 px-4">Sản phẩm / Biến thể</th>
-                      <th className="py-3 px-4 text-center">Loại giao dịch</th>
-                      <th className="py-3 px-4 text-center">Biến động Tồn kho</th>
-                      <th className="py-3 px-4 text-right">Giá vốn</th>
-                      <th className="py-3 px-4">Ghi chú & Tham chiếu</th>
+                    <tr className="border-b border-outline-variant/20 bg-surface-container-high/50 text-xs font-semibold text-on-surface-variant uppercase tracking-wider">
+                      <th className="py-3.5 px-4">Thời gian</th>
+                      <th className="py-3.5 px-4">Sản phẩm / Biến thể</th>
+                      <th className="py-3.5 px-4 text-center">Loại giao dịch</th>
+                      <th className="py-3.5 px-4 text-center">Biến động</th>
+                      <th className="py-3.5 px-4 text-right">Đơn giá vốn</th>
+                      <th className="py-3.5 px-4">Ghi chú</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-outline-variant/10 text-on-surface-variant">
+                  <tbody className="divide-y divide-outline-variant/10 text-on-surface">
                     {transactions.map((tx) => {
                       const typeConfig = TRANSACTION_TYPES[tx.type] || {
                         label: tx.type,
                         variant: 'neutral',
                         icon: 'sync',
                       }
-                      const isPositive = (tx.quantity_delta ?? 0) > 0
-                      const isNegative = (tx.quantity_delta ?? 0) < 0
+                      const isPositive = Number(tx.quantity_delta) > 0
+                      const isNegative = Number(tx.quantity_delta) < 0
 
                       return (
                         <tr key={tx.id} className="hover:bg-surface-container-high/30 transition-colors">
-                          <td className="py-3.5 px-4 text-xs font-mono text-outline">
+                          <td className="py-3.5 px-4 text-xs font-mono text-on-surface-variant">
                             {formatDateTime(tx.created_at)}
                           </td>
                           <td className="py-3.5 px-4">
-                            <p className="font-semibold text-on-surface">{tx.variant?.product?.name || '—'}</p>
-                            <p className="text-xs text-outline">{tx.variant?.sku || tx.variant?.option_signature}</p>
+                            <p className="font-semibold text-on-surface">
+                              {tx.variant?.product?.name || 'Sản phẩm'}
+                            </p>
+                            <p className="text-xs text-outline mt-0.5">
+                              {tx.variant?.option_signature || tx.variant?.sku}
+                            </p>
                           </td>
                           <td className="py-3.5 px-4 text-center">
-                            <Badge variant={typeConfig.variant} className="inline-flex items-center gap-1 text-[11px]">
-                              <span className="material-symbols-outlined text-xs">{typeConfig.icon}</span>
+                            <Badge variant={typeConfig.variant} size="sm" icon={typeConfig.icon}>
                               {typeConfig.label}
                             </Badge>
                           </td>
@@ -529,8 +512,8 @@ export default function AdminInventoryPage() {
           {transactionLastPage > 1 && (
             <div className="flex justify-center mt-4">
               <Pagination
-                page={transactionPage}
-                totalPages={transactionLastPage}
+                currentPage={transactionPage}
+                lastPage={transactionLastPage}
                 onPageChange={setTransactionPage}
               />
             </div>
@@ -571,7 +554,7 @@ export default function AdminInventoryPage() {
           />
 
           <Input
-            label="Giá vốn đơn vị (VND) — Cập nhật giá nhập mới"
+            label="Giá vốn đơn vị (VNĐ) — Cập nhật giá nhập mới"
             type="number"
             min="0"
             value={importForm.cost_price}
@@ -587,7 +570,12 @@ export default function AdminInventoryPage() {
           />
 
           <div className="flex justify-end gap-3 pt-3 border-t border-outline-variant/10">
-            <Button type="button" variant="ghost" onClick={() => setImportModalOpen(false)} disabled={submittingImport}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setImportModalOpen(false)}
+              disabled={submittingImport}
+            >
               Hủy
             </Button>
             <Button type="submit" variant="primary" loading={submittingImport}>
@@ -615,7 +603,8 @@ export default function AdminInventoryPage() {
               <span className="font-bold text-secondary">
                 {Math.max(
                   0,
-                  Number(selectedInventory?.on_hand_quantity ?? 0) - Number(selectedInventory?.reserved_quantity ?? 0)
+                  Number(selectedInventory?.on_hand_quantity ?? 0) -
+                    Number(selectedInventory?.reserved_quantity ?? 0),
                 )}{' '}
                 sản phẩm
               </span>
@@ -642,7 +631,12 @@ export default function AdminInventoryPage() {
           />
 
           <div className="flex justify-end gap-3 pt-3 border-t border-outline-variant/10">
-            <Button type="button" variant="ghost" onClick={() => setExportModalOpen(false)} disabled={submittingExport}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setExportModalOpen(false)}
+              disabled={submittingExport}
+            >
               Hủy
             </Button>
             <Button type="submit" variant="primary" loading={submittingExport}>

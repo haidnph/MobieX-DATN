@@ -8,7 +8,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
 import BannerForm from './banner/BannerForm'
-import Spinner from '../../components/common/Spinner'
+import { Spinner, Icon } from '../../design-system'
 
 export default function AdminBannerEditPage() {
   const { id } = useParams()

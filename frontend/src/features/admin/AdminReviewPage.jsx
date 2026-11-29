@@ -6,8 +6,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatDate } from '../../utils/formatDate'
 import { useToast } from '../../contexts/ToastContext'
-import Badge from '../../components/common/Badge'
-import Spinner from '../../components/common/Spinner'
+import { Badge, Spinner, Button, Icon } from '../../design-system'
 
 const STATUS_CONFIG = {
   pending: { label: 'Chờ duyệt', variant: 'pending' },

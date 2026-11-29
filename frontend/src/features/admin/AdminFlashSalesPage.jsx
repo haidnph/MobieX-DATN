@@ -1,12 +1,24 @@
+// src/features/admin/AdminFlashSalesPage.jsx
+// Standardized Admin Flash Sale Management page powered by MobieX Design System.
+// Preserves YC-09 (Slow-moving product suggestions) and YC-10 (Price sync & quota control).
+
 import { useEffect, useMemo, useState } from 'react'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
-import Button from '../../components/common/Button'
-import Input from '../../components/common/Input'
-import Spinner from '../../components/common/Spinner'
+import {
+  Button,
+  Input,
+  Select,
+  Badge,
+  Card,
+  StatCard,
+  Modal,
+  Spinner,
+  Icon,
+} from '../../design-system'
 
 const EMPTY_FORM = {
   name: '',
@@ -18,16 +30,16 @@ const EMPTY_FORM = {
   items: [],
 }
 
-const STATUS_LABELS = {
-  draft: 'Bản nháp',
-  scheduled: 'Sắp diễn ra',
-  active: 'Đang diễn ra',
-  ended: 'Đã kết thúc',
-  cancelled: 'Đã hủy',
+const STATUS_CONFIG = {
+  draft:     { label: 'Bản nháp',     variant: 'neutral' },
+  scheduled: { label: 'Sắp diễn ra',  variant: 'info' },
+  active:    { label: 'Đang diễn ra', variant: 'success' },
+  ended:     { label: 'Đã kết thúc',  variant: 'neutral' },
+  cancelled: { label: 'Đã hủy',       variant: 'error' },
 }
 
 function formatCampaignDate(value) {
-  if (!value) return 'Chưa thiết lập thời gian'
+  if (!value) return 'Chưa thiết lập'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
@@ -46,14 +58,19 @@ function toIsoDate(value) {
 }
 
 function slugify(value) {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
 }
 
 export default function AdminFlashSalesPage() {
   const { hasPermission, isAdmin } = useAuth()
   const canManage = isAdmin() || hasPermission('flash_sales.manage')
   const { showToast } = useToast()
+
   const [sales, setSales] = useState([])
   const [variants, setVariants] = useState([])
   const [loading, setLoading] = useState(true)
@@ -90,7 +107,7 @@ export default function AdminFlashSalesPage() {
   const handleAddSlowMovingToCampaign = (product) => {
     const newItems = (product.variants ?? []).map((v) => ({
       product_variant_id: String(v.id),
-      sale_price: String(Math.floor(v.price * 0.8)), // gợi ý giảm 20%
+      sale_price: String(Math.floor(v.price * 0.8)), // Gợi ý giảm 20%
       quantity_limit: String(Math.min(v.available_stock || 1, 5)),
       max_per_customer: '1',
     }))
@@ -127,25 +144,30 @@ export default function AdminFlashSalesPage() {
     }
   }
 
-  const loadSales = () => axiosClient.get(EP.ADMIN_FLASH_SALES)
-    .then(({ data }) => setSales(data?.data?.data ?? data?.data ?? []))
-    .catch((error) => showToast(error.message || 'Không tải được chiến dịch Flash Sale.', 'error'))
-    .finally(() => setLoading(false))
+  const loadSales = () =>
+    axiosClient
+      .get(EP.ADMIN_FLASH_SALES)
+      .then(({ data }) => setSales(data?.data?.data ?? data?.data ?? []))
+      .catch((error) => showToast(error.message || 'Không tải được chiến dịch Flash Sale.', 'error'))
+      .finally(() => setLoading(false))
 
   useEffect(() => {
     loadSales()
     if (canManage) {
-      axiosClient.get(EP.ADMIN_FLASH_SALE_VARIANTS, { params: { per_page: 100 } })
+      axiosClient
+        .get(EP.ADMIN_FLASH_SALE_VARIANTS, { params: { per_page: 100 } })
         .then(({ data }) => setVariants(data?.data?.data ?? []))
         .catch((error) => showToast(error.message || 'Không tải được danh sách phiên bản sản phẩm.', 'error'))
     }
   }, [])
 
   const filteredVariants = useMemo(() => {
-    const needle = variantSearch.trim().toLocaleLowerCase()
+    const needle = variantSearch.trim().toLowerCase()
     if (!needle) return variants
     return variants.filter((variant) =>
-      `${variant.product?.name ?? ''} ${variant.sku ?? ''} ${variant.option_signature ?? ''}`.toLocaleLowerCase().includes(needle),
+      `${variant.product?.name ?? ''} ${variant.sku ?? ''} ${variant.option_signature ?? ''}`
+        .toLowerCase()
+        .includes(needle),
     )
   }, [variantSearch, variants])
 
@@ -155,7 +177,10 @@ export default function AdminFlashSalesPage() {
   const startCreate = () => {
     setEditingId(null)
     setOriginalItems('')
-    setForm({ ...EMPTY_FORM, items: [{ product_variant_id: '', sale_price: '', quantity_limit: '', max_per_customer: '1' }] })
+    setForm({
+      ...EMPTY_FORM,
+      items: [{ product_variant_id: '', sale_price: '', quantity_limit: '', max_per_customer: '1' }],
+    })
   }
 
   const startEdit = (sale) => {
@@ -181,7 +206,7 @@ export default function AdminFlashSalesPage() {
   const updateItem = (index, field, value) => {
     setForm((current) => ({
       ...current,
-      items: current.items.map((item, itemIndex) => itemIndex === index ? { ...item, [field]: value } : item),
+      items: current.items.map((item, itemIndex) => (itemIndex === index ? { ...item, [field]: value } : item)),
     }))
   }
 
@@ -234,216 +259,454 @@ export default function AdminFlashSalesPage() {
   }
 
   return (
-    <div className="space-y-7 pb-8">
-      <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-        <div className="space-y-2">
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-blue-700 dark:text-primary">Khuyến mãi / Quản lý</p>
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-on-surface">Flash Sale</h1>
-            <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500 dark:text-on-surface-variant">Lên lịch chương trình, chọn phiên bản sản phẩm và theo dõi số lượng bán.</p>
-          </div>
+    <div className="space-y-6 pb-8">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-on-surface">Flash Sale & Khuyến mãi</h1>
+          <p className="text-sm text-on-surface-variant">
+            Lên lịch chương trình Flash Sale, chọn phiên bản sản phẩm và kiểm soát quota số lượng bán.
+          </p>
         </div>
         {canManage && (
-          <div className="flex flex-wrap gap-2.5">
-            <Button variant="secondary" onClick={handleOpenSlowMoving} className="rounded-xl px-4 py-3 shadow-sm">
-              💡 Gợi ý bán chậm / tồn lâu
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon="lightbulb"
+              onClick={handleOpenSlowMoving}
+            >
+              Gợi ý xả kho bán chậm
             </Button>
-            <Button onClick={startCreate} className="rounded-xl bg-blue-700 px-5 py-3 text-white shadow-sm hover:bg-blue-800 dark:bg-primary-container dark:text-on-primary-container dark:hover:bg-primary">
-              Tạo chiến dịch
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon="add"
+              onClick={startCreate}
+            >
+              Tạo chiến dịch mới
             </Button>
           </div>
         )}
       </div>
 
-      <section className="grid gap-3 sm:grid-cols-3" aria-label="Tóm tắt chiến dịch">
-        {[
-          { label: 'Tổng chiến dịch', value: sales.length, note: 'Tất cả trạng thái', tone: 'text-slate-900 dark:text-on-surface' },
-          { label: 'Đang diễn ra', value: activeCount, note: 'Đang hiển thị cho khách', tone: 'text-emerald-700 dark:text-secondary' },
-          { label: 'Sắp diễn ra', value: upcomingCount, note: 'Đã lên lịch bắt đầu', tone: 'text-blue-700 dark:text-primary' },
-        ].map((stat) => (
-          <article key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-outline-variant/20 dark:bg-surface-container">
-            <p className="text-xs font-semibold text-slate-500 dark:text-on-surface-variant">{stat.label}</p>
-            <div className="mt-3 flex items-end justify-between gap-3">
-              <span className={`text-3xl font-bold tracking-tight ${stat.tone}`}>{loading ? '—' : stat.value}</span>
-              <span className="pb-1 text-right text-[11px] text-slate-400 dark:text-outline">{stat.note}</span>
-            </div>
-          </article>
-        ))}
-      </section>
+      {/* KPI StatCards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        <StatCard
+          title="Tổng chiến dịch"
+          value={loading ? '—' : sales.length}
+          icon="bolt"
+        />
+        <StatCard
+          title="Đang diễn ra"
+          value={loading ? '—' : activeCount}
+          icon="timer"
+        />
+        <StatCard
+          title="Sắp diễn ra"
+          value={loading ? '—' : upcomingCount}
+          icon="event"
+        />
+      </div>
 
+      {/* Campaign Create/Edit Form */}
       {canManage && form.items.length > 0 && (
-        <form onSubmit={save} className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-outline-variant/25 dark:bg-surface-container sm:p-6">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-outline-variant/20">
+        <form
+          onSubmit={save}
+          className="space-y-5 rounded-2xl border border-outline-variant/20 bg-surface-container p-5 shadow-sm sm:p-6 animate-in fade-in"
+        >
+          <div className="flex items-center justify-between border-b border-outline-variant/20 pb-4">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-blue-700 dark:text-primary">Thiết lập</p>
-              <h2 className="mt-1 text-lg font-bold text-slate-900 dark:text-on-surface">{editingId ? 'Chỉnh sửa chiến dịch' : 'Chiến dịch mới'}</h2>
+              <p className="text-xs font-bold uppercase tracking-wider text-primary">Thiết lập chiến dịch</p>
+              <h2 className="mt-0.5 text-lg font-bold text-on-surface">
+                {editingId ? 'Chỉnh sửa chiến dịch' : 'Tạo chiến dịch mới'}
+              </h2>
             </div>
-            <button type="button" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-900 dark:text-on-surface-variant dark:hover:bg-surface-container-high" onClick={() => { setForm(EMPTY_FORM); setEditingId(null) }}>Đóng</button>
-          </div>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            <Input label="Tên chiến dịch" required value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value, slug: current.slug || slugify(event.target.value) }))} />
-            <Input label="Slug" required value={form.slug} onChange={(event) => setForm((current) => ({ ...current, slug: slugify(event.target.value) }))} />
-            <Input label="Bắt đầu" type="datetime-local" required value={form.start_at} onChange={(event) => setForm((current) => ({ ...current, start_at: event.target.value }))} />
-            <Input label="Kết thúc" type="datetime-local" required value={form.end_at} onChange={(event) => setForm((current) => ({ ...current, end_at: event.target.value }))} />
-            <label className="flex flex-col gap-1 text-sm">Trạng thái
-              <select className="rounded-xl border border-outline-variant/40 bg-surface-container-low px-3 py-2" value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))}>
-                {['draft', 'scheduled', 'active', 'ended', 'cancelled'].map((status) => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
-              </select>
-            </label>
-            <Input label="Mô tả" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setForm(EMPTY_FORM)
+                setEditingId(null)
+              }}
+            >
+              Đóng
+            </Button>
           </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div><h3 className="font-semibold text-slate-900 dark:text-on-surface">Sản phẩm tham gia</h3><p className="mt-1 text-xs text-slate-500 dark:text-on-surface-variant">Chọn phiên bản và đặt giá, tồn lượng cho chương trình.</p></div>
-              <Button type="button" variant="secondary" className="rounded-lg" onClick={() => setForm((current) => ({ ...current, items: [...current.items, { product_variant_id: '', sale_price: '', quantity_limit: '', max_per_customer: '1' }] }))}>Thêm phiên bản</Button>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <Input
+              label="Tên chiến dịch"
+              required
+              value={form.name}
+              onChange={(e) =>
+                setForm((current) => ({
+                  ...current,
+                  name: e.target.value,
+                  slug: current.slug || slugify(e.target.value),
+                }))
+              }
+            />
+            <Input
+              label="Slug"
+              required
+              value={form.slug}
+              onChange={(e) => setForm((current) => ({ ...current, slug: slugify(e.target.value) }))}
+            />
+            <Input
+              label="Bắt đầu"
+              type="datetime-local"
+              required
+              value={form.start_at}
+              onChange={(e) => setForm((current) => ({ ...current, start_at: e.target.value }))}
+            />
+            <Input
+              label="Kết thúc"
+              type="datetime-local"
+              required
+              value={form.end_at}
+              onChange={(e) => setForm((current) => ({ ...current, end_at: e.target.value }))}
+            />
+            <div>
+              <label className="text-xs font-semibold text-on-surface-variant block mb-1.5">Trạng thái</label>
+              <select
+                className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface px-3 py-2.5 text-sm"
+                value={form.status}
+                onChange={(e) => setForm((current) => ({ ...current, status: e.target.value }))}
+              >
+                {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
             </div>
-            <Input label="Tìm phiên bản" value={variantSearch} onChange={(event) => setVariantSearch(event.target.value)} placeholder="Tên sản phẩm hoặc SKU" />
-            {form.items.map((item, index) => (
-              <div key={index} className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-outline-variant/20 dark:bg-surface-container-low md:grid-cols-[2fr_1fr_1fr_1fr_auto]">
-                <select required className="min-w-0 rounded-xl border border-outline-variant/40 bg-surface-container-low px-3 py-2" value={item.product_variant_id} onChange={(event) => updateItem(index, 'product_variant_id', event.target.value)}>
-                  <option value="">Chọn phiên bản</option>
-                  {filteredVariants.map((variant) => <option key={variant.id} value={variant.id}>{variant.product?.name} · {variant.option_signature || variant.sku} · {formatCurrencyVND(variant.price)}</option>)}
-                </select>
-                <Input label="Giá sale" type="number" min="1" required value={item.sale_price} onChange={(event) => updateItem(index, 'sale_price', event.target.value)} />
-                <Input label="Giới hạn (trống = tồn kho)" type="number" min="1" value={item.quantity_limit} onChange={(event) => updateItem(index, 'quantity_limit', event.target.value)} />
-                <Input label="Tối đa mỗi khách (trống = không giới hạn)" type="number" min="1" value={item.max_per_customer} onChange={(event) => updateItem(index, 'max_per_customer', event.target.value)} />
-                <button type="button" className="self-end rounded-lg px-3 py-2 text-error hover:bg-error/10" aria-label="Xóa phiên bản" onClick={() => setForm((current) => ({ ...current, items: current.items.filter((_, itemIndex) => itemIndex !== index) }))}>Xóa</button>
-              </div>
-            ))}
+            <Input
+              label="Mô tả chiến dịch"
+              value={form.description}
+              onChange={(e) => setForm((current) => ({ ...current, description: e.target.value }))}
+            />
           </div>
-          <div className="flex justify-end border-t border-slate-100 pt-4 dark:border-outline-variant/20"><Button type="submit" loading={saving} className="rounded-xl bg-blue-700 px-5 text-white shadow-sm hover:bg-blue-800 dark:bg-primary-container dark:text-on-primary-container">{editingId ? 'Lưu thay đổi' : 'Tạo chiến dịch'}</Button></div>
+
+          {/* Product Items Setup */}
+          <div className="space-y-3 pt-2 border-t border-outline-variant/15">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-on-surface">Sản phẩm & Biến thể tham gia (YC-10)</h3>
+                <p className="text-xs text-on-surface-variant">
+                  Cấu hình giá bán khuyến mãi, giới hạn quota tổng và quota mỗi khách hàng.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon="add"
+                onClick={() =>
+                  setForm((current) => ({
+                    ...current,
+                    items: [
+                      ...current.items,
+                      { product_variant_id: '', sale_price: '', quantity_limit: '', max_per_customer: '1' },
+                    ],
+                  }))
+                }
+              >
+                Thêm phiên bản
+              </Button>
+            </div>
+
+            <div className="max-w-md">
+              <Input
+                placeholder="Lọc nhanh phiên bản theo tên sản phẩm hoặc SKU..."
+                value={variantSearch}
+                onChange={(e) => setVariantSearch(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-3">
+              {form.items.map((item, index) => (
+                <div
+                  key={index}
+                  className="grid gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low p-4 md:grid-cols-[2fr_1fr_1fr_1fr_auto] items-end"
+                >
+                  <div>
+                    <label className="text-xs font-semibold text-on-surface-variant block mb-1">
+                      Phiên bản sản phẩm <span className="text-error">*</span>
+                    </label>
+                    <select
+                      required
+                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container text-on-surface px-3 py-2 text-xs"
+                      value={item.product_variant_id}
+                      onChange={(e) => updateItem(index, 'product_variant_id', e.target.value)}
+                    >
+                      <option value="">Chọn phiên bản</option>
+                      {filteredVariants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.product?.name} · {v.option_signature || v.sku} · {formatCurrencyVND(v.price)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <Input
+                    label="Giá Sale (VNĐ)"
+                    type="number"
+                    min="1"
+                    required
+                    value={item.sale_price}
+                    onChange={(e) => updateItem(index, 'sale_price', e.target.value)}
+                  />
+                  <Input
+                    label="Quota tổng (trống = vô hạn)"
+                    type="number"
+                    min="1"
+                    value={item.quantity_limit}
+                    onChange={(e) => updateItem(index, 'quantity_limit', e.target.value)}
+                  />
+                  <Input
+                    label="Max / khách (trống = vô hạn)"
+                    type="number"
+                    min="1"
+                    value={item.max_per_customer}
+                    onChange={(e) => updateItem(index, 'max_per_customer', e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="p-2 text-error hover:bg-error-container/20 rounded-lg cursor-pointer transition-colors"
+                    aria-label="Xóa phiên bản này"
+                    onClick={() =>
+                      setForm((current) => ({
+                        ...current,
+                        items: current.items.filter((_, itemIndex) => itemIndex !== index),
+                      }))
+                    }
+                  >
+                    <Icon name="delete" size="sm" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end border-t border-outline-variant/20 pt-4">
+            <Button type="submit" variant="primary" loading={saving}>
+              {editingId ? 'Lưu thay đổi' : 'Tạo chiến dịch'}
+            </Button>
+          </div>
         </form>
       )}
 
-      <section className="space-y-4">
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-on-surface">Danh sách chiến dịch</h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-on-surface-variant">Theo dõi lịch chạy và hiệu quả từng chương trình.</p>
-          </div>
-          {!loading && <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:bg-surface-container-high dark:text-on-surface-variant">{sales.length} chiến dịch</span>}
+      {/* Campaigns Listing */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-on-surface">Danh sách chiến dịch</h2>
+          {!loading && (
+            <span className="text-xs text-on-surface-variant font-medium">
+              {sales.length} chiến dịch
+            </span>
+          )}
         </div>
+
         {loading ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center dark:border-outline-variant/20 dark:bg-surface-container"><Spinner /></div>
+          <div className="flex justify-center py-16">
+            <Spinner size="lg" />
+          </div>
         ) : sales.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-sm dark:border-outline-variant/30 dark:bg-surface-container">
-            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-blue-700 dark:text-primary">Chưa có dữ liệu</p>
-            <h3 className="mt-3 text-xl font-bold text-slate-900 dark:text-on-surface">Chưa có chiến dịch Flash Sale</h3>
-            <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500 dark:text-on-surface-variant">Tạo chương trình đầu tiên để thiết lập thời gian, sản phẩm và giá ưu đãi.</p>
-            {canManage && <Button onClick={startCreate} className="mt-5 rounded-xl bg-blue-700 text-white shadow-sm hover:bg-blue-800 dark:bg-primary-container dark:text-on-primary-container">Tạo chiến dịch đầu tiên</Button>}
+          <div className="rounded-2xl border border-outline-variant/20 bg-surface-container p-12 text-center space-y-3">
+            <Icon name="bolt" size="xl" className="text-outline mx-auto" />
+            <h3 className="text-base font-bold text-on-surface">Chưa có chiến dịch Flash Sale</h3>
+            <p className="text-xs text-on-surface-variant max-w-sm mx-auto">
+              Tạo chiến dịch đầu tiên để thiết lập thời gian, sản phẩm và mức giá ưu đãi giờ vàng.
+            </p>
+            {canManage && (
+              <Button variant="primary" size="sm" onClick={startCreate}>
+                Tạo chiến dịch ngay
+              </Button>
+            )}
           </div>
         ) : (
-          <div className="grid gap-3 xl:grid-cols-2">
-            {sales.map((sale) => (
-              <article key={sale.id} className="flex min-w-0 flex-col justify-between gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md dark:border-outline-variant/20 dark:bg-surface-container">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h3 className="truncate text-base font-bold text-slate-900 dark:text-on-surface">{sale.name}</h3>
-                      <p className="mt-1 text-xs text-slate-500 dark:text-on-surface-variant">{sale.slug}</p>
+          <div className="grid gap-4 xl:grid-cols-2">
+            {sales.map((sale) => {
+              const cfg = STATUS_CONFIG[sale.status] || { label: sale.status, variant: 'neutral' }
+              return (
+                <div
+                  key={sale.id}
+                  className="rounded-2xl border border-outline-variant/20 bg-surface-container p-5 space-y-4 shadow-sm hover:border-primary/40 transition-colors"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-on-surface text-base">{sale.name}</h3>
+                      <p className="text-xs text-outline font-mono mt-0.5">{sale.slug}</p>
                     </div>
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${sale.status === 'active' ? 'bg-emerald-50 text-emerald-700 dark:bg-secondary-container/15 dark:text-secondary' : sale.status === 'scheduled' ? 'bg-blue-50 text-blue-700 dark:bg-primary-container/15 dark:text-primary' : 'bg-slate-100 text-slate-600 dark:bg-surface-container-high dark:text-on-surface-variant'}`}>
-                      {STATUS_LABELS[sale.status] ?? sale.status}
-                    </span>
+                    <Badge variant={cfg.variant} size="sm">
+                      {cfg.label}
+                    </Badge>
                   </div>
-                  <div className="mt-4 grid gap-2 rounded-xl bg-slate-50 px-3.5 py-3 text-xs text-slate-600 dark:bg-surface-container-low dark:text-on-surface-variant sm:grid-cols-2">
-                    <p><span className="font-semibold text-slate-800 dark:text-on-surface">Bắt đầu:</span> {formatCampaignDate(sale.start_at)}</p>
-                    <p><span className="font-semibold text-slate-800 dark:text-on-surface">Kết thúc:</span> {formatCampaignDate(sale.end_at)}</p>
+
+                  <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-surface-container-low text-xs text-on-surface-variant">
+                    <div>
+                      <span className="text-outline block">Bắt đầu:</span>
+                      <strong className="text-on-surface">{formatCampaignDate(sale.start_at)}</strong>
+                    </div>
+                    <div>
+                      <span className="text-outline block">Kết thúc:</span>
+                      <strong className="text-on-surface">{formatCampaignDate(sale.end_at)}</strong>
+                    </div>
                   </div>
-                  <p className="mt-3 text-xs font-medium text-slate-500 dark:text-on-surface-variant">{sale.items_count ?? sale.items?.length ?? 0} phiên bản tham gia</p>
+
+                  <p className="text-xs text-on-surface-variant">
+                    {sale.items_count ?? sale.items?.length ?? 0} phiên bản tham gia
+                  </p>
+
                   {(sale.items ?? []).length > 0 && (
-                    <div className="mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-outline-variant/20">
+                    <div className="space-y-1.5 border-t border-outline-variant/15 pt-3">
                       {(sale.items ?? []).slice(0, 3).map((item) => (
-                        <div key={item.id ?? item.product_variant_id} className="flex items-center justify-between gap-3 text-xs">
-                          <span className="min-w-0 truncate text-slate-700 dark:text-on-surface">{item.variant?.product?.name ?? item.variant?.sku ?? 'Phiên bản sản phẩm'}</span>
-                          <span className="shrink-0 font-semibold text-slate-900 dark:text-on-surface">{formatCurrencyVND(item.sale_price)}</span>
+                        <div
+                          key={item.id ?? item.product_variant_id}
+                          className="flex items-center justify-between text-xs"
+                        >
+                          <span className="truncate text-on-surface-variant">
+                            {item.variant?.product?.name ?? item.variant?.sku ?? 'Phiên bản'}
+                          </span>
+                          <span className="font-semibold text-primary shrink-0 ml-2">
+                            {formatCurrencyVND(item.sale_price)}
+                          </span>
                         </div>
                       ))}
-                      {(sale.items ?? []).length > 3 && <p className="text-[11px] text-slate-400">và {(sale.items ?? []).length - 3} phiên bản khác</p>}
+                      {(sale.items ?? []).length > 3 && (
+                        <p className="text-[11px] text-outline italic">
+                          và {(sale.items ?? []).length - 3} phiên bản khác
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {canManage && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-outline-variant/15 pt-3">
+                      <Button variant="outline" size="sm" onClick={() => startEdit(sale)}>
+                        Chỉnh sửa
+                      </Button>
+                      {sale.status === 'active' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-amber-600 border-amber-600/30 hover:bg-amber-500/10"
+                          onClick={() => pauseSale(sale)}
+                        >
+                          Tạm dừng
+                        </Button>
+                      )}
+                      {['scheduled', 'active', 'paused'].includes(sale.status) && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-error border-error/30 hover:bg-error/10"
+                          onClick={() => endSale(sale)}
+                        >
+                          Kết thúc
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-error hover:bg-error/10 ml-auto"
+                        onClick={() => removeSale(sale)}
+                      >
+                        Xóa
+                      </Button>
                     </div>
                   )}
                 </div>
-                {canManage && (
-                  <div className="flex shrink-0 flex-wrap gap-2 border-t border-slate-100 pt-4 dark:border-outline-variant/20">
-                    <Button variant="secondary" className="rounded-lg text-xs" onClick={() => startEdit(sale)}>Chỉnh sửa</Button>
-                    {sale.status === 'active' && (
-                      <Button variant="secondary" className="rounded-lg text-xs text-amber-600 hover:bg-amber-50" onClick={() => pauseSale(sale)}>Tạm dừng</Button>
-                    )}
-                    {['scheduled', 'active', 'paused'].includes(sale.status) && (
-                      <Button variant="secondary" className="rounded-lg text-xs text-rose-600 hover:bg-rose-50" onClick={() => endSale(sale)}>Kết thúc</Button>
-                    )}
-                    <Button variant="danger" className="rounded-lg text-xs" onClick={() => removeSale(sale)}>Xóa</Button>
-                  </div>
-                )}
-              </article>
-            ))}
+              )
+            })}
           </div>
         )}
-      </section>
+      </div>
 
-      {/* Modal gợi ý sản phẩm bán chậm & tồn lâu */}
-      {showSlowMovingModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[85vh] w-full max-w-4xl flex-col rounded-2xl bg-white shadow-xl dark:bg-surface-container">
-            <div className="flex items-center justify-between border-b border-slate-100 p-5 dark:border-outline-variant/20">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-blue-700 dark:text-primary">Đề xuất xả kho</p>
-                <h3 className="mt-1 text-lg font-bold text-slate-900 dark:text-on-surface">Sản phẩm bán chậm / tồn lâu</h3>
+      {/* Slow Moving & Inventory Aging Suggestion Modal (YC-09) */}
+      <Modal
+        open={showSlowMovingModal}
+        onClose={() => setShowSlowMovingModal(false)}
+        title="Gợi ý sản phẩm bán chậm & Tồn lâu (YC-09)"
+        subtitle="Hệ thống tự động phân tích dữ liệu tồn kho để đề xuất các sản phẩm cần xả kho"
+        size="lg"
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-surface-container-low border border-outline-variant/20">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-on-surface-variant font-medium">Số ngày không bán:</span>
+              <input
+                type="number"
+                min="1"
+                className="w-20 rounded-lg border border-outline-variant/30 bg-surface-container px-2 py-1 text-xs text-on-surface"
+                value={slowDays}
+                onChange={(e) => setSlowDays(Number(e.target.value))}
+              />
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-on-surface-variant font-medium">Tồn khả dụng tối thiểu:</span>
+              <input
+                type="number"
+                min="1"
+                className="w-20 rounded-lg border border-outline-variant/30 bg-surface-container px-2 py-1 text-xs text-on-surface"
+                value={slowMinStock}
+                onChange={(e) => setSlowMinStock(Number(e.target.value))}
+              />
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => loadSlowMoving(slowDays, slowMinStock)}
+            >
+              Lọc
+            </Button>
+          </div>
+
+          <div className="max-h-96 overflow-y-auto space-y-2">
+            {slowMovingLoading ? (
+              <div className="py-12 flex justify-center">
+                <Spinner size="lg" />
               </div>
-              <button type="button" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600" onClick={() => setShowSlowMovingModal(false)}>✕</button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50 p-4 dark:border-outline-variant/20 dark:bg-surface-container-low">
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                Khoảng ngày không bán:
-                <input type="number" min="1" className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-xs" value={slowDays} onChange={(e) => setSlowDays(Number(e.target.value))} />
-              </label>
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                Tồn khả dụng tối thiểu:
-                <input type="number" min="1" className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-xs" value={slowMinStock} onChange={(e) => setSlowMinStock(Number(e.target.value))} />
-              </label>
-              <Button variant="secondary" className="rounded-lg text-xs" onClick={() => loadSlowMoving(slowDays, slowMinStock)}>Lọc</Button>
-            </div>
-
-            <div className="overflow-y-auto p-5">
-              {slowMovingLoading ? (
-                <div className="py-12 text-center"><Spinner /></div>
-              ) : slowMovingProducts.length === 0 ? (
-                <p className="py-12 text-center text-sm text-slate-500">Không có sản phẩm nào thỏa mãn tiêu chí bán chậm trong khoảng thời gian này.</p>
-              ) : (
-                <div className="divide-y divide-slate-100 dark:divide-outline-variant/20">
-                  {slowMovingProducts.map((prod) => (
-                    <div key={prod.id} className="flex flex-wrap items-center justify-between gap-4 py-3.5">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-semibold text-slate-900 dark:text-on-surface">{prod.name}</h4>
-                          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Bán chậm</span>
-                          {prod.is_long_inventory && (
-                            <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
-                              Tồn lâu ({prod.stock_age_days} ngày)
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {prod.category_name} · Tồn khả dụng: <span className="font-semibold text-slate-700">{prod.available_stock}</span> chiếc · Đã bán: 0
-                        </p>
-                      </div>
-                      <Button variant="secondary" className="rounded-lg text-xs" onClick={() => handleAddSlowMovingToCampaign(prod)}>
-                        + Đưa vào Flash Sale
-                      </Button>
+            ) : slowMovingProducts.length === 0 ? (
+              <p className="py-12 text-center text-sm text-outline">
+                Không có sản phẩm nào thỏa mãn tiêu chí bán chậm trong khoảng thời gian này.
+              </p>
+            ) : (
+              slowMovingProducts.map((prod) => (
+                <div
+                  key={prod.id}
+                  className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-xl border border-outline-variant/15 hover:bg-surface-container-high/30 transition-colors"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="font-semibold text-on-surface text-sm">{prod.name}</h4>
+                      <Badge variant="warning" size="sm">Bán chậm</Badge>
+                      {prod.is_long_inventory && (
+                        <Badge variant="error" size="sm">
+                          Tồn lâu ({prod.stock_age_days} ngày)
+                        </Badge>
+                      )}
                     </div>
-                  ))}
+                    <p className="text-xs text-outline mt-1">
+                      {prod.category_name} · Tồn khả dụng:{' '}
+                      <strong className="text-on-surface">{prod.available_stock}</strong> chiếc · Đã bán: 0
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon="add"
+                    onClick={() => handleAddSlowMovingToCampaign(prod)}
+                  >
+                    Đưa vào Flash Sale
+                  </Button>
                 </div>
-              )}
-            </div>
-
-            <div className="flex justify-end border-t border-slate-100 p-4 dark:border-outline-variant/20">
-              <Button variant="secondary" className="rounded-lg text-xs" onClick={() => setShowSlowMovingModal(false)}>Đóng</Button>
-            </div>
+              ))
+            )}
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   )
 }

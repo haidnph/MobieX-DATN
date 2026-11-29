@@ -1,8 +1,6 @@
 // src/features/admin/AdminProductPage.jsx
-// Admin product catalog management: listing, filtering, pagination, and bulk actions.
-// Creation and modification are routed to dedicated pages:
-// - /admin/products/create
-// - /admin/products/:id/edit
+// Standardized Admin Product Catalog Management powered by AdminDataListBlueprint & MobieX Design System.
+// Preserves YC-01 (Product & Variant Management), Bulk Actions, Search, Category/Brand Filtering.
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -10,26 +8,36 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { useToast } from '../../contexts/ToastContext'
-import Button from '../../components/common/Button'
-import Input from '../../components/common/Input'
-import ConfirmDialog from '../../components/feedback/ConfirmDialog'
-import Pagination from '../../components/common/Pagination'
-import Spinner from '../../components/common/Spinner'
-import Badge from '../../components/common/Badge'
-import BulkActionBar from '../../components/common/BulkActionBar'
+import { AdminDataListBlueprint } from '../../blueprints'
+import {
+  Button,
+  Select,
+  Badge,
+  ConfirmModal,
+  Icon,
+} from '../../design-system'
 import { resolveImageUrl } from '../../utils/resolveImageUrl'
 
-const STATUS_BADGES = {
-  active: { label: 'Đang bán', variant: 'success' },
-  draft: { label: 'Bản nháp', variant: 'neutral' },
-  inactive: { label: 'Tạm ẩn', variant: 'warning' },
-  out_of_stock: { label: 'Hết hàng', variant: 'error' },
+const STATUS_CONFIG = {
+  active:       { label: 'Đang bán',  variant: 'success' },
+  draft:        { label: 'Bản nháp',  variant: 'neutral' },
+  inactive:     { label: 'Tạm ẩn',    variant: 'warning' },
+  out_of_stock: { label: 'Hết hàng',  variant: 'error' },
 }
+
+const STATUS_TABS = [
+  { key: '',             label: 'Tất cả' },
+  { key: 'active',       label: 'Đang bán' },
+  { key: 'draft',        label: 'Bản nháp' },
+  { key: 'inactive',     label: 'Tạm ẩn' },
+  { key: 'out_of_stock', label: 'Hết hàng' },
+]
 
 export default function AdminProductPage() {
   const navigate = useNavigate()
   const { showToast } = useToast()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+
   const qParam = searchParams.get('q') || ''
   const actionParam = searchParams.get('action') || ''
 
@@ -39,12 +47,11 @@ export default function AdminProductPage() {
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [loading, setLoading] = useState(true)
 
-  // Filter params
+  // Filters
   const [search, setSearch] = useState(qParam)
   const [statusFilter, setStatusFilter] = useState('')
   const [brandFilter, setBrandFilter] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
-  const [showFilters, setShowFilters] = useState(false)
   const [page, setPage] = useState(1)
 
   // Bulk actions selection
@@ -63,7 +70,7 @@ export default function AdminProductPage() {
     }
   }, [actionParam, navigate])
 
-  // Fetch brands & categories for filters
+  // Fetch brands & categories for filter dropdowns
   useEffect(() => {
     Promise.allSettled([
       axiosClient.get(EP.BRANDS),
@@ -110,32 +117,59 @@ export default function AdminProductPage() {
     fetchProducts()
   }, [page, statusFilter, brandFilter, categoryFilter])
 
-  const handleSearchSubmit = (e) => {
-    e.preventDefault()
+  const handleSearchSubmit = () => {
     setPage(1)
     fetchProducts()
   }
 
-  const activeProductFilters = useMemo(() => {
+  const activeFilters = useMemo(() => {
     const list = []
     if (statusFilter) {
-      list.push({ key: 'status', label: `Trạng thái: ${STATUS_BADGES[statusFilter]?.label || statusFilter}` })
+      list.push({
+        key: 'status',
+        label: `Trạng thái: ${STATUS_CONFIG[statusFilter]?.label || statusFilter}`,
+        onRemove: () => {
+          setStatusFilter('')
+          setPage(1)
+        },
+      })
     }
     if (search.trim()) {
-      list.push({ key: 'search', label: `Tìm: "${search.trim()}"` })
+      list.push({
+        key: 'search',
+        label: `Tìm: "${search.trim()}"`,
+        onRemove: () => {
+          setSearch('')
+          setPage(1)
+        },
+      })
     }
     if (categoryFilter) {
       const cat = categories.find((c) => String(c.id) === String(categoryFilter))
-      list.push({ key: 'category', label: `Danh mục: ${cat?.name || categoryFilter}` })
+      list.push({
+        key: 'category',
+        label: `Danh mục: ${cat?.name || categoryFilter}`,
+        onRemove: () => {
+          setCategoryFilter('')
+          setPage(1)
+        },
+      })
     }
     if (brandFilter) {
       const br = brands.find((b) => String(b.id) === String(brandFilter))
-      list.push({ key: 'brand', label: `Thương hiệu: ${br?.name || brandFilter}` })
+      list.push({
+        key: 'brand',
+        label: `Thương hiệu: ${br?.name || brandFilter}`,
+        onRemove: () => {
+          setBrandFilter('')
+          setPage(1)
+        },
+      })
     }
     return list
   }, [statusFilter, search, categoryFilter, brandFilter, categories, brands])
 
-  const handleResetProductFilters = () => {
+  const handleClearFilters = () => {
     setSearch('')
     setStatusFilter('')
     setCategoryFilter('')
@@ -143,14 +177,24 @@ export default function AdminProductPage() {
     setPage(1)
   }
 
-  const removeProductFilter = (key) => {
-    if (key === 'status') setStatusFilter('')
-    if (key === 'search') setSearch('')
-    if (key === 'category') setCategoryFilter('')
-    if (key === 'brand') setBrandFilter('')
-    setPage(1)
+  // Selection handlers
+  const handleToggleRow = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
   }
 
+  const handleToggleAll = () => {
+    const currentIds = products.map((p) => p.id)
+    const isAll = currentIds.every((id) => selectedIds.includes(id))
+    if (isAll) {
+      setSelectedIds((prev) => prev.filter((id) => !currentIds.includes(id)))
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...currentIds])))
+    }
+  }
+
+  // Single delete
   const handleDelete = async () => {
     if (!deleteTarget) return
     setDeleting(true)
@@ -168,7 +212,7 @@ export default function AdminProductPage() {
     }
   }
 
-  // Bulk Actions Handlers
+  // Bulk status update
   const handleBulkStatus = async (status) => {
     if (selectedIds.length === 0) return
     setBulkLoading(true)
@@ -177,7 +221,7 @@ export default function AdminProductPage() {
         ids: selectedIds,
         status,
       })
-      showToast(`Đã cập nhật trạng thái cho ${selectedIds.length} sản phẩm thành công!`)
+      showToast(`Đã cập nhật trạng thái cho ${selectedIds.length} sản phẩm thành công!`, 'success')
       setSelectedIds([])
       fetchProducts()
     } catch (err) {
@@ -187,6 +231,7 @@ export default function AdminProductPage() {
     }
   }
 
+  // Bulk delete
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return
     setBulkLoading(true)
@@ -194,7 +239,7 @@ export default function AdminProductPage() {
       const { data } = await axiosClient.post(EP.ADMIN_PRODUCTS_BULK_DELETE, {
         ids: selectedIds,
       })
-      showToast(data.message || `Đã xử lý xóa ${selectedIds.length} sản phẩm!`)
+      showToast(data.message || `Đã xử lý xóa ${selectedIds.length} sản phẩm!`, 'success')
       setSelectedIds([])
       setBulkDeleteConfirmOpen(false)
       fetchProducts()
@@ -205,362 +250,255 @@ export default function AdminProductPage() {
     }
   }
 
-  return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Title & Add Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-on-surface">Quản lý sản phẩm</h1>
-          <p className="text-sm text-on-surface-variant">
-            Danh mục sản phẩm, biến thể và phân loại thiết bị công nghệ.
-          </p>
-        </div>
-        <Link to="/admin/products/create">
-          <Button variant="primary" className="flex items-center gap-1.5 shadow-sm cursor-pointer">
-            <span className="material-symbols-outlined text-base">add</span>
-            Thêm sản phẩm
-          </Button>
-        </Link>
-      </div>
+  const columns = [
+    {
+      key: 'product',
+      header: 'Sản phẩm',
+      render: (p) => {
+        const primaryImg = p.images?.find((img) => img.is_primary) || p.images?.[0]
+        const rawImg = primaryImg?.image_url || primaryImg?.image_path || p.thumbnail || p.image_url
+        const displayImg = resolveImageUrl(rawImg)
 
-      {/* Smart Status Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none border-b border-outline-variant/20">
-        {[
-          { key: '', label: 'Tất cả' },
-          { key: 'active', label: 'Đang bán' },
-          { key: 'draft', label: 'Bản nháp' },
-          { key: 'inactive', label: 'Tạm ẩn' },
-          { key: 'out_of_stock', label: 'Hết hàng' },
-        ].map((tab) => {
-          const isSelected = statusFilter === tab.key
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => {
-                setStatusFilter(tab.key)
-                setPage(1)
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none ${
-                isSelected
-                  ? 'bg-primary text-on-primary shadow-xs'
-                  : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
-              }`}
-            >
-              {tab.label}
-            </button>
-          )
-        })}
-      </div>
-
-      {/* Search & Filter Bar */}
-      <div className="bg-surface-container-high rounded-2xl p-4 border border-outline-variant/30 space-y-3">
-        <div className="flex flex-col md:flex-row gap-3">
-          <form onSubmit={handleSearchSubmit} className="flex-1 flex gap-2">
-            <div className="flex-1">
-              <Input
-                placeholder="Tìm theo tên sản phẩm, slug..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full text-xs"
-              />
+        return (
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl bg-surface-container-low flex items-center justify-center overflow-hidden shrink-0 border border-outline-variant/20">
+              {displayImg ? (
+                <img
+                  src={displayImg}
+                  alt={p.name}
+                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    e.target.onerror = null
+                    e.target.style.display = 'none'
+                  }}
+                />
+              ) : (
+                <Icon name="image" size="sm" className="text-outline" />
+              )}
             </div>
-            <Button type="submit" variant="secondary" size="md">
-              <span className="material-symbols-outlined text-base">search</span>
-              <span className="hidden sm:inline">Tìm</span>
-            </Button>
-          </form>
+            <div className="min-w-0">
+              <Link
+                to={`/products/${p.slug || p.id}`}
+                target="_blank"
+                className="font-semibold text-on-surface hover:text-primary transition-colors line-clamp-1 block"
+              >
+                {p.name}
+              </Link>
+              <p className="text-xs text-outline font-mono truncate">{p.slug}</p>
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      key: 'taxonomy',
+      header: 'Phân loại',
+      render: (p) => (
+        <div>
+          <p className="text-xs font-semibold text-primary">{p.brand?.name || '—'}</p>
+          <p className="text-xs text-on-surface-variant">{p.category?.name || '—'}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'price',
+      header: 'Giá bán',
+      align: 'right',
+      render: (p) => {
+        const variants = p.variants ?? []
+        const firstVar = variants[0]
+        const price = firstVar?.price ?? p.min_price ?? p.price ?? 0
+        return (
+          <span className="font-extrabold text-on-surface tabular-nums">
+            {formatCurrencyVND(price)}
+          </span>
+        )
+      },
+    },
+    {
+      key: 'variants',
+      header: 'Biến thể',
+      align: 'center',
+      render: (p) => (
+        <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-xs font-mono font-bold text-on-surface">
+          {(p.variants ?? []).length}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      align: 'center',
+      render: (p) => {
+        const cfg = STATUS_CONFIG[p.status] || { label: p.status, variant: 'neutral' }
+        return (
+          <Badge variant={cfg.variant} size="sm">
+            {cfg.label}
+          </Badge>
+        )
+      },
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      render: (p) => (
+        <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+          <Link
+            to={`/admin/products/${p.id}/edit`}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface-container-high hover:bg-primary hover:text-on-primary transition-all text-xs font-semibold text-on-surface border border-outline-variant/30"
+          >
+            <Icon name="edit" size="xs" />
+            <span>Sửa</span>
+          </Link>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-error hover:bg-error-container/20 p-1.5"
+            onClick={() => setDeleteTarget(p)}
+          >
+            <Icon name="delete" size="xs" />
+          </Button>
+        </div>
+      ),
+    },
+  ]
 
+  // Filter controls JSX
+  const filterControls = (
+    <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
+      <div className="w-full md:w-44">
+        <Select
+          value={categoryFilter}
+          onChange={(e) => {
+            setCategoryFilter(e.target.value)
+            setPage(1)
+          }}
+          options={[
+            { value: '', label: 'Tất cả danh mục' },
+            ...categories.map((c) => ({ value: String(c.id), label: c.name })),
+          ]}
+        />
+      </div>
+
+      <div className="w-full md:w-44">
+        <Select
+          value={brandFilter}
+          onChange={(e) => {
+            setBrandFilter(e.target.value)
+            setPage(1)
+          }}
+          options={[
+            { value: '', label: 'Tất cả thương hiệu' },
+            ...brands.map((b) => ({ value: String(b.id), label: b.name })),
+          ]}
+        />
+      </div>
+    </div>
+  )
+
+  return (
+    <>
+      <AdminDataListBlueprint
+        title="Quản lý sản phẩm"
+        subtitle={`Danh mục sản phẩm, biến thể và phân loại thiết bị (${meta.total} sản phẩm)`}
+        breadcrumbItems={[
+          { label: 'Admin', to: '/admin' },
+          { label: 'Sản phẩm' },
+        ]}
+        primaryAction={
+          <Link to="/admin/products/create">
+            <Button variant="primary" size="sm" leftIcon="add">
+              Thêm sản phẩm
+            </Button>
+          </Link>
+        }
+        tabs={STATUS_TABS}
+        activeTab={statusFilter}
+        onTabChange={(key) => {
+          setStatusFilter(key)
+          setPage(1)
+        }}
+        searchValue={search}
+        onSearchChange={setSearch}
+        onSearchSubmit={handleSearchSubmit}
+        searchPlaceholder="Tìm kiếm theo tên sản phẩm, slug..."
+        filterControls={filterControls}
+        activeFilters={activeFilters}
+        onClearFilters={handleClearFilters}
+        // Selection & Bulk Actions
+        selectable
+        selectedKeys={selectedIds}
+        selectedCount={selectedIds.length}
+        onSelectRow={handleToggleRow}
+        onSelectAll={handleToggleAll}
+        onClearSelection={() => setSelectedIds([])}
+        bulkActions={
           <div className="flex items-center gap-2">
             <Button
-              variant={showFilters ? 'primary' : 'outline'}
-              size="md"
-              onClick={() => setShowFilters(!showFilters)}
-              className="flex items-center gap-1.5 text-xs cursor-pointer"
+              variant="outline"
+              size="sm"
+              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs"
+              onClick={() => handleBulkStatus('active')}
+              disabled={bulkLoading}
             >
-              <span className="material-symbols-outlined text-base">filter_list</span>
-              Bộ lọc nâng cao
-              {(categoryFilter || brandFilter) && (
-                <span className="w-2 h-2 rounded-full bg-primary-container" />
-              )}
+              Đăng bán
             </Button>
-            {activeProductFilters.length > 0 && (
-              <Button
-                variant="ghost"
-                size="md"
-                onClick={handleResetProductFilters}
-                className="text-xs text-outline hover:text-error cursor-pointer"
-              >
-                Đặt lại
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              size="sm"
+              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs"
+              onClick={() => handleBulkStatus('inactive')}
+              disabled={bulkLoading}
+            >
+              Tạm ẩn
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="bg-error/30 text-white border-error/50 hover:bg-error/40 text-xs"
+              onClick={() => setBulkDeleteConfirmOpen(true)}
+              disabled={bulkLoading}
+            >
+              Xóa ({selectedIds.length})
+            </Button>
           </div>
-        </div>
+        }
+        // Table Data
+        columns={columns}
+        data={products}
+        keyField="id"
+        loading={loading}
+        currentPage={meta.current_page}
+        lastPage={meta.last_page}
+        total={meta.total}
+        onPageChange={setPage}
+        emptyMessage="Không tìm thấy sản phẩm nào phù hợp với bộ lọc."
+      />
 
-        {/* Collapsible Advanced Filters */}
-        {showFilters && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-outline-variant/20 animate-fade-in">
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-on-surface-variant">Danh mục</label>
-              <select
-                value={categoryFilter}
-                onChange={(e) => {
-                  setCategoryFilter(e.target.value)
-                  setPage(1)
-                }}
-                className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-xs border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
-              >
-                <option value="">Tất cả danh mục</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-on-surface-variant">Thương hiệu</label>
-              <select
-                value={brandFilter}
-                onChange={(e) => {
-                  setBrandFilter(e.target.value)
-                  setPage(1)
-                }}
-                className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-xs border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
-              >
-                <option value="">Tất cả thương hiệu</option>
-                {brands.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
-
-        {/* Active Filter Chips */}
-        {activeProductFilters.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <span className="text-[11px] text-outline">Đang lọc:</span>
-            {activeProductFilters.map((f) => (
-              <span
-                key={f.key}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs bg-surface-container text-on-surface-variant border border-outline-variant/30"
-              >
-                {f.label}
-                  <button
-                    type="button"
-                    onClick={() => removeProductFilter(f.key)}
-                    className="hover:text-error cursor-pointer active:scale-90 focus-visible:outline-none"
-                    aria-label={`Xóa bộ lọc ${f.label}`}
-                  >
-                  <span className="material-symbols-outlined text-[13px] leading-none">close</span>
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Product List Table */}
-      <div className="bg-surface-container-high rounded-2xl border border-outline-variant/30 overflow-hidden shadow-xs">
-        {loading ? (
-          <div className="py-20 flex flex-col items-center justify-center gap-3">
-            <Spinner size="lg" />
-            <p className="text-sm text-on-surface-variant">Đang tải danh sách sản phẩm...</p>
-          </div>
-        ) : products.length === 0 ? (
-          <div className="py-16 text-center text-on-surface-variant space-y-3">
-            <span className="material-symbols-outlined text-4xl text-outline">inventory_2</span>
-            <p className="text-base font-semibold text-on-surface">Không tìm thấy sản phẩm nào</p>
-            <p className="text-xs text-outline max-w-sm mx-auto">
-              Không có sản phẩm nào phù hợp với bộ lọc hiện tại. Thử thay đổi từ khóa hoặc bộ lọc của bạn.
-            </p>
-            <div className="pt-2">
-              <Link to="/admin/products/create">
-                <Button variant="primary" size="sm">
-                  + Thêm sản phẩm mới
-                </Button>
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-surface-container-low text-on-surface-variant uppercase text-xs tracking-wider border-b border-outline-variant/20 select-none">
-                <tr>
-                  <th className="px-4 py-3.5 w-10">
-                    <input
-                      type="checkbox"
-                      checked={
-                        products.length > 0 &&
-                        products.every((p) => selectedIds.includes(p.id))
-                      }
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedIds(products.map((p) => p.id))
-                        } else {
-                          setSelectedIds([])
-                        }
-                      }}
-                      className="rounded border-outline-variant/50 accent-primary cursor-pointer"
-                    />
-                  </th>
-                  <th className="px-5 py-3.5">Sản phẩm</th>
-                  <th className="px-5 py-3.5">Phân loại</th>
-                  <th className="px-5 py-3.5">Giá bán</th>
-                  <th className="px-5 py-3.5 text-center">Biến thể</th>
-                  <th className="px-5 py-3.5 text-center">Trạng thái</th>
-                  <th className="px-5 py-3.5 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/10">
-                {products.map((p) => {
-                  const variants = p.variants ?? []
-                  const firstVar = variants[0]
-                  const price = firstVar?.price ?? p.min_price ?? 0
-                  const isChecked = selectedIds.includes(p.id)
-                  const primaryImg = p.images?.find((img) => img.is_primary) || p.images?.[0]
-                  const rawImg = primaryImg?.image_url || primaryImg?.image_path || p.thumbnail || p.image_url
-                  const displayImg = resolveImageUrl(rawImg)
-                  const badge = STATUS_BADGES[p.status] ?? {
-                    label: p.status,
-                    variant: 'neutral',
-                  }
-
-                  return (
-                    <tr
-                      key={p.id}
-                      className={`hover:bg-surface-container-low/50 transition-colors ${
-                        isChecked ? 'bg-primary-container/10' : ''
-                      }`}
-                    >
-                      <td className="px-4 py-3">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedIds((prev) => [...prev, p.id])
-                            } else {
-                              setSelectedIds((prev) => prev.filter((id) => id !== p.id))
-                            }
-                          }}
-                          className="rounded border-outline-variant/50 accent-primary cursor-pointer"
-                        />
-                      </td>
-                      <td className="px-5 py-3 flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-xl bg-surface-container-low flex items-center justify-center overflow-hidden shrink-0 border border-outline-variant/20">
-                          {displayImg ? (
-                            <img
-                              src={displayImg}
-                              alt={p.name}
-                              className="w-full h-full object-cover"
-                              onError={(e) => {
-                                e.target.onerror = null
-                                e.target.style.display = 'none'
-                              }}
-                            />
-                          ) : (
-                            <span className="material-symbols-outlined text-outline text-xl">
-                              image
-                            </span>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <Link
-                            to={`/products/${p.slug || p.id}`}
-                            target="_blank"
-                            className="font-semibold text-on-surface hover:text-primary transition-colors line-clamp-1 block"
-                          >
-                            {p.name}
-                          </Link>
-                          <p className="text-xs text-outline font-mono truncate">{p.slug}</p>
-                        </div>
-                      </td>
-                      <td className="px-5 py-3">
-                        <p className="text-xs font-semibold text-primary">{p.brand?.name || '—'}</p>
-                        <p className="text-xs text-on-surface-variant">{p.category?.name || '—'}</p>
-                      </td>
-                      <td className="px-5 py-3 font-extrabold text-on-surface">
-                        {formatCurrencyVND(price)}
-                      </td>
-                      <td className="px-5 py-3 text-center">
-                        <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-xs font-mono font-bold text-on-surface">
-                          {variants.length}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3 text-center">
-                        <Badge variant={badge.variant}>{badge.label}</Badge>
-                      </td>
-                      <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
-                        <Link
-                          to={`/admin/products/${p.id}/edit`}
-                          className="inline-flex items-center px-2.5 py-1 bg-surface-container-high hover:bg-surface-bright rounded-lg text-xs font-semibold text-on-surface transition-colors cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-                        >
-                          Sửa
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(p)}
-                          className="px-2.5 py-1 bg-error-container/20 hover:bg-error-container/40 rounded-lg text-xs font-semibold text-error transition-colors cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-error focus-visible:outline-none"
-                        >
-                          Xóa
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Pagination */}
-      {meta.last_page > 1 && (
-        <div className="flex justify-center pt-2">
-          <Pagination
-            currentPage={meta.current_page}
-            totalPages={meta.last_page}
-            onPageChange={(p) => setPage(p)}
-          />
-        </div>
-      )}
-
-      {/* Delete Confirmation */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title="Chuyển vào Thùng rác"
-        message={`Bạn có chắc chắn muốn chuyển sản phẩm "${deleteTarget?.name}" vào Thùng rác? Bạn có thể khôi phục lại bất kỳ lúc nào.`}
-        confirmLabel="Chuyển vào Thùng rác"
+      {/* Single Delete Confirmation */}
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
-        onCancel={() => setDeleteTarget(null)}
+        title="Xóa sản phẩm"
+        message={`Bạn có chắc chắn muốn chuyển sản phẩm "${deleteTarget?.name}" vào thùng rác không?`}
+        confirmText="Xác nhận chuyển thùng rác"
+        variant="danger"
         loading={deleting}
       />
 
-      {/* Bulk Action Floating CTA Bar */}
-      <BulkActionBar
-        selectedCount={selectedIds.length}
-        onClear={() => setSelectedIds([])}
-        onActivate={() => handleBulkStatus('active')}
-        onDeactivate={() => handleBulkStatus('inactive')}
-        onDelete={() => setBulkDeleteConfirmOpen(true)}
-        loading={bulkLoading}
-      />
-
-      {/* Bulk Delete Confirmation Dialog */}
-      <ConfirmDialog
+      {/* Bulk Delete Confirmation */}
+      <ConfirmModal
         open={bulkDeleteConfirmOpen}
-        title={`Xác nhận xóa ${selectedIds.length} sản phẩm`}
-        message={`Bạn có chắc chắn muốn xóa ${selectedIds.length} sản phẩm đã chọn? Các sản phẩm đã từng có đơn hàng sẽ được hệ thống tự động chuyển sang trạng thái "Ngừng kinh doanh" để bảo vệ toàn vẹn dữ liệu.`}
-        confirmLabel="Xóa hàng loạt"
+        onClose={() => setBulkDeleteConfirmOpen(false)}
         onConfirm={handleBulkDelete}
-        onCancel={() => setBulkDeleteConfirmOpen(false)}
+        title="Xóa hàng loạt sản phẩm"
+        message={`Bạn có chắc chắn muốn chuyển ${selectedIds.length} sản phẩm đã chọn vào thùng rác không?`}
+        confirmText={`Xóa ${selectedIds.length} sản phẩm`}
+        variant="danger"
         loading={bulkLoading}
       />
-    </div>
+    </>
   )
 }

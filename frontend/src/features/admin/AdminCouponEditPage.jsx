@@ -8,9 +8,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
 import CouponForm from './coupon/CouponForm'
-import Spinner from '../../components/common/Spinner'
-import Button from '../../components/common/Button'
-import Badge from '../../components/common/Badge'
+import { Spinner, Button, Badge, Breadcrumb, Icon } from '../../design-system'
 
 export default function AdminCouponEditPage() {
   const { id } = useParams()

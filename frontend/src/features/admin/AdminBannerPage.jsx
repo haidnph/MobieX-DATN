@@ -8,11 +8,16 @@ import EP from '../../api/endpoints'
 import { formatDate } from '../../utils/formatDate'
 import { resolveImageUrl } from '../../utils/resolveImageUrl'
 import { useToast } from '../../contexts/ToastContext'
-import Button from '../../components/common/Button'
-import Modal from '../../components/common/Modal'
-import ConfirmDialog from '../../components/feedback/ConfirmDialog'
-import Spinner from '../../components/common/Spinner'
-import Badge from '../../components/common/Badge'
+import {
+  Button,
+  Input,
+  Select,
+  Badge,
+  Modal,
+  ConfirmModal,
+  Spinner,
+  Icon,
+} from '../../design-system'
 
 export default function AdminBannerPage() {
   const navigate = useNavigate()
@@ -426,13 +431,14 @@ export default function AdminBannerPage() {
       )}
 
       {/* Delete Confirmation */}
-      <ConfirmDialog
-        open={!!deleteTarget}
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
         title="Chuyển vào Thùng rác"
         message={`Bạn có chắc chắn muốn chuyển banner "${deleteTarget?.title}" vào Thùng rác? Bạn có thể khôi phục lại bất kỳ lúc nào từ mục Thùng rác.`}
-        confirmLabel="Chuyển vào Thùng rác"
+        confirmText="Chuyển vào Thùng rác"
         onConfirm={handleDelete}
-        onCancel={() => setDeleteTarget(null)}
+        onClose={() => setDeleteTarget(null)}
+        variant="danger"
         loading={deleting}
       />
     </div>

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
-import Spinner from '../../components/common/Spinner'
+import { Spinner, Icon } from '../../design-system'
 
 const STATUS = {
   pending: { label: 'Chờ duyệt', color: 'bg-amber-100 text-amber-800 border-amber-200' },
