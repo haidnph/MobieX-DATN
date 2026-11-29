@@ -24,6 +24,8 @@ class UserAddress extends Model
         'district',
         'ward',
         'address_line',
+        'latitude',
+        'longitude',
         'is_default',
     ];
 
@@ -36,7 +38,49 @@ class UserAddress extends Model
     {
         return [
             'is_default' => 'boolean',
+            'latitude' => 'decimal:7',
+            'longitude' => 'decimal:7',
         ];
+    }
+
+    public function getLatAttribute(): ?float
+    {
+        return $this->latitude !== null ? (float) $this->latitude : null;
+    }
+
+    public function getLngAttribute(): ?float
+    {
+        return $this->longitude !== null ? (float) $this->longitude : null;
+    }
+
+    public function getNameAttribute(): ?string
+    {
+        return $this->full_name;
+    }
+
+    public function getDetailAttribute(): ?string
+    {
+        return $this->address_line;
+    }
+
+    public function setProvinceCodeAttribute($value): void
+    {
+        $this->attributes['province_code'] = $value ?? '';
+    }
+
+    public function setProvinceNameAttribute($value): void
+    {
+        $this->attributes['province_name'] = $value ?? '';
+    }
+
+    public function setWardCodeAttribute($value): void
+    {
+        $this->attributes['ward_code'] = $value ?? '';
+    }
+
+    public function setWardNameAttribute($value): void
+    {
+        $this->attributes['ward_name'] = $value ?? '';
     }
 
     /**

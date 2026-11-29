@@ -1,7 +1,7 @@
 // src/features/account/AddressBookPage.jsx
-// Customer address book management: list, add, edit, delete, and set default shipping address.
+// Customer address book management: list, add, edit, delete, map picker, auto-geocoding, and manual fallback (YC-02).
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
@@ -25,6 +25,7 @@ export default function AddressBookPage() {
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState({})
 
+  // Form State with Latitude & Longitude (YC-02, D-09)
   const [form, setForm] = useState({
     label: 'Nhà riêng',
     full_name: '',
@@ -33,7 +34,19 @@ export default function AddressBookPage() {
     district: 'Cầu Giấy',
     ward: 'Dịch Vọng Hậu',
     address_line: '',
+    latitude: 21.028511,
+    longitude: 105.782302,
   })
+
+  // Map & Geocoding State (YC-02)
+  const [geoQuery, setGeoQuery] = useState('')
+  const [geoSearching, setGeoSearching] = useState(false)
+  const [geoResults, setGeoResults] = useState([])
+  const [geoError, setGeoError] = useState('')
+  const [reversingGeo, setReversingGeo] = useState(false)
+
+  // Race condition guard (TC-02.03: Request ID counter to discard outdated map responses)
+  const latestGeoReqId = useRef(0)
 
   // Delete dialog
   const [deleteTarget, setDeleteTarget] = useState(null)
@@ -57,6 +70,108 @@ export default function AddressBookPage() {
     fetchAddresses()
   }, [fetchAddresses])
 
+  // ── Geocoding Search (TC-02.01, TC-02.04) ──────────────────────────────────
+  const handleGeoSearch = async (queryText) => {
+    const q = (queryText ?? geoQuery).trim()
+    if (!q) {
+      setGeoResults([])
+      return
+    }
+
+    const reqId = ++latestGeoReqId.current
+    setGeoSearching(true)
+    setGeoError('')
+
+    try {
+      const { data } = await axiosClient.get(EP.GEO_SEARCH, {
+        params: { q },
+        timeout: 8000,
+      })
+
+      // Discard stale response if a newer selection/request occurred (TC-02.03)
+      if (reqId !== latestGeoReqId.current) return
+
+      if (data?.data && Array.isArray(data.data)) {
+        setGeoResults(data.data)
+      } else {
+        setGeoResults([])
+      }
+    } catch (err) {
+      if (reqId !== latestGeoReqId.current) return
+      setGeoResults([])
+      const message =
+        err.response?.data?.message ||
+        'Dịch vụ bản đồ bên ngoài không phản hồi kịp. Vui lòng nhập địa chỉ thủ công bên dưới.'
+      setGeoError(message)
+    } finally {
+      if (reqId === latestGeoReqId.current) {
+        setGeoSearching(false)
+      }
+    }
+  }
+
+  // ── Select a location from search results (TC-02.01) ──────────────────────
+  const handleSelectGeoResult = (item) => {
+    // Invalidate any ongoing in-flight requests
+    ++latestGeoReqId.current
+
+    setForm((prev) => ({
+      ...prev,
+      city: item.city || prev.city || 'Hà Nội',
+      district: item.district || prev.district || 'Cầu Giấy',
+      ward: item.ward || prev.ward || 'Dịch Vọng Hậu',
+      address_line: item.detail || item.name || prev.address_line,
+      latitude: Number(item.lat),
+      longitude: Number(item.lng),
+    }))
+    setGeoResults([])
+    setGeoQuery('')
+    setGeoError('')
+  }
+
+  // ── Reverse Geocode from Coordinates (TC-02.02, TC-02.03, TC-02.04) ──────
+  const handleReverseGeocode = async (lat, lng) => {
+    const targetLat = Number(lat)
+    const targetLng = Number(lng)
+
+    if (isNaN(targetLat) || isNaN(targetLng)) return
+
+    const reqId = ++latestGeoReqId.current
+    setReversingGeo(true)
+    setGeoError('')
+
+    try {
+      const { data } = await axiosClient.get(EP.GEO_REVERSE, {
+        params: { lat: targetLat, lng: targetLng },
+        timeout: 8000,
+      })
+
+      // Discard stale response if user made a newer manual change or moved pin (TC-02.03)
+      if (reqId !== latestGeoReqId.current) return
+
+      const resData = data.data ?? data
+      setForm((prev) => ({
+        ...prev,
+        city: resData.city || prev.city,
+        district: resData.district || prev.district,
+        ward: resData.ward || prev.ward,
+        address_line: resData.detail || prev.address_line,
+        latitude: targetLat,
+        longitude: targetLng,
+      }))
+    } catch (err) {
+      if (reqId !== latestGeoReqId.current) return
+      const msg =
+        err.response?.data?.message ||
+        'Không thể tự động nhận diện địa chỉ từ vị trí này. Vui lòng nhập địa chỉ thủ công.'
+      setGeoError(msg)
+    } finally {
+      if (reqId === latestGeoReqId.current) {
+        setReversingGeo(false)
+      }
+    }
+  }
+
   // ── Open Create / Edit ─────────────────────────────────────────────────────
   const handleOpenCreate = () => {
     setEditingAddress(null)
@@ -65,10 +180,15 @@ export default function AddressBookPage() {
       full_name: '',
       phone: '',
       city: 'Hà Nội',
-      district: '',
-      ward: '',
+      district: 'Cầu Giấy',
+      ward: 'Dịch Vọng Hậu',
       address_line: '',
+      latitude: 21.028511,
+      longitude: 105.782302,
     })
+    setGeoQuery('')
+    setGeoResults([])
+    setGeoError('')
     setErrors({})
     setModalOpen(true)
   }
@@ -79,11 +199,16 @@ export default function AddressBookPage() {
       label: addr.label ?? 'Nhà riêng',
       full_name: addr.full_name ?? '',
       phone: addr.phone ?? '',
-      city: addr.city ?? '',
-      district: addr.district ?? '',
-      ward: addr.ward ?? '',
+      city: addr.city ?? 'Hà Nội',
+      district: addr.district ?? 'Cầu Giấy',
+      ward: addr.ward ?? 'Dịch Vọng Hậu',
       address_line: addr.address_line ?? '',
+      latitude: addr.latitude ? Number(addr.latitude) : 21.028511,
+      longitude: addr.longitude ? Number(addr.longitude) : 105.782302,
     })
+    setGeoQuery('')
+    setGeoResults([])
+    setGeoError('')
     setErrors({})
     setModalOpen(true)
   }
@@ -95,13 +220,15 @@ export default function AddressBookPage() {
     setErrors({})
 
     const payload = {
-      label: form.label.trim() || null,
+      label: form.label?.trim() || null,
       full_name: form.full_name.trim(),
       phone: form.phone.trim(),
       city: form.city.trim(),
-      district: form.district.trim() || null,
-      ward: form.ward.trim() || null,
+      district: form.district.trim(),
+      ward: form.ward.trim(),
       address_line: form.address_line.trim(),
+      latitude: Number(form.latitude) || 21.028511,
+      longitude: Number(form.longitude) || 105.782302,
     }
 
     try {
@@ -169,7 +296,7 @@ export default function AddressBookPage() {
         <div>
           <h1 className="text-2xl font-bold text-on-surface">Sổ Địa Chỉ Nhận Hàng</h1>
           <p className="text-sm text-outline mt-1">
-            Lưu sẵn địa chỉ giao hàng để thanh toán nhanh chóng chỉ với 1 click
+            Định vị bản đồ chính xác và lưu sẵn địa chỉ giao hàng để đặt hàng siêu tốc
           </p>
         </div>
         <Button onClick={handleOpenCreate} variant="primary" className="flex items-center gap-2">
@@ -198,6 +325,7 @@ export default function AddressBookPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {addresses.map((addr) => {
             const isDefault = Boolean(addr.is_default)
+            const hasCoords = addr.latitude && addr.longitude
 
             return (
               <div
@@ -238,6 +366,25 @@ export default function AddressBookPage() {
                       {addr.city && `, ${addr.city}`}
                     </span>
                   </p>
+
+                  {/* GPS Coordinates Badge (YC-02) */}
+                  {hasCoords && (
+                    <div className="mt-3 flex items-center gap-2 text-xs text-outline">
+                      <span className="bg-surface-container-highest px-2 py-0.5 rounded font-mono text-[11px] flex items-center gap-1">
+                        <span className="material-symbols-outlined text-xs text-primary">my_location</span>
+                        {Number(addr.latitude).toFixed(4)}, {Number(addr.longitude).toFixed(4)}
+                      </span>
+                      <a
+                        href={`https://www.google.com/maps?q=${addr.latitude},${addr.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-primary hover:underline flex items-center gap-0.5 text-[11px]"
+                      >
+                        Xem bản đồ
+                        <span className="material-symbols-outlined text-xs">open_in_new</span>
+                      </a>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between pt-4 mt-4 border-t border-outline-variant/15 text-xs">
@@ -277,15 +424,142 @@ export default function AddressBookPage() {
         </div>
       )}
 
-      {/* Create / Edit Modal */}
+      {/* Create / Edit Modal with Map & Geocoding (YC-02) */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editingAddress ? 'Chỉnh sửa địa chỉ nhận hàng' : 'Thêm địa chỉ nhận hàng mới'}
-        size="md"
+        size="lg"
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="space-y-4 max-h-[80vh] overflow-y-auto pr-1">
+          {/* Section 1: Map Picker & Autocomplete Search (YC-02) */}
+          <div className="p-4 bg-surface-container-low rounded-xl border border-outline-variant/20 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-on-surface flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-primary text-base">explore</span>
+                Chọn vị trí trên bản đồ & Tự động nhận diện
+              </span>
+              <span className="text-xs text-outline">Việt Nam</span>
+            </div>
+
+            {/* Location Search Bar */}
+            <div className="relative">
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <input
+                    type="text"
+                    value={geoQuery}
+                    onChange={(e) => setGeoQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        handleGeoSearch()
+                      }
+                    }}
+                    placeholder="Tìm địa điểm, tòa nhà, tên đường (ví dụ: Keangnam, Dịch Vọng Hậu...)"
+                    className="w-full bg-surface-container border border-outline-variant/40 rounded-xl px-3 py-2 text-sm text-on-surface focus:outline-none focus:border-primary pl-9"
+                  />
+                  <span className="material-symbols-outlined absolute left-2.5 top-2.5 text-outline text-base">
+                    search
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleGeoSearch()}
+                  loading={geoSearching}
+                  className="shrink-0 text-xs px-3"
+                >
+                  Tìm kiếm
+                </Button>
+              </div>
+
+              {/* Suggestions Dropdown */}
+              {geoResults.length > 0 && (
+                <div className="absolute z-20 left-0 right-0 top-full mt-1 bg-surface-container border border-outline-variant/30 rounded-xl shadow-xl max-h-56 overflow-y-auto divide-y divide-outline-variant/10">
+                  {geoResults.map((item, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => handleSelectGeoResult(item)}
+                      className="w-full text-left p-3 hover:bg-surface-container-high transition-colors flex items-start gap-2.5"
+                    >
+                      <span className="material-symbols-outlined text-primary text-base mt-0.5 shrink-0">
+                        location_on
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-on-surface truncate">{item.name}</p>
+                        <p className="text-xs text-outline truncate">{item.detail}</p>
+                        <div className="flex items-center gap-2 mt-1 text-[11px] text-primary">
+                          <span>{item.ward || ''}</span>
+                          <span>•</span>
+                          <span>{item.district || ''}</span>
+                          <span>•</span>
+                          <span>{item.city || ''}</span>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Error / Fallback Notice (TC-02.04) */}
+            {geoError && (
+              <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-700 dark:text-amber-300 flex items-start gap-2">
+                <span className="material-symbols-outlined text-base shrink-0 mt-0.5">info</span>
+                <div>
+                  <p className="font-semibold">Bổ sung thủ công:</p>
+                  <p>{geoError}</p>
+                </div>
+              </div>
+            )}
+
+            {/* Interactive Map Preview & Pin Display */}
+            <div className="relative rounded-xl overflow-hidden border border-outline-variant/20 bg-surface-container-highest h-44 sm:h-52 flex items-center justify-center">
+              <iframe
+                title="Bản đồ định vị địa chỉ"
+                className="w-full h-full pointer-events-auto border-0"
+                src={`https://www.openstreetmap.org/export/embed.html?bbox=${Number(form.longitude) - 0.005}%2C${Number(form.latitude) - 0.005}%2C${Number(form.longitude) + 0.005}%2C${Number(form.latitude) + 0.005}&layer=mapnik&marker=${form.latitude}%2C${form.longitude}`}
+              />
+
+              {/* Pin Coordinates Indicator Overlay */}
+              <div className="absolute top-2 left-2 bg-surface/90 backdrop-blur-sm px-2.5 py-1 rounded-lg border border-outline-variant/30 text-[11px] font-mono text-on-surface shadow-sm flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-xs text-primary">pin_drop</span>
+                <span>Lat: {Number(form.latitude).toFixed(4)}</span>
+                <span>Lng: {Number(form.longitude).toFixed(4)}</span>
+                {reversingGeo && <Spinner size="xs" />}
+              </div>
+
+              {/* Quick Preset Buttons for Major Vietnam Hubs */}
+              <div className="absolute bottom-2 right-2 flex gap-1.5 bg-surface/90 backdrop-blur-sm p-1 rounded-lg border border-outline-variant/30 shadow-sm text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => handleReverseGeocode(21.0285, 105.7823)}
+                  className="px-2 py-0.5 rounded hover:bg-surface-container text-on-surface"
+                >
+                  Hà Nội
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleReverseGeocode(10.7769, 106.7009)}
+                  className="px-2 py-0.5 rounded hover:bg-surface-container text-on-surface"
+                >
+                  TP.HCM
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleReverseGeocode(16.0544, 108.2022)}
+                  className="px-2 py-0.5 rounded hover:bg-surface-container text-on-surface"
+                >
+                  Đà Nẵng
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Contact Information */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Họ và tên người nhận *"
               value={form.full_name}
@@ -298,46 +572,73 @@ export default function AddressBookPage() {
               label="Số điện thoại liên hệ *"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              placeholder="Ví dụ: 0912345678"
+              placeholder="Ví dụ: 0912345678 hoặc +84912345678"
               error={errors.phone?.[0]}
               required
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          {/* Section 3: Administrative Hierarchy (D-09 & TC-02.07) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Input
               label="Tỉnh / Thành phố *"
               value={form.city}
               onChange={(e) => setForm({ ...form, city: e.target.value })}
-              placeholder="Hà Nội, TP.HCM..."
+              placeholder="Hà Nội, TP Hồ Chí Minh..."
               error={errors.city?.[0]}
               required
             />
             <Input
-              label="Quận / Huyện"
+              label="Quận / Huyện *"
               value={form.district}
               onChange={(e) => setForm({ ...form, district: e.target.value })}
               placeholder="Cầu Giấy, Quận 1..."
               error={errors.district?.[0]}
+              required
             />
             <Input
-              label="Phường / Xã"
+              label="Phường / Xã *"
               value={form.ward}
               onChange={(e) => setForm({ ...form, ward: e.target.value })}
-              placeholder="Dịch Vọng, Bến Nghé..."
+              placeholder="Dịch Vọng Hậu, Bến Nghé..."
               error={errors.ward?.[0]}
+              required
             />
           </div>
 
+          {/* Section 4: Detailed Address */}
           <Input
-            label="Địa chỉ chi tiết (Số nhà, tên đường, tòa nhà) *"
+            label="Địa chỉ chi tiết (Số nhà, ngõ, tên đường) *"
             value={form.address_line}
             onChange={(e) => setForm({ ...form, address_line: e.target.value })}
-            placeholder="Số 123 Đường Cầu Giấy, Tòa nhà FPT"
+            placeholder="Số 10 Phạm Hùng, Tòa nhà Keangnam"
             error={errors.address_line?.[0]}
             required
           />
 
+          {/* Section 5: Coordinates Manual Fallback (D-09) */}
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <Input
+              label="Tọa độ Vĩ độ (Lat: 8.0 - 24.0) *"
+              type="number"
+              step="0.000001"
+              value={form.latitude}
+              onChange={(e) => setForm({ ...form, latitude: e.target.value })}
+              error={errors.latitude?.[0]}
+              required
+            />
+            <Input
+              label="Tọa độ Kinh độ (Lng: 102.0 - 110.0) *"
+              type="number"
+              step="0.000001"
+              value={form.longitude}
+              onChange={(e) => setForm({ ...form, longitude: e.target.value })}
+              error={errors.longitude?.[0]}
+              required
+            />
+          </div>
+
+          {/* Section 6: Address Label */}
           <div className="flex flex-col gap-1">
             <label className="text-sm font-medium text-on-surface-variant">Loại địa chỉ</label>
             <div className="flex gap-4 mt-1">
@@ -356,6 +657,12 @@ export default function AddressBookPage() {
             </div>
           </div>
 
+          {/* Overall error */}
+          {errors.address && (
+            <p className="text-xs text-error font-medium">{errors.address[0]}</p>
+          )}
+
+          {/* Buttons */}
           <div className="flex justify-end gap-3 pt-3 border-t border-outline-variant/10">
             <Button type="button" variant="ghost" onClick={() => setModalOpen(false)} disabled={submitting}>
               Hủy

@@ -292,6 +292,8 @@ class OrderController extends Controller
             'shipping_ward' => ['nullable', 'string', 'max:100'],
             'shipping_ward_code' => ['nullable', 'string', 'max:20'],
             'shipping_ward_name' => ['nullable', 'string', 'max:100'],
+            'shipping_latitude' => ['nullable', 'numeric'],
+            'shipping_longitude' => ['nullable', 'numeric'],
             'shipping_method_id' => ['nullable', 'integer', 'exists:shipping_methods,id'],
             'payment_method' => ['required', Rule::in(['COD', 'VNPAY', 'MOMO', 'ZALOPAY', 'BANK_TRANSFER', 'cod', 'vnpay', 'momo', 'zalopay', 'bank_transfer'])],
             'coupon_code' => ['nullable', 'string', 'max:50'],
@@ -573,6 +575,8 @@ class OrderController extends Controller
                 'shipping_name' => $validated['shipping_name'],
                 'shipping_phone' => $validated['shipping_phone'],
                 'shipping_address_line' => $addressLine,
+                'shipping_latitude' => $validated['shipping_latitude'] ?? null,
+                'shipping_longitude' => $validated['shipping_longitude'] ?? null,
                 // Address codes must come from a verified address source. Do not
                 // silently map unstructured customer input to Hanoi codes.
                 'shipping_province_code' => $validated['shipping_province_code'] ?? '',

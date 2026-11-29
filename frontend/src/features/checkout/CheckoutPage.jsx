@@ -280,6 +280,8 @@ export default function CheckoutPage() {
         shipping_province_name: selectedAddress?.province_name || form.city.trim(),
         shipping_ward_code: selectedAddress?.ward_code || undefined,
         shipping_ward_name: selectedAddress?.ward_name || selectedAddress?.ward || undefined,
+        shipping_latitude: selectedAddress?.latitude ?? selectedAddress?.lat ?? undefined,
+        shipping_longitude: selectedAddress?.longitude ?? selectedAddress?.lng ?? undefined,
         customer_note: form.note || undefined,
         note: form.note || undefined,
         payment_method: method,

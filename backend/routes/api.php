@@ -21,6 +21,7 @@ use App\Http\Controllers\Admin\UserStatusController;
 use App\Http\Controllers\Api\BannerController;
 use App\Http\Controllers\Api\CartController;
 use App\Http\Controllers\Api\CouponController;
+use App\Http\Controllers\Api\GeoController;
 use App\Http\Controllers\Api\HomepageController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\OrderController;
@@ -693,7 +694,8 @@ Route::middleware([
         ->whereNumber('id')
         ->name('api.addresses.default');
 
-    Route::patch(
+    Route::match(
+        ['put', 'patch'],
         '/addresses/{id}',
         [AddressController::class, 'update'],
     )
@@ -706,6 +708,17 @@ Route::middleware([
     )
         ->whereNumber('id')
         ->name('api.addresses.destroy');
+
+    // Geo & Map search (YC-02, D-25: 30/min)
+    Route::get(
+        '/geo/search',
+        [GeoController::class, 'search'],
+    )->middleware('throttle:30,1')->name('api.geo.search');
+
+    Route::get(
+        '/geo/reverse',
+        [GeoController::class, 'reverse'],
+    )->middleware('throttle:30,1')->name('api.geo.reverse');
     // Cart
     Route::get(
         '/cart',

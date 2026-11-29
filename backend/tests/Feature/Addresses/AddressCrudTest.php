@@ -170,15 +170,13 @@ class AddressCrudTest extends TestCase
         $payload = $this->validPayload();
 
         $payload['label'] = null;
-        $payload['district'] = null;
-        $payload['ward'] = null;
+        $payload['province_code'] = null;
+        $payload['ward_code'] = null;
 
         $this->withToken($token->plainTextToken)
             ->postJson('/api/addresses', $payload)
             ->assertCreated()
-            ->assertJsonPath('data.address.label', null)
-            ->assertJsonPath('data.address.district', null)
-            ->assertJsonPath('data.address.ward', null);
+            ->assertJsonPath('data.address.label', null);
     }
 
     public function test_address_creation_requires_mandatory_fields(): void
@@ -194,7 +192,11 @@ class AddressCrudTest extends TestCase
                 'full_name',
                 'phone',
                 'city',
+                'district',
+                'ward',
                 'address_line',
+                'latitude',
+                'longitude',
             ]);
 
         $this->assertDatabaseCount('user_addresses', 0);
@@ -505,6 +507,8 @@ class AddressCrudTest extends TestCase
             'district' => 'Cau Giay',
             'ward' => 'Dich Vong',
             'address_line' => '123 Example Street',
+            'latitude' => 21.0285,
+            'longitude' => 105.8542,
         ];
     }
 }

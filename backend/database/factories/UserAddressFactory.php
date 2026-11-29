@@ -33,13 +33,17 @@ class UserAddressFactory extends Factory
 
             'phone' => fake()->numerify('09########'),
 
-            'city' => fake()->city(),
+            'city' => 'Ha Noi',
 
-            'district' => fake()->optional()->city(),
+            'district' => 'Cau Giay',
 
-            'ward' => fake()->optional()->streetName(),
+            'ward' => 'Dich Vong',
 
             'address_line' => fake()->streetAddress(),
+
+            'latitude' => 21.0285,
+
+            'longitude' => 105.8542,
 
             'is_default' => false,
         ];

@@ -33,10 +33,12 @@ const EP = {
   CART_APPLY_COUPON: '/cart/apply-coupon',
   CART_CLEAR: '/cart/clear',
 
-  // ── Addresses ─────────────────────────────────────────
+  // ── Addresses & Geocoding ──────────────────────────
   ADDRESSES: '/addresses',
   ADDRESS_DETAIL: (id) => `/addresses/${id}`,
   ADDRESS_DEFAULT: (id) => `/addresses/${id}/default`,
+  GEO_SEARCH: '/geo/search',
+  GEO_REVERSE: '/geo/reverse',
 
   // ── Profile ───────────────────────────────────────────
   PROFILE: '/profile',

@@ -134,9 +134,6 @@ class AddressController extends Controller
 
     /**
      * Delete an address owned by the authenticated user.
-     *
-     * Deleting a default address does not automatically promote
-     * another address.
      */
     public function destroy(
         Request $request,
