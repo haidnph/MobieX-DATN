@@ -12,6 +12,7 @@ const NAV_SECTIONS = [
   ] },
   { label: 'Vận hành', items: [
     { to: '/admin/orders', label: 'Đơn hàng', permission: 'orders.view' },
+    { to: '/admin/orders-exemplar', label: 'Đơn hàng (Mẫu Blueprint)', permission: 'orders.view' },
     { to: '/admin/returns', label: 'Đổi trả & Hoàn tiền', permission: 'orders.view' },
   ] },
   { label: 'Danh mục', items: [

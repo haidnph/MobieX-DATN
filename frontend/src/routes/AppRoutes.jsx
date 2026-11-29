@@ -22,6 +22,7 @@ const ResetPasswordPage  = lazy(() => import('../features/auth/ResetPasswordPage
 // Catalog / Storefront
 const HomePage           = lazy(() => import('../features/catalog/HomePage'))
 const ProductListPage    = lazy(() => import('../features/catalog/ProductListPage'))
+const ProductCatalogExemplarPage = lazy(() => import('../features/catalog/exemplar/ProductCatalogExemplarPage'))
 const ProductDetailPage  = lazy(() => import('../features/catalog/ProductDetailPage'))
 const ProductComparePage = lazy(() => import('../features/catalog/ProductComparePage'))
 const WishlistPage       = lazy(() => import('../features/catalog/WishlistPage'))
@@ -52,6 +53,7 @@ const AddressBookPage  = lazy(() => import('../features/account/AddressBookPage'
 // Admin
 const AdminDashboard       = lazy(() => import('../features/admin/AdminDashboard'))
 const AdminOrderListPage   = lazy(() => import('../features/admin/AdminOrderListPage'))
+const AdminOrdersExemplarPage = lazy(() => import('../features/admin/exemplar/AdminOrdersExemplarPage'))
 const AdminOrderDetailPage = lazy(() => import('../features/admin/AdminOrderDetailPage'))
 const AdminProductPage     = lazy(() => import('../features/admin/AdminProductPage'))
 const AdminProductCreatePage = lazy(() => import('../features/admin/AdminProductCreatePage'))
@@ -74,6 +76,9 @@ const AdminTrashPage       = lazy(() => import('../features/admin/AdminTrashPage
 
 // Product Return
 const AdminReturnPage = lazy(() => import('../features/admin/AdminReturnPage'))
+
+// Shipper
+const ShipperPortalPage = lazy(() => import('../features/shipper/ShipperPortalPage'))
 
 // ── Loading fallback ───────────────────────────────────────────────────────────
 function PageLoader() {
@@ -125,6 +130,7 @@ export default function AppRoutes() {
         <Route element={<StorefrontLayout />}>
           <Route index element={<HomePage />} />
           <Route path="products"     element={<ProductListPage />} />
+          <Route path="products-exemplar" element={<ProductCatalogExemplarPage />} />
           <Route path="products/:id" element={<ProductDetailPage />} />
           <Route path="compare"      element={<ProductComparePage />} />
           <Route path="wishlist"     element={<WishlistPage />} />
@@ -252,6 +258,10 @@ export default function AppRoutes() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
 
+        {/* ── Shipper Portal ── */}
+        <Route path="/shipper/*" element={<ShipperPortalPage />} />
+        <Route path="/shipper" element={<ShipperPortalPage />} />
+
         {/* ── Admin portal ── */}
         <Route
           path="/admin"
@@ -263,6 +273,7 @@ export default function AppRoutes() {
         >
           <Route index element={<PermissionRoute permission="dashboard.view"><AdminDashboard /></PermissionRoute>} />
           <Route path="orders" element={<PermissionRoute permission="orders.view"><AdminOrderListPage /></PermissionRoute>} />
+          <Route path="orders-exemplar" element={<PermissionRoute permission="orders.view"><AdminOrdersExemplarPage /></PermissionRoute>} />
           <Route path="orders/:id" element={<PermissionRoute permission="orders.view"><AdminOrderDetailPage /></PermissionRoute>} />
           <Route path="products" element={<PermissionRoute permission="products.view"><AdminProductPage /></PermissionRoute>} />
           <Route path="products/create" element={<PermissionRoute permission="products.manage"><AdminProductCreatePage /></PermissionRoute>} />
