@@ -8,9 +8,12 @@ use App\Models\CouponRedemption;
 use App\Models\Inventory;
 use App\Models\InventoryTransaction;
 use App\Models\Order;
+use App\Models\OrderAssignmentHistory;
+use App\Models\OrderRecipientHistory;
 use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Models\PaymentRefund;
+use App\Models\User;
 use App\Services\FlashSaleOrderService;
 use App\Services\OrderMailService;
 use Illuminate\Http\JsonResponse;
@@ -152,12 +155,13 @@ class AdminOrderController extends Controller
         $query = Order::query()
             ->with([
                 'user',
+                'shipper',
                 'items.variant.product',
                 'statusHistories',
                 'shippingMethod',
                 'payments',
             ])
-            ->latest();
+            ->latest('id');
 
         if ($request->filled('search')) {
             $search = trim((string) $request->query('search'));
@@ -174,6 +178,12 @@ class AdminOrderController extends Controller
 
         if ($request->filled('payment_status')) {
             $query->where('payment_status', strtolower((string) $request->query('payment_status')));
+        }
+
+        if ($request->query('shipper') === 'unassigned') {
+            $query->whereNull('shipper_id');
+        } elseif ($request->filled('shipper')) {
+            $query->where('shipper_id', (int) $request->query('shipper'));
         }
 
         if ($request->filled('from_date')) {
@@ -194,6 +204,11 @@ class AdminOrderController extends Controller
     {
         $order = Order::with([
             'user',
+            'shipper',
+            'assignmentHistories.fromShipper',
+            'assignmentHistories.toShipper',
+            'assignmentHistories.assignedBy',
+            'recipientHistories.updatedBy',
             'items.variant.product',
             'statusHistories.user',
             'shippingMethod',
@@ -614,6 +629,196 @@ class AdminOrderController extends Controller
         return response()->json([
             'message' => 'Xác nhận thanh toán chuyển khoản ngân hàng thành công.',
             'data' => $order,
+        ]);
+    }
+
+    /**
+     * ADM-ORD-ASSIGN: Phân công hoặc đổi nhân viên vận chuyển (TC-03.05 & TC-03.06).
+     */
+    public function assignShipper(Request $request, int|string $id): JsonResponse
+    {
+        $order = Order::findOrFail($id);
+
+        // TC-03.06 Step 3: Gán shipper cho đơn đã hủy hoặc đã hoàn tất -> 409
+        if (in_array($order->status, ['cancelled', 'delivered'], true)) {
+            return response()->json([
+                'message' => 'Không thể phân công đơn hàng đã hủy hoặc đã hoàn tất giao hàng.',
+                'code' => 'ORDER_STATUS_CONFLICT',
+            ], 409);
+        }
+
+        $validated = $request->validate([
+            'shipper_id' => ['required', 'integer'],
+            'note' => ['nullable', 'string', 'max:255'],
+        ], [
+            'shipper_id.required' => 'Nhân viên giao hàng là bắt buộc.',
+        ]);
+
+        $targetUser = User::find($validated['shipper_id']);
+
+        // TC-03.06 Step 1: SHP-OFF đã ngừng hoạt động -> 422
+        if (! $targetUser || ! $targetUser->is_active) {
+            throw ValidationException::withMessages([
+                'shipper_id' => ['Nhân viên giao hàng không tồn tại hoặc đã ngừng hoạt động.'],
+            ]);
+        }
+
+        // TC-03.06 Step 2: Gán U1 (không có vai trò shipper) hoặc ADM1 -> 422
+        if (! $targetUser->hasRole('shipper') && ! $targetUser->hasPermission('shipper.orders')) {
+            throw ValidationException::withMessages([
+                'shipper_id' => ['Người dùng được chọn không có vai trò nhân viên giao hàng (shipper).'],
+            ]);
+        }
+
+        DB::transaction(function () use ($order, $targetUser, $request, $validated) {
+            $fromShipperId = $order->shipper_id;
+            $order->shipper_id = $targetUser->id;
+            $order->save();
+
+            OrderAssignmentHistory::create([
+                'order_id' => $order->id,
+                'from_shipper_id' => $fromShipperId,
+                'to_shipper_id' => $targetUser->id,
+                'assigned_by' => $request->user()?->id,
+                'note' => $validated['note'] ?? 'Phân công nhân viên giao hàng',
+                'created_at' => now(),
+            ]);
+        });
+
+        return response()->json([
+            'message' => 'Phân công nhân viên giao hàng thành công.',
+            'data' => $order->fresh([
+                'shipper',
+                'assignmentHistories.fromShipper',
+                'assignmentHistories.toShipper',
+                'assignmentHistories.assignedBy',
+            ]),
+        ]);
+    }
+
+    /**
+     * ADM-ORD-HISTORY: Lịch sử phân công bất biến của đơn hàng (TC-03.05).
+     */
+    public function assignmentHistory(Request $request, int|string $id): JsonResponse
+    {
+        $order = Order::findOrFail($id);
+
+        $histories = $order->assignmentHistories()
+            ->with(['fromShipper', 'toShipper', 'assignedBy'])
+            ->get();
+
+        return response()->json([
+            'data' => $histories,
+        ]);
+    }
+
+    /**
+     * ADM-ORD-RECIPIENT: Chỉnh sửa thông tin người nhận (TC-03.08).
+     */
+    public function updateRecipient(Request $request, int|string $id): JsonResponse
+    {
+        $order = Order::findOrFail($id);
+
+        // TC-03.08: Chỉ cho phép sửa khi đơn ở PREPARING (pending, confirmed, processing).
+        // Khi đơn ở SHIPPING, COMPLETED/DELIVERED, CANCELLED -> 409
+        if (in_array($order->status, ['shipping', 'delivered', 'cancelled'], true)) {
+            return response()->json([
+                'message' => 'Không thể sửa thông tin người nhận khi đơn hàng đang giao, đã giao hoặc đã hủy.',
+                'code' => 'RECIPIENT_UPDATE_FORBIDDEN_IN_STATUS',
+            ], 409);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150', 'regex:/^[^\x00-\x08\x0B\x0C\x0E-\x1F]+$/u'],
+            'phone' => ['required', 'string', 'regex:/^(?:0|\+84)(?:3|5|7|8|9)\d{8}$/'],
+            'address' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^\x00-\x08\x0B\x0C\x0E-\x1F]+$/u'],
+        ], [
+            'name.required' => 'Tên người nhận không được để trống.',
+            'name.max' => 'Tên người nhận không được vượt quá 150 ký tự.',
+            'name.regex' => 'Tên người nhận chứa ký tự điều khiển không hợp lệ.',
+            'phone.required' => 'Số điện thoại người nhận không được để trống.',
+            'phone.regex' => 'Số điện thoại người nhận không đúng định dạng Việt Nam.',
+            'address.max' => 'Địa chỉ chi tiết không được vượt quá 255 ký tự.',
+            'address.regex' => 'Địa chỉ chi tiết chứa ký tự điều khiển không hợp lệ.',
+        ]);
+
+        $normalizedPhone = preg_replace('/^\+84/', '0', trim($validated['phone']));
+
+        DB::transaction(function () use ($order, $validated, $normalizedPhone, $request) {
+            $oldName = $order->recipient_name ?: $order->shipping_name;
+            $oldPhone = $order->recipient_phone ?: $order->shipping_phone;
+            $oldAddress = $order->shipping_address_line;
+
+            $newName = trim($validated['name']);
+            $newPhone = $normalizedPhone;
+            $newAddress = isset($validated['address']) ? trim($validated['address']) : $oldAddress;
+
+            // Log audit history (TC-03.08)
+            OrderRecipientHistory::create([
+                'order_id' => $order->id,
+                'updated_by' => $request->user()?->id,
+                'old_name' => $oldName,
+                'new_name' => $newName,
+                'old_phone' => $oldPhone,
+                'new_phone' => $newPhone,
+                'old_address' => $oldAddress,
+                'new_address' => $newAddress,
+                'created_at' => now(),
+            ]);
+
+            $order->shipping_name = $newName;
+            $order->recipient_name = $newName;
+            $order->shipping_phone = $newPhone;
+            $order->recipient_phone = $newPhone;
+            if (isset($validated['address'])) {
+                $order->shipping_address_line = $newAddress;
+            }
+            $order->save();
+        });
+
+        return response()->json([
+            'message' => 'Cập nhật thông tin người nhận thành công.',
+            'data' => $order->fresh(['recipientHistories.updatedBy', 'shipper']),
+        ]);
+    }
+
+    /**
+     * ADM-ORD-PRINT: Xem trước phiếu in đơn hàng (TC-03.08 & YC-04). Không thay đổi trạng thái.
+     */
+    public function printOrder(Request $request, int|string $id): JsonResponse
+    {
+        $order = Order::with(['items.variant.product', 'shippingMethod', 'shipper'])
+            ->findOrFail($id);
+
+        return response()->json([
+            'data' => [
+                'order_id' => $order->id,
+                'order_code' => $order->order_code,
+                'buyer' => $order->buyer,
+                'recipient' => $order->recipient,
+                'shipper' => $order->shipper ? [
+                    'id' => $order->shipper->id,
+                    'name' => $order->shipper->name,
+                    'phone' => $order->shipper->phone,
+                ] : null,
+                'payment_method' => $order->payment_method,
+                'payment_status' => $order->payment_status,
+                'status' => $order->status,
+                'items' => $order->items->map(fn ($item) => [
+                    'product_name' => $item->product_name_snapshot,
+                    'variant_name' => $item->variant_name_snapshot,
+                    'sku' => $item->sku_snapshot,
+                    'quantity' => $item->quantity,
+                    'price' => (float) $item->price,
+                    'total' => (float) $item->line_total,
+                ]),
+                'subtotal' => (float) $order->subtotal,
+                'shipping_fee' => (float) $order->shipping_fee,
+                'discount_amount' => (float) $order->discount_amount,
+                'total_amount' => (float) $order->total_amount,
+                'customer_note' => $order->customer_note,
+                'created_at' => $order->created_at,
+            ],
         ]);
     }
 }

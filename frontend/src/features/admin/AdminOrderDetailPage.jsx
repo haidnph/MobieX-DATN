@@ -13,6 +13,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import Badge from '../../components/common/Badge'
 import Button from '../../components/common/Button'
 import Spinner from '../../components/common/Spinner'
+import Modal from '../../components/common/Modal'
 
 const STATUS_CONFIG = {
   pending: { label: 'Chờ xác nhận', variant: 'pending' },
@@ -54,6 +55,24 @@ export default function AdminOrderDetailPage() {
   const [gatewayRefundPaymentId, setGatewayRefundPaymentId] = useState(null)
   const [refreshingGatewayRefundPaymentId, setRefreshingGatewayRefundPaymentId] = useState(null)
 
+  // Shipper assignment state
+  const [shippers, setShippers] = useState([])
+  const [selectedShipperId, setSelectedShipperId] = useState('')
+  const [shipperNote, setShipperNote] = useState('')
+  const [assigningShipper, setAssigningShipper] = useState(false)
+
+  // Recipient modal state
+  const [showRecipientModal, setShowRecipientModal] = useState(false)
+  const [recipientForm, setRecipientForm] = useState({
+    recipient_name: '',
+    recipient_phone: '',
+    shipping_address_line: '',
+    shipping_ward_name: '',
+    shipping_province_name: '',
+    note: '',
+  })
+  const [savingRecipient, setSavingRecipient] = useState(false)
+
   const fetchOrder = () => {
     setLoading(true)
     axiosClient
@@ -61,6 +80,7 @@ export default function AdminOrderDetailPage() {
       .then(({ data }) => {
         const ord = data.data ?? data
         setOrder(ord)
+        setSelectedShipperId(ord.shipper_id ? String(ord.shipper_id) : '')
         // Reset next status selection
         const available = VALID_TRANSITIONS[ord.status] || []
         setNextStatus(available[0] || '')
@@ -72,6 +92,17 @@ export default function AdminOrderDetailPage() {
   useEffect(() => {
     fetchOrder()
   }, [id])
+
+  useEffect(() => {
+    axiosClient
+      .get(EP.ADMIN_USERS, { params: { role: 'shipper', status: 'active', per_page: 50 } })
+      .then(({ data }) => {
+        const payload = data.data ?? data
+        const list = Array.isArray(payload) ? payload : (payload.data ?? [])
+        setShippers(list)
+      })
+      .catch(() => setShippers([]))
+  }, [])
 
   const handleUpdateStatus = async (e) => {
     e.preventDefault()
@@ -181,6 +212,59 @@ export default function AdminOrderDetailPage() {
     }
   }
 
+  const handleAssignShipper = async (e) => {
+    e.preventDefault()
+    if (!selectedShipperId) {
+      showToast('Vui lòng chọn nhân viên giao hàng', 'warning')
+      return
+    }
+    setAssigningShipper(true)
+    try {
+      await axiosClient.post(EP.ADMIN_ORDER_ASSIGN_SHIPPER(id), {
+        shipper_id: Number(selectedShipperId),
+        note: shipperNote.trim() || undefined,
+      })
+      showToast('Phân công nhân viên giao hàng thành công', 'success')
+      setShipperNote('')
+      fetchOrder()
+    } catch (err) {
+      showToast(err.message || 'Không thể phân công shipper', 'error')
+    } finally {
+      setAssigningShipper(false)
+    }
+  }
+
+  const openRecipientModal = () => {
+    setRecipientForm({
+      recipient_name: order.recipient_name || order.shipping_name || '',
+      recipient_phone: order.recipient_phone || order.shipping_phone || '',
+      shipping_address_line: order.shipping_address_line || '',
+      shipping_ward_name: order.shipping_ward_name || '',
+      shipping_province_name: order.shipping_province_name || '',
+      note: '',
+    })
+    setShowRecipientModal(true)
+  }
+
+  const handleSaveRecipient = async (e) => {
+    e.preventDefault()
+    setSavingRecipient(true)
+    try {
+      await axiosClient.patch(EP.ADMIN_ORDER_UPDATE_RECIPIENT(id), recipientForm)
+      showToast('Cập nhật thông tin người nhận thành công', 'success')
+      setShowRecipientModal(false)
+      fetchOrder()
+    } catch (err) {
+      showToast(err.message || 'Không thể cập nhật người nhận', 'error')
+    } finally {
+      setSavingRecipient(false)
+    }
+  }
+
+  const handlePrintOrder = () => {
+    window.open(`/api/admin/orders/${id}/print`, '_blank')
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
@@ -221,36 +305,153 @@ export default function AdminOrderDetailPage() {
             <Badge variant={cfg.variant}>{cfg.label}</Badge>
           </h1>
         </div>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={handlePrintOrder}>
+            <span className="material-symbols-outlined text-sm">print</span>
+            In phiếu đơn hàng
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Info, Items, Timeline (8 cols) */}
         <div className="lg:col-span-8 space-y-6">
           {/* Customer & Shipping Summary */}
-          <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                Khách hàng & Nhận hàng
-              </h3>
-              <p className="text-sm font-semibold text-on-surface">{order.shipping_name || order.user?.name}</p>
-              <p className="text-xs text-on-surface-variant">SĐT: {order.shipping_phone || order.phone}</p>
-              <p className="text-xs text-on-surface-variant">Email: {order.customer_email || order.user?.email || '—'}</p>
-              <p>
-                 Địa chỉ: {[
-                     order.shipping_address_line,
-                      order.shipping_ward_name,
-                      order.shipping_province_name,
-                       ].filter(Boolean).join(', ') || '—'}
-              </p>
-              {order.note && (
-                <p className="text-xs text-outline italic">Ghi chú khách: {order.note}</p>
-              )}
+          <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-6 border-b border-outline-variant/15">
+              {/* Buyer info */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-base">person</span>
+                    Người đặt hàng (Buyer)
+                  </h3>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant">
+                    {order.user_id ? 'Tài khoản đăng ký' : 'Khách vãng lai'}
+                  </span>
+                </div>
+                <p className="text-sm font-semibold text-on-surface">{order.buyer?.name || order.user?.name || 'Khách vãng lai'}</p>
+                <p className="text-xs text-on-surface-variant flex items-center gap-1">
+                  <span className="material-symbols-outlined text-xs text-outline">call</span>
+                  {order.buyer?.phone || order.user?.phone || '—'}
+                </p>
+                <p className="text-xs text-on-surface-variant flex items-center gap-1">
+                  <span className="material-symbols-outlined text-xs text-outline">mail</span>
+                  {order.buyer?.email || order.user?.email || order.customer_email || '—'}
+                </p>
+                {order.user_id && (
+                  <p className="text-[11px] text-outline font-mono">User ID: #{order.user_id}</p>
+                )}
+              </div>
+
+              {/* Recipient info */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-secondary uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-base">local_shipping</span>
+                    Người nhận hàng (Recipient)
+                  </h3>
+                  {['pending', 'confirmed', 'processing'].includes(order.status) && (
+                    <button
+                      type="button"
+                      onClick={openRecipientModal}
+                      className="text-xs text-primary font-semibold hover:underline flex items-center gap-1"
+                    >
+                      <span className="material-symbols-outlined text-xs">edit</span>
+                      Sửa
+                    </button>
+                  )}
+                </div>
+                <p className="text-sm font-semibold text-on-surface">{order.recipient_name || order.shipping_name || '—'}</p>
+                <p className="text-xs text-on-surface-variant flex items-center gap-1">
+                  <span className="material-symbols-outlined text-xs text-outline">call</span>
+                  {order.recipient_phone || order.shipping_phone || '—'}
+                </p>
+                <p className="text-xs text-on-surface-variant">
+                  Địa chỉ: {[
+                    order.shipping_address_line,
+                    order.shipping_ward_name,
+                    order.shipping_province_name,
+                  ].filter(Boolean).join(', ') || '—'}
+                </p>
+                {order.shipping_latitude && order.shipping_longitude && (
+                  <p className="text-[10px] text-primary/80 font-mono">
+                    Tọa độ: {order.shipping_latitude}, {order.shipping_longitude}
+                  </p>
+                )}
+                {order.note && (
+                  <p className="text-xs text-outline italic">Ghi chú giao: {order.note}</p>
+                )}
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                Thanh toán & Khuyến mãi
-              </h3>
+            {/* Shipper & Payment Row */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Shipper info & assignment */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-base">delivery_dining</span>
+                  Nhân viên vận chuyển (Shipper)
+                </h3>
+                {order.shipper ? (
+                  <div className="bg-surface-container-low p-3 rounded-xl border border-outline-variant/30 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-on-surface">{order.shipper.name}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-success/15 text-success font-semibold">Đã chỉ định</span>
+                    </div>
+                    <p className="text-xs text-on-surface-variant">SĐT: {order.shipper.phone || '—'}</p>
+                    <p className="text-xs text-on-surface-variant">Email: {order.shipper.email || '—'}</p>
+                  </div>
+                ) : (
+                  <div className="bg-surface-container-low p-3 rounded-xl border border-dashed border-outline-variant/40 text-xs text-outline text-center">
+                    Chưa phân công nhân viên giao hàng
+                  </div>
+                )}
+
+                {!['delivered', 'cancelled'].includes(order.status) && (
+                  <form onSubmit={handleAssignShipper} className="space-y-2 pt-2">
+                    <label className="text-[11px] font-semibold text-on-surface-variant block">
+                      Phân công / Đổi nhân viên giao hàng:
+                    </label>
+                    <select
+                      value={selectedShipperId}
+                      onChange={(e) => setSelectedShipperId(e.target.value)}
+                      className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-xs border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary"
+                    >
+                      <option value="">-- Chọn Shipper ({shippers.length} nhân viên) --</option>
+                      {shippers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.phone || s.email})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={shipperNote}
+                      onChange={(e) => setShipperNote(e.target.value)}
+                      placeholder="Ghi chú phân công (tùy chọn)..."
+                      className="w-full bg-surface-container-low text-on-surface text-xs rounded-xl px-3 py-2 border border-outline-variant/40"
+                    />
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      loading={assigningShipper}
+                      disabled={!selectedShipperId || assigningShipper}
+                      className="w-full"
+                    >
+                      <span className="material-symbols-outlined text-sm">badge</span>
+                      Lưu phân công Shipper
+                    </Button>
+                  </form>
+                )}
+              </div>
+
+              {/* Payment & Promotions */}
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                  Thanh toán & Khuyến mãi
+                </h3>
               <div className="flex justify-between text-xs">
                 <span className="text-outline">Phương thức:</span>
                 <span className="font-mono font-semibold uppercase text-on-surface">{order.payment_method || 'COD'}</span>
@@ -420,6 +621,7 @@ export default function AdminOrderDetailPage() {
               </div>
             </div>
           </div>
+        </div>
 
           {/* Items */}
           <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-4">
@@ -501,6 +703,58 @@ export default function AdminOrderDetailPage() {
                       {hist.note && <p className="text-on-surface-variant mt-0.5">{hist.note}</p>}
                     </div>
                     <span className="text-outline">{formatDateTime(hist.created_at)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Recipient Changes Audit */}
+          {(order.recipient_histories || []).length > 0 && (
+            <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-4">
+              <h3 className="text-sm font-bold text-on-surface uppercase tracking-wider flex items-center gap-2">
+                <span className="material-symbols-outlined text-base text-secondary">history_edu</span>
+                Lịch sử thay đổi người nhận ({order.recipient_histories.length})
+              </h3>
+              <div className="space-y-3">
+                {order.recipient_histories.map((rh, idx) => (
+                  <div key={idx} className="flex items-start gap-3 text-xs border-l-2 border-secondary/40 pl-3">
+                    <div className="flex-1 space-y-1">
+                      <p className="font-semibold text-on-surface">
+                        Người nhận: <span className="text-primary">{rh.recipient_name}</span> ({rh.recipient_phone})
+                      </p>
+                      <p className="text-outline">
+                        Cũ: {rh.old_recipient_name || '—'} ({rh.old_recipient_phone || '—'})
+                      </p>
+                      {rh.note && <p className="text-on-surface-variant italic">Lý do: {rh.note}</p>}
+                    </div>
+                    <span className="text-outline">{formatDateTime(rh.created_at)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Shipper Assignment Audit */}
+          {(order.assignment_histories || []).length > 0 && (
+            <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-4">
+              <h3 className="text-sm font-bold text-on-surface uppercase tracking-wider flex items-center gap-2">
+                <span className="material-symbols-outlined text-base text-primary">local_shipping</span>
+                Lịch sử phân công Shipper ({order.assignment_histories.length})
+              </h3>
+              <div className="space-y-3">
+                {order.assignment_histories.map((ah, idx) => (
+                  <div key={idx} className="flex items-start gap-3 text-xs border-l-2 border-primary/40 pl-3">
+                    <div className="flex-1 space-y-1">
+                      <p className="font-semibold text-on-surface">
+                        Chỉ định: <span className="text-primary">{ah.shipper?.name || 'Shipper #' + ah.shipper_id}</span>
+                        {ah.previous_shipper && (
+                          <span className="text-outline"> (Thay thế: {ah.previous_shipper.name})</span>
+                        )}
+                      </p>
+                      {ah.note && <p className="text-on-surface-variant italic">Ghi chú: {ah.note}</p>}
+                    </div>
+                    <span className="text-outline">{formatDateTime(ah.created_at)}</span>
                   </div>
                 ))}
               </div>
@@ -601,6 +855,118 @@ export default function AdminOrderDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Recipient Edit Modal */}
+      <Modal
+        open={showRecipientModal}
+        onClose={() => setShowRecipientModal(false)}
+        title="Chỉnh sửa thông tin người nhận"
+        size="md"
+      >
+        <form onSubmit={handleSaveRecipient} className="space-y-4">
+          <div>
+            <label className="text-xs font-semibold text-on-surface-variant block mb-1">
+              Họ tên người nhận <span className="text-error">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={150}
+              value={recipientForm.recipient_name}
+              onChange={(e) => setRecipientForm((prev) => ({ ...prev, recipient_name: e.target.value }))}
+              placeholder="Nguyễn Văn A"
+              className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-sm border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-on-surface-variant block mb-1">
+              Số điện thoại người nhận <span className="text-error">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              pattern="^(0|\+84)[0-9]{9,10}$"
+              value={recipientForm.recipient_phone}
+              onChange={(e) => setRecipientForm((prev) => ({ ...prev, recipient_phone: e.target.value }))}
+              placeholder="0912345678"
+              className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-sm border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-on-surface-variant block mb-1">
+              Địa chỉ chi tiết (Số nhà, tên đường)
+            </label>
+            <input
+              type="text"
+              value={recipientForm.shipping_address_line}
+              onChange={(e) => setRecipientForm((prev) => ({ ...prev, shipping_address_line: e.target.value }))}
+              placeholder="123 Đường ABC..."
+              className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-sm border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-on-surface-variant block mb-1">
+                Phường / Xã
+              </label>
+              <input
+                type="text"
+                value={recipientForm.shipping_ward_name}
+                onChange={(e) => setRecipientForm((prev) => ({ ...prev, shipping_ward_name: e.target.value }))}
+                placeholder="Phường..."
+                className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-sm border border-outline-variant/40"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-on-surface-variant block mb-1">
+                Tỉnh / Thành phố
+              </label>
+              <input
+                type="text"
+                value={recipientForm.shipping_province_name}
+                onChange={(e) => setRecipientForm((prev) => ({ ...prev, shipping_province_name: e.target.value }))}
+                placeholder="Tỉnh/Thành..."
+                className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-sm border border-outline-variant/40"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-on-surface-variant block mb-1">
+              Lý do thay đổi (ghi vào nhật ký đối soát)
+            </label>
+            <textarea
+              rows={2}
+              value={recipientForm.note}
+              onChange={(e) => setRecipientForm((prev) => ({ ...prev, note: e.target.value }))}
+              placeholder="Khách gọi nhờ đổi số điện thoại..."
+              className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-sm border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-outline-variant/20">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowRecipientModal(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              loading={savingRecipient}
+            >
+              Lưu thay đổi
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   )
   

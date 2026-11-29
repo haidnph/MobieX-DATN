@@ -38,15 +38,29 @@ export default function AdminOrderListPage() {
   const statusParam        = searchParams.get('status') || ''
   const searchParam        = searchParams.get('q') || ''
   const paymentStatusParam = searchParams.get('payment_status') || ''
+  const shipperParam       = searchParams.get('shipper') || ''
   const fromDateParam      = searchParams.get('from_date') || ''
   const toDateParam        = searchParams.get('to_date') || ''
   const pageParam          = Number(searchParams.get('page')) || 1
 
   const [orders, setOrders] = useState([])
+  const [shippers, setShippers] = useState([])
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [loading, setLoading] = useState(true)
   const [keyword, setKeyword] = useState(searchParam)
-  const [showAdvanced, setShowAdvanced] = useState(Boolean(paymentStatusParam || fromDateParam || toDateParam))
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(paymentStatusParam || shipperParam || fromDateParam || toDateParam))
+
+  // Fetch shippers
+  useEffect(() => {
+    axiosClient
+      .get(EP.ADMIN_USERS, { params: { role: 'shipper', status: 'active', per_page: 50 } })
+      .then(({ data }) => {
+        const payload = data.data ?? data
+        const list = Array.isArray(payload) ? payload : (payload.data ?? [])
+        setShippers(list)
+      })
+      .catch(() => setShippers([]))
+  }, [])
 
   // Fetch orders
   useEffect(() => {
@@ -55,6 +69,7 @@ export default function AdminOrderListPage() {
     if (statusParam) params.status = statusParam
     if (searchParam) params.search = searchParam
     if (paymentStatusParam) params.payment_status = paymentStatusParam
+    if (shipperParam) params.shipper = shipperParam
     if (fromDateParam) params.from_date = fromDateParam
     if (toDateParam) params.to_date = toDateParam
 
@@ -74,7 +89,7 @@ export default function AdminOrderListPage() {
       })
       .catch(() => setOrders([]))
       .finally(() => setLoading(false))
-  }, [statusParam, searchParam, paymentStatusParam, fromDateParam, toDateParam, pageParam])
+  }, [statusParam, searchParam, paymentStatusParam, shipperParam, fromDateParam, toDateParam, pageParam])
 
   // Handlers
   const handleSearch = (e) => {
@@ -98,6 +113,14 @@ export default function AdminOrderListPage() {
     const next = new URLSearchParams(searchParams)
     if (val) next.set('payment_status', val)
     else next.delete('payment_status')
+    next.delete('page')
+    setSearchParams(next)
+  }
+
+  const handleShipperFilter = (val) => {
+    const next = new URLSearchParams(searchParams)
+    if (val) next.set('shipper', val)
+    else next.delete('shipper')
     next.delete('page')
     setSearchParams(next)
   }
@@ -171,6 +194,11 @@ export default function AdminOrderListPage() {
     if (paymentStatusParam) {
       list.push({ key: 'payment_status', label: `Thanh toán: ${paymentStatusParam === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}` })
     }
+    if (shipperParam) {
+      const sh = shippers.find((s) => String(s.id) === shipperParam)
+      const label = shipperParam === 'unassigned' ? 'Shipper: Chưa phân công' : `Shipper: ${sh?.name || '#' + shipperParam}`
+      list.push({ key: 'shipper', label })
+    }
     if (fromDateParam) {
       list.push({ key: 'from_date', label: `Từ: ${fromDateParam}` })
     }
@@ -178,7 +206,7 @@ export default function AdminOrderListPage() {
       list.push({ key: 'to_date', label: `Đến: ${toDateParam}` })
     }
     return list
-  }, [statusParam, searchParam, paymentStatusParam, fromDateParam, toDateParam])
+  }, [statusParam, searchParam, paymentStatusParam, shipperParam, shippers, fromDateParam, toDateParam])
 
   const removeFilter = (key) => {
     const next = new URLSearchParams(searchParams)
@@ -286,7 +314,7 @@ export default function AdminOrderListPage() {
 
         {/* Collapsible Advanced Filters */}
         {showAdvanced && (
-          <div className="pt-3 border-t border-outline-variant/15 grid grid-cols-1 sm:grid-cols-3 gap-3 animate-in fade-in duration-150">
+          <div className="pt-3 border-t border-outline-variant/15 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 animate-in fade-in duration-150">
             {/* Payment Status */}
             <div>
               <label className="block text-xs font-semibold text-on-surface-variant uppercase mb-1">
@@ -300,6 +328,26 @@ export default function AdminOrderListPage() {
                 <option value="">Tất cả trạng thái</option>
                 <option value="paid">Đã thanh toán (Paid)</option>
                 <option value="unpaid">Chưa thanh toán (Unpaid)</option>
+              </select>
+            </div>
+
+            {/* Shipper */}
+            <div>
+              <label className="block text-xs font-semibold text-on-surface-variant uppercase mb-1">
+                Shipper
+              </label>
+              <select
+                value={shipperParam}
+                onChange={(e) => handleShipperFilter(e.target.value)}
+                className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-xs border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                <option value="">Tất cả nhân viên</option>
+                <option value="unassigned">Chưa phân công (Unassigned)</option>
+                {shippers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -388,7 +436,8 @@ export default function AdminOrderListPage() {
               <thead className="bg-surface-container-high text-xs uppercase text-on-surface-variant border-b border-outline-variant/20">
                 <tr>
                   <th className="px-5 py-3.5">Mã đơn</th>
-                  <th className="px-5 py-3.5">Khách hàng</th>
+                  <th className="px-5 py-3.5">Khách hàng / Người nhận</th>
+                  <th className="px-5 py-3.5">Shipper</th>
                   <th className="px-5 py-3.5">Ngày đặt</th>
                   <th className="px-5 py-3.5">Tổng tiền</th>
                   <th className="px-5 py-3.5 text-center">Trạng thái</th>
@@ -420,11 +469,26 @@ export default function AdminOrderListPage() {
                       </td>
                       <td className="px-5 py-4">
                         <div className="font-semibold text-on-surface">
-                          {order.shipping_name || order.user?.name || 'Khách lẻ'}
+                          {order.recipient_name || order.shipping_name || order.user?.name || 'Khách lẻ'}
                         </div>
                         <div className="text-xs text-on-surface-variant">
-                          {order.shipping_phone || order.user?.email || '—'}
+                          {order.recipient_phone || order.shipping_phone || order.user?.phone || '—'}
                         </div>
+                        {order.buyer?.name && order.recipient_name && order.buyer.name !== order.recipient_name && (
+                          <div className="text-[10px] text-outline">
+                            Đặt bởi: {order.buyer.name}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-5 py-4">
+                        {order.shipper ? (
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-on-surface">
+                            <span className="material-symbols-outlined text-sm text-primary">delivery_dining</span>
+                            <span>{order.shipper.name}</span>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-outline italic">Chưa giao</span>
+                        )}
                       </td>
                       <td className="px-5 py-4 text-xs text-on-surface-variant">
                         {formatDateTime(order.created_at)}

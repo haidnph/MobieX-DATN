@@ -260,6 +260,26 @@ class OrderController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        // TC-03.01 & TC-03.02: Unpack recipient object if provided
+        if ($request->has('recipient') && is_array($request->input('recipient'))) {
+            $rec = $request->input('recipient');
+            if (isset($rec['name'])) {
+                $request->merge(['recipient_name' => $rec['name']]);
+                if (! $request->has('shipping_name')) {
+                    $request->merge(['shipping_name' => $rec['name']]);
+                }
+            }
+            if (isset($rec['phone'])) {
+                $request->merge(['recipient_phone' => $rec['phone']]);
+                if (! $request->has('shipping_phone')) {
+                    $request->merge(['shipping_phone' => $rec['phone']]);
+                }
+            }
+            if (isset($rec['address']) && ! $request->has('shipping_address_line')) {
+                $request->merge(['shipping_address_line' => $rec['address']]);
+            }
+        }
+
         if (! $request->has('shipping_name') && $request->has('recipient_name')) {
             $request->merge(['shipping_name' => $request->input('recipient_name')]);
         }
@@ -281,8 +301,12 @@ class OrderController extends Controller
 
         $validated = $request->validate([
             'customer_email' => ['nullable', 'email', 'max:150'],
-            'shipping_name' => ['required', 'string', 'max:255'],
-            'shipping_phone' => ['required', 'string', 'max:20'],
+            'recipient.phone' => ['sometimes', 'required', 'string', 'regex:/^(?:0|\+84)(?:3|5|7|8|9)\d{8}$/'],
+            'recipient.name' => ['sometimes', 'required', 'string', 'max:150', 'regex:/^[^\x00-\x08\x0B\x0C\x0E-\x1F]+$/u'],
+            'recipient_phone' => ['sometimes', 'nullable', 'string', 'regex:/^(?:0|\+84)(?:3|5|7|8|9)\d{8}$/'],
+            'recipient_name' => ['sometimes', 'nullable', 'string', 'max:150', 'regex:/^[^\x00-\x08\x0B\x0C\x0E-\x1F]+$/u'],
+            'shipping_name' => ['required', 'string', 'max:150', 'regex:/^[^\x00-\x08\x0B\x0C\x0E-\x1F]+$/u'],
+            'shipping_phone' => ['required', 'string', 'regex:/^(?:0|\+84)(?:3|5|7|8|9)\d{8}$/'],
             'shipping_address' => ['nullable', 'string', 'max:255'],
             'shipping_address_line' => ['nullable', 'string', 'max:255'],
             'shipping_city' => ['nullable', 'string', 'max:100'],
@@ -300,7 +324,20 @@ class OrderController extends Controller
             'buy_now_variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
             'buy_now_quantity' => ['required_with:buy_now_variant_id', 'integer', 'min:1'],
             'customer_note' => ['nullable', 'string'],
+        ], [
+            'recipient.phone.regex' => 'Số điện thoại người nhận không đúng định dạng Việt Nam.',
+            'recipient.phone.required' => 'Số điện thoại người nhận không được để trống.',
+            'recipient.name.regex' => 'Tên người nhận chứa ký tự điều khiển không hợp lệ.',
+            'recipient.name.max' => 'Tên người nhận không được vượt quá 150 ký tự.',
+            'shipping_phone.regex' => 'Số điện thoại giao hàng không đúng định dạng Việt Nam.',
+            'shipping_name.regex' => 'Tên người nhận chứa ký tự điều khiển không hợp lệ.',
+            'shipping_name.max' => 'Tên người nhận không được vượt quá 150 ký tự.',
         ]);
+
+        $rawRecipientName = $validated['recipient_name'] ?? ($validated['recipient']['name'] ?? $validated['shipping_name']);
+        $rawRecipientPhone = $validated['recipient_phone'] ?? ($validated['recipient']['phone'] ?? $validated['shipping_phone']);
+        $recipientName = trim((string) $rawRecipientName);
+        $normalizedRecipientPhone = preg_replace('/^\+84/', '0', trim((string) $rawRecipientPhone));
 
         $addressLine = $validated['shipping_address_line'] ?? $validated['shipping_address'] ?? null;
         if (! $addressLine) {
@@ -309,15 +346,19 @@ class OrderController extends Controller
             ]);
         }
 
-        $order = DB::transaction(function () use ($request, $validated, $addressLine) {
-            $userId = $request->user()->id;
-            $customerEmail = $validated['customer_email'] ?? $request->user()?->email;
+        $order = DB::transaction(function () use ($request, $validated, $addressLine, $recipientName, $normalizedRecipientPhone) {
+            $user = $request->user('sanctum') ?? $request->user();
+            $userId = $user?->id;
+            $customerEmail = $validated['customer_email'] ?? $user?->email;
 
-            User::query()->whereKey($userId)->lockForUpdate()->firstOrFail();
-            $cart = Cart::where('user_id', $userId)
+            if ($userId) {
+                User::query()->whereKey($userId)->lockForUpdate()->firstOrFail();
+            }
+
+            $cart = $userId ? Cart::where('user_id', $userId)
                 ->where('status', 'active')
                 ->lockForUpdate()
-                ->first();
+                ->first() : null;
 
             if (! empty($validated['buy_now_variant_id'])) {
                 $buyNowVariant = ProductVariant::whereKey($validated['buy_now_variant_id'])->first();
@@ -572,8 +613,10 @@ class OrderController extends Controller
                 'total_amount' => $totalAmount,
                 'currency_code' => 'VND',
                 'customer_email' => $customerEmail,
-                'shipping_name' => $validated['shipping_name'],
-                'shipping_phone' => $validated['shipping_phone'],
+                'shipping_name' => $recipientName,
+                'recipient_name' => $recipientName,
+                'shipping_phone' => $normalizedRecipientPhone,
+                'recipient_phone' => $normalizedRecipientPhone,
                 'shipping_address_line' => $addressLine,
                 'shipping_latitude' => $validated['shipping_latitude'] ?? null,
                 'shipping_longitude' => $validated['shipping_longitude'] ?? null,

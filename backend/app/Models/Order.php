@@ -17,6 +17,7 @@ class Order extends Model
     protected $fillable = [
         'order_code',
         'user_id',
+        'shipper_id',
         'coupon_id',
         'coupon_code',
         'shipping_method_id',
@@ -29,7 +30,9 @@ class Order extends Model
         'currency_code',
         'customer_email',
         'shipping_name',
+        'recipient_name',
         'shipping_phone',
+        'recipient_phone',
         'shipping_province_code',
         'shipping_province_name',
         'shipping_ward_code',
@@ -51,6 +54,11 @@ class Order extends Model
         'confirmation_email_error',
     ];
 
+    protected $appends = [
+        'buyer',
+        'recipient',
+    ];
+
     protected function casts(): array
     {
         return [
@@ -70,6 +78,57 @@ class Order extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function shipper(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'shipper_id');
+    }
+
+    public function assignmentHistories(): HasMany
+    {
+        return $this->hasMany(OrderAssignmentHistory::class)->orderBy('id', 'asc');
+    }
+
+    public function recipientHistories(): HasMany
+    {
+        return $this->hasMany(OrderRecipientHistory::class)->orderBy('id', 'asc');
+    }
+
+    /**
+     * Get distinct buyer block (TC-03.01 & TC-03.03).
+     *
+     * @return array<string, mixed>
+     */
+    public function getBuyerAttribute(): array
+    {
+        return [
+            'id' => $this->user_id,
+            'name' => $this->user?->name ?? $this->shipping_name,
+            'email' => $this->customer_email ?: $this->user?->email,
+            'phone' => $this->user?->phone ?: $this->shipping_phone,
+            'is_guest' => $this->user_id === null,
+        ];
+    }
+
+    /**
+     * Get distinct recipient block (TC-03.01 & TC-03.08).
+     *
+     * @return array<string, mixed>
+     */
+    public function getRecipientAttribute(): array
+    {
+        return [
+            'name' => $this->recipient_name ?: $this->shipping_name,
+            'phone' => $this->recipient_phone ?: $this->shipping_phone,
+            'address_line' => $this->shipping_address_line,
+            'province_code' => $this->shipping_province_code,
+            'province_name' => $this->shipping_province_name,
+            'ward_code' => $this->shipping_ward_code,
+            'ward_name' => $this->shipping_ward_name,
+            'latitude' => $this->shipping_latitude !== null ? (float) $this->shipping_latitude : null,
+            'longitude' => $this->shipping_longitude !== null ? (float) $this->shipping_longitude : null,
+        ];
     }
 
     public function coupon(): BelongsTo

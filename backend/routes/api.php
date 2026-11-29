@@ -31,6 +31,7 @@ use App\Http\Controllers\Api\ProductImageController;
 use App\Http\Controllers\Api\ProductSpecificationController;
 use App\Http\Controllers\Api\ReturnController;
 use App\Http\Controllers\Api\ReviewController;
+use App\Http\Controllers\Api\ShipperOrderController;
 use App\Http\Controllers\Api\VoucherWalletController;
 use App\Http\Controllers\Auth\CurrentUserController;
 use App\Http\Controllers\Auth\LoginController;
@@ -228,6 +229,11 @@ Route::post(
     '/orders/lookup',
     [OrderController::class, 'lookup'],
 )->middleware('throttle:order-lookup')->name('api.orders.lookup');
+
+Route::post(
+    '/orders',
+    [OrderController::class, 'store'],
+)->name('api.orders.store');
 
 /*
 |--------------------------------------------------------------------------
@@ -765,11 +771,6 @@ Route::middleware([
     )->whereNumber('id')
         ->name('api.orders.show');
 
-    Route::post(
-        '/orders',
-        [OrderController::class, 'store'],
-    )->name('api.orders.store');
-
     Route::match(['patch', 'post'], '/orders/{id}/cancel', [OrderController::class, 'cancel'])
         ->whereNumber('id')
         ->name('api.orders.cancel');
@@ -990,6 +991,16 @@ Route::prefix('admin')
                 ->whereNumber('id')
                 ->name('orders.email-logs');
 
+            Route::get(
+                '/orders/{id}/print',
+                [AdminOrderController::class, 'printOrder'],
+            )->whereNumber('id')->name('orders.print');
+
+            Route::get(
+                '/orders/{id}/assignment-history',
+                [AdminOrderController::class, 'assignmentHistory'],
+            )->whereNumber('id')->name('orders.assignment-history');
+
             // Admin Return Management (View)
             Route::get('/returns', [AdminReturnController::class, 'index'])->name('admin.returns.index');
             Route::get('/returns/{id}', [AdminReturnController::class, 'show'])->whereNumber('id')->name('admin.returns.show');
@@ -1002,6 +1013,20 @@ Route::prefix('admin')
             )
                 ->whereNumber('id')
                 ->name('orders.status.update');
+
+            Route::post(
+                '/orders/{id}/assign',
+                [AdminOrderController::class, 'assignShipper'],
+            )
+                ->whereNumber('id')
+                ->name('orders.assign');
+
+            Route::patch(
+                '/orders/{id}/recipient',
+                [AdminOrderController::class, 'updateRecipient'],
+            )
+                ->whereNumber('id')
+                ->name('orders.recipient.update');
 
             Route::post(
                 '/orders/{id}/resend-confirmation-email',
@@ -1264,3 +1289,16 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/vouchers/{id}/collect', [VoucherWalletController::class, 'collect'])->whereNumber('id');
     Route::post('/checkout/buy-now/quote', [CouponController::class, 'buyNowQuote']);
 });
+
+/*
+|--------------------------------------------------------------------------
+| Shipper Dedicated Order Endpoints (YC-03)
+|--------------------------------------------------------------------------
+*/
+Route::prefix('shipper')
+    ->middleware(['auth:sanctum', 'active'])
+    ->group(function (): void {
+        Route::get('/orders', [ShipperOrderController::class, 'index'])->name('shipper.orders.index');
+        Route::get('/orders/{id}', [ShipperOrderController::class, 'show'])->whereNumber('id')->name('shipper.orders.show');
+        Route::patch('/orders/{id}/status', [ShipperOrderController::class, 'updateStatus'])->whereNumber('id')->name('shipper.orders.status');
+    });

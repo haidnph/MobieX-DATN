@@ -45,6 +45,11 @@ class RolePermissionSeeder extends Seeder
             'description' => 'Mua hàng và quản lý tài khoản cá nhân',
             'is_system' => true,
         ],
+        'shipper' => [
+            'name' => 'Nhân viên giao hàng',
+            'description' => 'Giao hàng và quản lý đơn hàng được phân công',
+            'is_system' => true,
+        ],
     ];
 
     /**
@@ -89,6 +94,7 @@ class RolePermissionSeeder extends Seeder
         'orders.view-own' => ['name' => 'Xem đơn hàng cá nhân', 'description' => 'Khách hàng xem đơn hàng của mình'],
         'orders.cancel-own' => ['name' => 'Hủy đơn cá nhân', 'description' => 'Khách hàng tự hủy đơn hợp lệ'],
         'reviews.create-own' => ['name' => 'Tạo đánh giá cá nhân', 'description' => 'Khách hàng tạo đánh giá đơn hàng đã giao'],
+        'shipper.orders' => ['name' => 'Đơn hàng giao', 'description' => 'Xem và cập nhật trạng thái đơn hàng được phân công'],
     ];
 
     /**
@@ -141,6 +147,9 @@ class RolePermissionSeeder extends Seeder
         'customer' => [
             'profile.update-own', 'addresses.manage-own', 'orders.view-own',
             'orders.cancel-own', 'reviews.create-own',
+        ],
+        'shipper' => [
+            'shipper.orders',
         ],
     ];
 
