@@ -48,8 +48,7 @@ class LoginController extends Controller
             ->first();
 
         /*
-         * Keep the same response for invalid credentials and
-         * inactive accounts to avoid revealing account status.
+         * If email doesn't exist or password is wrong, return 401 (prevents email enumeration, S-11).
          */
         if (
             ! $user
@@ -57,7 +56,6 @@ class LoginController extends Controller
                 $credentials['password'],
                 $user->password
             )
-            || ! $user->is_active
         ) {
             RateLimiter::hit(
                 $failedAttemptsKey,
@@ -67,6 +65,15 @@ class LoginController extends Controller
             return response()->json([
                 'message' => 'The provided credentials are incorrect.',
             ], 401);
+        }
+
+        // TC-06.01 Bước 3 & D-22: Tài khoản bị khóa đăng nhập bằng mật khẩu đúng trả về 403 ACCOUNT_LOCKED kèm lý do hiển thị cho người dùng; không cấp token.
+        if (! $user->is_active) {
+            return response()->json([
+                'message' => $user->lock_reason ? "Tài khoản của bạn đã bị khóa: {$user->lock_reason}" : 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.',
+                'code' => 'ACCOUNT_LOCKED',
+                'reason' => $user->lock_reason,
+            ], 403);
         }
 
         // Clear failed attempts after a successful login.

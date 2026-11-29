@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -22,6 +23,9 @@ use LogicException;
     'email',
     'phone',
     'password',
+    'locked_at',
+    'lock_reason',
+    'locked_by_user_id',
 ])]
 #[Hidden([
     'password',
@@ -50,7 +54,18 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'locked_at' => 'datetime',
         ];
+    }
+
+    public function lockHistories(): HasMany
+    {
+        return $this->hasMany(UserLockHistory::class, 'user_id')->latest('id');
+    }
+
+    public function lockedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'locked_by_user_id');
     }
 
     /**

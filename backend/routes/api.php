@@ -83,6 +83,11 @@ Route::middleware('auth:sanctum')->post(
     LogoutController::class
 )->name('api.auth.logout');
 
+Route::middleware('auth:sanctum')->post(
+    '/auth/refresh',
+    \App\Http\Controllers\Auth\TokenRefreshController::class
+)->name('api.auth.refresh');
+
 Route::middleware([
     'auth:sanctum',
     'active',
@@ -894,6 +899,13 @@ Route::prefix('admin')
         )
             ->whereNumber('user')
             ->name('users.show');
+
+        Route::get(
+            '/users/{user}/lock-history',
+            [UserStatusController::class, 'lockHistory'],
+        )
+            ->whereNumber('user')
+            ->name('users.lock-history');
     });
 
 /*
@@ -930,6 +942,20 @@ Route::prefix('admin')
         )
             ->whereNumber('user')
             ->name('users.status.update');
+
+        Route::post(
+            '/users/{user}/lock',
+            [UserStatusController::class, 'lock'],
+        )
+            ->whereNumber('user')
+            ->name('users.lock');
+
+        Route::post(
+            '/users/{user}/unlock',
+            [UserStatusController::class, 'unlock'],
+        )
+            ->whereNumber('user')
+            ->name('users.unlock');
 
         Route::post(
             '/users',

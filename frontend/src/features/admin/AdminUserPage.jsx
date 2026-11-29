@@ -147,6 +147,7 @@ export default function AdminUserPage() {
 
   // Modals state
   const [statusTarget, setStatusTarget] = useState(null)
+  const [lockReason, setLockReason] = useState('')
   const [togglingStatus, setTogglingStatus] = useState(false)
 
   const [roleModalUser, setRoleModalUser] = useState(null)
@@ -436,18 +437,33 @@ export default function AdminUserPage() {
     }
   }
 
-  // Toggle Account Active Status
+  // Toggle Account Active Status (Lock / Unlock - YC-06)
   const handleConfirmStatusToggle = async () => {
     if (!statusTarget) return
     setTogglingStatus(true)
     const newStatus = !statusTarget.is_active
 
     try {
-      await axiosClient.patch(EP.ADMIN_USER_STATUS(statusTarget.id), {
-        is_active: newStatus,
-      })
-      showToast(newStatus ? 'Đã mở khóa tài khoản thành công!' : 'Đã khóa tài khoản thành công!')
+      if (newStatus) {
+        // Unlock user
+        await axiosClient.post(`/admin/users/${statusTarget.id}/unlock`, {
+          reason: lockReason || 'Mở khóa bởi quản trị viên',
+        })
+        showToast('Đã mở khóa tài khoản thành công! Người dùng có thể đăng nhập lại.')
+      } else {
+        // Lock user
+        const res = await axiosClient.post(`/admin/users/${statusTarget.id}/lock`, {
+          reason: lockReason || 'Vi phạm quy định hệ thống',
+        })
+        const warn = res.data?.data?.warning
+        if (warn) {
+          showToast(`Đã khóa tài khoản! Lưu ý: ${warn}`, 'warning')
+        } else {
+          showToast('Đã khóa tài khoản thành công! Toàn bộ phiên đăng nhập đã bị thu hồi.')
+        }
+      }
       setStatusTarget(null)
+      setLockReason('')
       fetchUsers()
       if (detailUser?.id === statusTarget.id) {
         handleOpenDetail(statusTarget)
@@ -1181,6 +1197,11 @@ export default function AdminUserPage() {
                             <Badge variant={isActive ? 'success' : 'error'}>
                               {isActive ? 'Hoạt động' : 'Bị khóa'}
                             </Badge>
+                            {!isActive && u.lock_reason && (
+                              <p className="text-[10px] text-error font-medium truncate max-w-[120px] mx-auto mt-0.5" title={u.lock_reason}>
+                                {u.lock_reason}
+                              </p>
+                            )}
                           </td>
 
                           {/* Joined date */}
@@ -1345,6 +1366,23 @@ export default function AdminUserPage() {
                   )}
                 </div>
               </div>
+
+              {!detailUser.is_active && (
+                <div className="p-3.5 rounded-xl bg-error-container/20 border border-error/30 flex items-start gap-3">
+                  <span className="material-symbols-outlined text-error text-xl shrink-0 mt-0.5">lock</span>
+                  <div className="text-xs">
+                    <p className="font-bold text-error">Tài khoản này hiện đang bị khóa</p>
+                    <p className="text-on-surface mt-0.5">
+                      <span className="text-outline">Lý do:</span> {detailUser.lock_reason || 'Không có lý do cụ thể'}
+                    </p>
+                    {detailUser.locked_at && (
+                      <p className="text-outline mt-0.5 text-[11px]">
+                        Thời gian khóa: {formatDate(detailUser.locked_at)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Roles & Permissions */}
               <div className="space-y-3">
@@ -1737,21 +1775,61 @@ export default function AdminUserPage() {
         </Modal>
       )}
 
-      {/* ── Status Lock / Unlock Confirm Dialog ───────────────────────────────── */}
-      <ConfirmDialog
-        open={Boolean(statusTarget)}
-        onClose={() => setStatusTarget(null)}
-        onConfirm={handleConfirmStatusToggle}
-        title={statusTarget?.is_active ? 'Xác nhận khóa tài khoản' : 'Mở khóa tài khoản'}
-        message={
-          statusTarget?.is_active
-            ? `Bạn có chắc chắn muốn khóa tài khoản "${statusTarget?.name}" (${statusTarget?.email})? Người dùng này sẽ lập tức bị tước phiên đăng nhập và không thể thao tác trên hệ thống.`
-            : `Mở khóa cho tài khoản "${statusTarget?.name}" (${statusTarget?.email}) để người dùng này tiếp tục đăng nhập và sử dụng dịch vụ?`
-        }
-        confirmText={statusTarget?.is_active ? 'Khóa tài khoản' : 'Mở khóa'}
-        variant={statusTarget?.is_active ? 'error' : 'primary'}
-        loading={togglingStatus}
-      />
+      {/* ── Status Lock / Unlock Dialog (YC-06 & D-12, D-17) ───────────────────────────────── */}
+      {Boolean(statusTarget) && (
+        <Modal
+          open={Boolean(statusTarget)}
+          onClose={() => { setStatusTarget(null); setLockReason('') }}
+          title={statusTarget?.is_active ? 'Xác nhận khóa tài khoản' : 'Mở khóa tài khoản'}
+          size="sm"
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-on-surface-variant leading-relaxed">
+              {statusTarget?.is_active
+                ? `Bạn có chắc chắn muốn khóa tài khoản "${statusTarget?.name}" (${statusTarget?.email})? Mọi phiên đăng nhập trên toàn bộ thiết bị sẽ bị thu hồi ngay lập tức.`
+                : `Mở khóa cho tài khoản "${statusTarget?.name}" (${statusTarget?.email})? Người dùng có thể đăng nhập lại bằng mật khẩu hiện tại (phiên cũ không được khôi phục).`}
+            </p>
+
+            {statusTarget?.is_active && statusTarget?.roles?.some(r => r.slug === 'shipper') && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-400 flex items-start gap-2">
+                <span className="material-symbols-outlined text-base shrink-0 mt-0.5">warning</span>
+                <span>Đây là tài khoản Shipper. Vui lòng kiểm tra và tái phân công các đơn hàng đang giao nếu có (D-17).</span>
+              </div>
+            )}
+
+            {statusTarget?.is_active && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-outline">
+                  Lý do khóa tài khoản (hiển thị khi người dùng đăng nhập):
+                </label>
+                <textarea
+                  value={lockReason}
+                  onChange={(e) => setLockReason(e.target.value)}
+                  placeholder="Ví dụ: Vi phạm chính sách thanh toán, gian lận khuyến mãi..."
+                  className="w-full bg-surface-container-low text-on-surface rounded-xl p-2.5 text-xs border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary resize-none h-20"
+                />
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 pt-3 border-t border-outline-variant/15">
+              <Button
+                variant="ghost"
+                onClick={() => { setStatusTarget(null); setLockReason('') }}
+                disabled={togglingStatus}
+              >
+                Hủy
+              </Button>
+              <Button
+                variant={statusTarget?.is_active ? 'danger' : 'primary'}
+                onClick={handleConfirmStatusToggle}
+                loading={togglingStatus}
+              >
+                {statusTarget?.is_active ? 'Khóa tài khoản' : 'Mở khóa'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }
