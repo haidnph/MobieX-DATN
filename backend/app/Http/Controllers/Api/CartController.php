@@ -261,7 +261,7 @@ class CartController extends Controller
                 ->where('cart_id', $cart->id)
                 ->whereHas('variant', fn ($query) => $query->where('product_id', $variant->product_id))
                 ->sum('quantity');
-            if ((int) $productQuantity - (int) $currentQuantity + (int) $validated['quantity'] > self::MAX_PRODUCT_QUANTITY) {
+            if ((int) $productQuantity + (int) $validated['quantity'] > self::MAX_PRODUCT_QUANTITY) {
                 return ['error' => 'Bạn chỉ có thể mua tối đa 4 chiếc cho mỗi sản phẩm trong một đơn hàng.', 'code' => 422];
             }
 

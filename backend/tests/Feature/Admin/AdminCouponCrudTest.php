@@ -181,8 +181,10 @@ class AdminCouponCrudTest extends TestCase
         $response = $this->actingAs($this->adminUser, 'sanctum')
             ->deleteJson("/api/admin/coupons/{$coupon->id}");
 
-        $response->assertStatus(200);
-        $this->assertSoftDeleted('coupons', ['id' => $coupon->id]);
+        // YC-07 (D-05, TC-07.01): Direct DELETE is rejected with 409
+        $response->assertStatus(409)
+            ->assertJsonPath('code', 'COUPON_CANNOT_BE_DELETED');
+        $this->assertDatabaseHas('coupons', ['id' => $coupon->id]);
     }
 
     public function test_admin_cannot_delete_used_coupon(): void
@@ -228,7 +230,9 @@ class AdminCouponCrudTest extends TestCase
         $response = $this->actingAs($this->adminUser, 'sanctum')
             ->deleteJson("/api/admin/coupons/{$coupon->id}");
 
-        $response->assertStatus(422);
+        // YC-07 (D-05, TC-07.01): Direct DELETE is rejected with 409
+        $response->assertStatus(409)
+            ->assertJsonPath('code', 'COUPON_CANNOT_BE_DELETED');
         $this->assertDatabaseHas('coupons', ['id' => $coupon->id]);
     }
 }

@@ -21,14 +21,14 @@ class EnsureUserIsActive
         }
 
         if (! $user->is_active) {
-            // D-12: Thu hồi toàn bộ token và trả về 401 ngay lập tức
+            // D-12: Thu hồi toàn bộ token và từ chối truy cập
             $user->tokens()->delete();
 
             return response()->json([
-                'message' => $user->lock_reason ? "Tài khoản của bạn đã bị khóa: {$user->lock_reason}" : 'Tài khoản của bạn đã bị khóa.',
+                'message' => 'This account is inactive.',
                 'code' => 'ACCOUNT_LOCKED',
                 'reason' => $user->lock_reason,
-            ], 401);
+            ], 403);
         }
 
         return $next($request);

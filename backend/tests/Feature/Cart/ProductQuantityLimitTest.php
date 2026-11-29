@@ -85,6 +85,7 @@ class ProductQuantityLimitTest extends TestCase
         $variant = ProductVariant::create([
             'product_id' => $this->product->id,
             'sku' => $sku,
+            'option_signature' => 'sku:' . $sku,
             'price' => 100000,
             'is_active' => true,
         ]);

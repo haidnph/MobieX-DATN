@@ -53,6 +53,13 @@ class AdminFlashSaleTest extends TestCase
             'cost_price' => 500000,
             'is_active' => true,
         ]);
+
+        \App\Models\Inventory::create([
+            'product_variant_id' => $this->variant->id,
+            'on_hand_quantity' => 50,
+            'reserved_quantity' => 0,
+            'min_stock' => 5,
+        ]);
     }
 
     public function test_customer_cannot_access_admin_flash_sale_api(): void
@@ -101,8 +108,8 @@ class AdminFlashSaleTest extends TestCase
                 'start_at' => now()->addMinutes(30)->toISOString(),
                 'end_at' => now()->addHours(2)->toISOString(),
             ]))
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('items.0.product_variant_id');
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'FS_OVERLAP');
 
         $this->assertDatabaseCount('flash_sales', 1);
     }
@@ -134,9 +141,10 @@ class AdminFlashSaleTest extends TestCase
         ]);
         $this->actingAs($this->admin, 'sanctum')
             ->deleteJson('/api/admin/flash-sales/'.$sale->id)
-            ->assertOk();
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'CANNOT_DELETE_FLASH_SALE_WITH_ORDERS');
 
-        $this->assertDatabaseHas('flash_sales', ['id' => $sale->id, 'status' => 'cancelled']);
+        $this->assertDatabaseHas('flash_sales', ['id' => $sale->id, 'status' => 'active']);
         $this->assertDatabaseHas('flash_sale_items', ['flash_sale_id' => $sale->id, 'quantity_sold' => 1]);
     }
 
@@ -164,8 +172,8 @@ class AdminFlashSaleTest extends TestCase
             'name' => 'Test Flash Sale',
             'slug' => 'test-flash-sale',
             'description' => 'Regression test campaign',
-            'start_at' => now()->subMinute()->toISOString(),
-            'end_at' => now()->addHour()->toISOString(),
+            'start_at' => now()->addMinutes(2)->toISOString(),
+            'end_at' => now()->addHours(2)->toISOString(),
             'status' => 'active',
             'items' => [[
                 'product_variant_id' => $this->variant->id,

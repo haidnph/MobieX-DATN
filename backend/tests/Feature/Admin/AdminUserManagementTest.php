@@ -163,25 +163,25 @@ class AdminUserManagementTest extends TestCase
 
         $roleStaff = Role::factory()->create(['slug' => 'warehouse', 'name' => 'Kho']);
 
-        $user1 = User::factory()->create(['name' => 'Hoàng Nam', 'email' => 'nam@test.com', 'is_active' => true]);
+        $user1 = User::factory()->create(['name' => 'Hoàng Nam UniqueKeyword', 'email' => 'nam_unique@test.com', 'is_active' => true]);
         $user1->assignRole($roleStaff);
 
-        $user2 = User::factory()->create(['name' => 'Lê Hoa', 'email' => 'hoa@test.com', 'is_active' => false]);
+        $user2 = User::factory()->create(['name' => 'Lê Hoa Other', 'email' => 'hoa_other@test.com', 'is_active' => false]);
 
         // Search by keyword
-        $resSearch = $this->getJson('/api/admin/users?search=Hoàng');
+        $resSearch = $this->getJson('/api/admin/users?search=UniqueKeyword');
         $resSearch->assertOk()->assertJsonCount(1, 'data');
-        $this->assertEquals('Hoàng Nam', $resSearch->json('data.0.name'));
+        $this->assertEquals('Hoàng Nam UniqueKeyword', $resSearch->json('data.0.name'));
 
         // Filter by role
         $resRole = $this->getJson('/api/admin/users?role=warehouse');
         $resRole->assertOk()->assertJsonCount(1, 'data');
-        $this->assertEquals('Hoàng Nam', $resRole->json('data.0.name'));
+        $this->assertEquals('Hoàng Nam UniqueKeyword', $resRole->json('data.0.name'));
 
         // Filter by status
         $resBlocked = $this->getJson('/api/admin/users?status=blocked');
         $resBlocked->assertOk()->assertJsonCount(1, 'data');
-        $this->assertEquals('Lê Hoa', $resBlocked->json('data.0.name'));
+        $this->assertEquals('Lê Hoa Other', $resBlocked->json('data.0.name'));
 
         // Stats in meta
         $this->assertNotNull($resSearch->json('stats'));
