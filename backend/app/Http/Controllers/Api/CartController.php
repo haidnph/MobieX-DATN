@@ -73,13 +73,24 @@ class CartController extends Controller
             $saleItem = $variant ? $saleItems->get($variant->id) : null;
             $quantity = (int) $item->quantity;
             $saleAvailable = $saleItem ? app(FlashSalePricing::class)->remainingQuantity($saleItem, $userId) : 0;
-            $flashSale = $saleItem && $saleAvailable >= $quantity ? [
+
+            $saleQty = min($quantity, max(0, $saleAvailable));
+            $normalQty = $quantity - $saleQty;
+            $normalPrice = (float) ($variant?->price ?? 0);
+            $salePrice = $saleItem ? (float) $saleItem->sale_price : $normalPrice;
+
+            $flashSale = ($saleItem && $saleQty > 0) ? [
                 'id' => $saleItem->flash_sale_id,
                 'end_at' => $saleItem->flashSale->end_at->toIso8601String(),
-                'sale_price' => (float) $saleItem->sale_price,
+                'sale_price' => $salePrice,
                 'quantity_remaining' => $saleAvailable,
+                'sale_quantity' => $saleQty,
+                'normal_quantity' => $normalQty,
             ] : null;
-            $unitPrice = $flashSale ? (float) $saleItem->sale_price : (float) ($variant?->price ?? 0);
+
+            $unitPrice = ($saleQty === $quantity && $flashSale) ? $salePrice : $normalPrice;
+            $itemSubtotal = ($saleQty * $salePrice) + ($normalQty * $normalPrice);
+            $eligibleSubtotal = $normalQty * $normalPrice;
 
             return [
                 'id' => $item->id,
@@ -114,7 +125,8 @@ class CartController extends Controller
                 'quantity' => $item->quantity,
                 'flash_sale' => $flashSale,
                 'stock_quantity' => $variant?->inventory?->available_quantity ?? $variant?->inventory?->quantity ?? 0,
-                'subtotal' => $unitPrice * $quantity,
+                'subtotal' => $itemSubtotal,
+                'eligible_subtotal' => $eligibleSubtotal,
             ];
         })->values();
 
@@ -147,7 +159,12 @@ class CartController extends Controller
                     $coupon,
                     $items,
                     static fn (array $item): int => (int) ($item['product_id'] ?? 0),
-                    static fn (array $item): float => ! empty($item['flash_sale']) ? 0.0 : (float) ($item['subtotal'] ?? 0),
+                    function (array $item) use ($coupon): float {
+                        if ($coupon->applies_to_sale_items && $coupon->is_stackable) {
+                            return (float) ($item['subtotal'] ?? 0);
+                        }
+                        return (float) ($item['eligible_subtotal'] ?? (! empty($item['flash_sale']) ? 0.0 : ($item['subtotal'] ?? 0)));
+                    },
                 );
 
                 if ($eligibleSubtotal <= 0) {
@@ -162,7 +179,8 @@ class CartController extends Controller
             }
         }
 
-        $finalTotal = max(0.0, round($totalAmount - $discount, 2));
+        // D-06, D-15: Làm tròn xuống (floor) đến số nguyên VND
+        $finalTotal = max(0.0, floor($totalAmount - $discount));
 
         return response()->json([
             'status' => true,

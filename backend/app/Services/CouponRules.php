@@ -65,17 +65,18 @@ class CouponRules
         }
 
         if ($coupon->discount_type === 'percent') {
-            $discount = round(($eligibleSubtotal * (float) $coupon->discount_value) / 100, 2);
+            // D-06, D-15: Làm tròn xuống (floor) đến hàng đơn vị (VND), không để số thập phân lẻ hoặc làm tròn lên
+            $discount = floor(($eligibleSubtotal * (float) $coupon->discount_value) / 100);
 
             if ($coupon->max_discount !== null) {
-                $discount = min($discount, (float) $coupon->max_discount);
+                $discount = min($discount, floor((float) $coupon->max_discount));
             }
 
             return min($discount, $eligibleSubtotal);
         }
 
         if ($coupon->discount_type === 'fixed') {
-            return min((float) $coupon->discount_value, $eligibleSubtotal);
+            return min(floor((float) $coupon->discount_value), $eligibleSubtotal);
         }
 
         return 0.0;

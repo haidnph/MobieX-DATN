@@ -44,10 +44,13 @@ class CouponController extends Controller
             $variant = $item->variant;
             if ($variant && $variant->is_active) {
                 $saleItem = $saleItems->get($variant->id);
-                $saleApplies = $saleItem
-                    && app(FlashSalePricing::class)->remainingQuantity($saleItem, (int) $userId) >= (int) $item->quantity;
-                $unitPrice = $saleApplies ? (float) $saleItem->sale_price : (float) $variant->price;
-                $subtotal += $unitPrice * (int) $item->quantity;
+                $remainingSale = $saleItem ? app(FlashSalePricing::class)->remainingQuantity($saleItem, (int) $userId) : 0;
+                $itemQty = (int) $item->quantity;
+                $saleQty = min($itemQty, $remainingSale);
+                $normalQty = $itemQty - $saleQty;
+
+                $salePrice = $saleItem ? (float) $saleItem->sale_price : (float) $variant->price;
+                $subtotal += ($saleQty * $salePrice) + ($normalQty * (float) $variant->price);
             }
         }
 
@@ -113,18 +116,25 @@ class CouponController extends Controller
             $coupon,
             $cart->items,
             static fn ($item): int => (int) ($item->variant?->product_id ?? 0),
-            function ($item) use ($saleItems, $userId): float {
+            function ($item) use ($saleItems, $userId, $coupon): float {
                 $variant = $item->variant;
                 if (! $variant || ! $variant->is_active) {
                     return 0.0;
                 }
 
                 $saleItem = $saleItems->get($variant->id);
-                if ($saleItem && app(FlashSalePricing::class)->remainingQuantity($saleItem, (int) $userId) >= (int) $item->quantity) {
-                    return 0.0;
+                $remainingSale = $saleItem ? app(FlashSalePricing::class)->remainingQuantity($saleItem, (int) $userId) : 0;
+                $itemQty = (int) $item->quantity;
+                $saleQty = min($itemQty, $remainingSale);
+                $normalQty = $itemQty - $saleQty;
+
+                if ($coupon->applies_to_sale_items && $coupon->is_stackable) {
+                    $salePrice = $saleItem ? (float) $saleItem->sale_price : (float) $variant->price;
+                    return ($saleQty * $salePrice) + ($normalQty * (float) $variant->price);
                 }
 
-                return (float) $variant->price * (int) $item->quantity;
+                // D-04: Dòng Flash Sale bị loại khỏi nhóm đủ điều kiện; phần hàng thường (nếu có) được tính vào nhóm đủ điều kiện
+                return (float) $variant->price * $normalQty;
             },
         );
 
@@ -146,7 +156,8 @@ class CouponController extends Controller
 
         $discountAmount = $this->couponRules->discountAmount($coupon, $eligibleSubtotal);
 
-        $finalTotal = max(0.0, round($subtotal - $discountAmount, 2));
+        // D-06, D-15: Làm tròn xuống (floor) đến số nguyên VND
+        $finalTotal = max(0.0, floor($subtotal - $discountAmount));
 
         return response()->json([
             'status' => true,

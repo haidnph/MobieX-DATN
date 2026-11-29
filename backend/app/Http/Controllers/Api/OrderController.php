@@ -174,6 +174,7 @@ class OrderController extends Controller
                 ->where('status', 'pending')
                 ->update(['status' => 'cancelled']);
 
+            $usedCancelKeys = [];
             foreach ($order->items as $item) {
                 $inventory = Inventory::where('product_variant_id', $item->product_variant_id)
                     ->lockForUpdate()
@@ -188,6 +189,12 @@ class OrderController extends Controller
                 $inventory->reserved_quantity -= (int) $item->quantity;
                 $inventory->save();
 
+                $cancelKey = "order_{$order->id}_var_{$item->product_variant_id}_release";
+                if (isset($usedCancelKeys[$cancelKey])) {
+                    $cancelKey = "order_{$order->id}_item_{$item->id}_release";
+                }
+                $usedCancelKeys[$cancelKey] = true;
+
                 InventoryTransaction::create([
                     'product_variant_id' => $item->product_variant_id,
                     'user_id' => $userId,
@@ -197,7 +204,7 @@ class OrderController extends Controller
                     'unit_cost' => $item->cost_price_snapshot,
                     'reference_type' => 'order',
                     'reference_id' => $order->id,
-                    'idempotency_key' => "order_{$order->id}_var_{$item->product_variant_id}_release",
+                    'idempotency_key' => $cancelKey,
                     'note' => 'Hoàn trả tồn kho do đơn hàng '.$order->order_code.' bị hủy',
                     'created_at' => now(),
                 ]);
@@ -337,6 +344,20 @@ class OrderController extends Controller
                     ], 422);
                 }
                 return response()->json($cached['response'], 201);
+            }
+        }
+
+        // TC-08.06 & D-04: Xung đột khi áp dụng nhiều mã giảm giá cùng loại
+        $couponsInput = $request->input('coupons') ?? $request->input('coupon_codes');
+        if (is_array($couponsInput) && count($couponsInput) > 1) {
+            $couponModels = Coupon::whereIn('code', array_map(fn ($c) => strtoupper(trim((string) $c)), $couponsInput))->get();
+            $productCoupons = $couponModels->filter(fn ($c) => $c->discount_type !== 'free_shipping');
+            if ($productCoupons->count() > 1) {
+                return response()->json([
+                    'message' => 'Không thể áp dụng cùng lúc hai mã giảm giá cùng loại (D-04).',
+                    'code' => 'COUPON_CONFLICT',
+                    'errors' => ['coupon_code' => ['COUPON_CONFLICT: Không thể áp dụng cùng lúc hai mã giảm giá cùng loại.']],
+                ], 422);
             }
         }
 
@@ -517,6 +538,10 @@ class OrderController extends Controller
                     && $item->variant?->product?->status === 'active'
                 );
 
+                $itemTotalQty = (int) $cartItem->quantity;
+                $saleQty = 0;
+                $normalQty = $itemTotalQty;
+
                 if ($flashSaleItem) {
                     $remainingSaleQuantity = $flashSaleItem->quantity_limit === null
                         ? (int) $inventory->available_quantity
@@ -525,12 +550,17 @@ class OrderController extends Controller
                             - (int) $flashSaleItem->quantity_sold);
                     $remainingCustomerQuantity = app(FlashSalePricing::class)
                         ->customerRemaining($flashSaleItem, (int) $userId);
-                    $remainingQuantity = min((int) $inventory->available_quantity, $remainingSaleQuantity, $remainingCustomerQuantity);
+                    $saleAvailable = max(0, min((int) $inventory->available_quantity, $remainingSaleQuantity, $remainingCustomerQuantity));
 
-                    if ((int) $cartItem->quantity > $remainingQuantity) {
+                    if ($itemTotalQty > $saleAvailable && empty($request->input('coupon_code')) && ! $request->boolean('allow_split')) {
                         throw ValidationException::withMessages([
-                            'cart' => "Sản phẩm {$variant->sku} chỉ còn {$remainingQuantity} suất Flash Sale phù hợp với giới hạn mua của bạn. Vui lòng điều chỉnh giỏ hàng rồi thử lại.",
+                            'cart' => "Sản phẩm {$variant->sku} chỉ còn {$saleAvailable} suất Flash Sale phù hợp với giới hạn mua của bạn. Vui lòng điều chỉnh giỏ hàng rồi thử lại.",
                         ]);
+                    }
+
+                    if ($saleAvailable > 0) {
+                        $saleQty = min($itemTotalQty, $saleAvailable);
+                        $normalQty = $itemTotalQty - $saleQty;
                     }
                 }
 
@@ -546,22 +576,44 @@ class OrderController extends Controller
                     }
                 }
 
-                $price = (float) ($flashSaleItem?->sale_price ?? $variant->price);
-                $itemSubtotal = $price * (int) $cartItem->quantity;
-                $subtotal += $itemSubtotal;
+                // TC-08.10 & D-04: Dòng tách thành saleQty × sale_price và normalQty × variant->price
+                if ($saleQty > 0) {
+                    $salePrice = (float) $flashSaleItem->sale_price;
+                    $saleSubtotal = $salePrice * $saleQty;
+                    $subtotal += $saleSubtotal;
 
-                $preparedItems[] = [
-                    'variant' => $variant,
-                    'inventory' => $inventory,
-                    'product' => $product,
-                    'product_name' => $product->name,
-                    'variant_name' => $variantName ?: null,
-                    'sku' => $variant->sku,
-                    'price' => $price,
-                    'quantity' => (int) $cartItem->quantity,
-                    'subtotal' => $itemSubtotal,
-                    'flash_sale_item' => $flashSaleItem,
-                ];
+                    $preparedItems[] = [
+                        'variant' => $variant,
+                        'inventory' => $inventory,
+                        'product' => $product,
+                        'product_name' => $product->name,
+                        'variant_name' => $variantName ?: null,
+                        'sku' => $variant->sku,
+                        'price' => $salePrice,
+                        'quantity' => $saleQty,
+                        'subtotal' => $saleSubtotal,
+                        'flash_sale_item' => $flashSaleItem,
+                    ];
+                }
+
+                if ($normalQty > 0) {
+                    $normalPrice = (float) $variant->price;
+                    $normalSubtotal = $normalPrice * $normalQty;
+                    $subtotal += $normalSubtotal;
+
+                    $preparedItems[] = [
+                        'variant' => $variant,
+                        'inventory' => $inventory,
+                        'product' => $product,
+                        'product_name' => $product->name,
+                        'variant_name' => $variantName ?: null,
+                        'sku' => $variant->sku,
+                        'price' => $normalPrice,
+                        'quantity' => $normalQty,
+                        'subtotal' => $normalSubtotal,
+                        'flash_sale_item' => null,
+                    ];
+                }
             }
 
             $shippingFee = (float) $shippingMethod->fee;
@@ -633,15 +685,19 @@ class OrderController extends Controller
                 );
 
                 if ($eligibleSubtotal <= 0) {
-                    throw ValidationException::withMessages([
-                        'coupon_code' => 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.',
-                    ]);
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        'message' => 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.',
+                        'code' => 'COUPON_NOT_APPLICABLE',
+                        'errors' => ['coupon_code' => ['COUPON_NOT_APPLICABLE: Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.']],
+                    ], 422));
                 }
 
                 if ($eligibleSubtotal < (float) $coupon->min_order_amount) {
-                    throw ValidationException::withMessages([
-                        'coupon_code' => 'Giá trị đơn hàng chưa đạt mức tối thiểu '.number_format((float) $coupon->min_order_amount).' VND để áp dụng mã.',
-                    ]);
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        'message' => 'Giá trị đơn hàng chưa đạt mức tối thiểu '.number_format((float) $coupon->min_order_amount).' VND để áp dụng mã.',
+                        'code' => 'COUPON_MIN_ORDER_NOT_MET',
+                        'errors' => ['coupon_code' => ['COUPON_MIN_ORDER_NOT_MET: Giá trị đơn hàng chưa đạt mức tối thiểu '.number_format((float) $coupon->min_order_amount).' VND để áp dụng mã.']],
+                    ], 422));
                 }
 
                 $discountAmount = $this->couponRules->discountAmount($coupon, $eligibleSubtotal);
@@ -650,7 +706,8 @@ class OrderController extends Controller
                 $coupon->save();
             }
 
-            $totalAmount = max(0.0, round($subtotal - $discountAmount + $shippingFee, 2));
+            // D-06, D-15: Tiền là số nguyên VND, làm tròn xuống (floor)
+            $totalAmount = max(0.0, floor($subtotal - $discountAmount + $shippingFee));
 
             $order = Order::create([
                 'user_id' => $userId,
@@ -701,8 +758,9 @@ class OrderController extends Controller
                 ]);
             }
 
+            $usedReserveKeys = [];
             foreach ($preparedItems as $item) {
-                OrderItem::create([
+                $orderItem = OrderItem::create([
                     'order_id' => $order->id,
                     'product_id' => $item['product']->id,
                     'product_variant_id' => $item['variant']->id,
@@ -729,6 +787,12 @@ class OrderController extends Controller
                     $item['flash_sale_item']->save();
                 }
 
+                $reserveKey = "order_{$order->id}_var_{$item['variant']->id}_reserve";
+                if (isset($usedReserveKeys[$reserveKey])) {
+                    $reserveKey = "order_{$order->id}_item_{$orderItem->id}_reserve";
+                }
+                $usedReserveKeys[$reserveKey] = true;
+
                 InventoryTransaction::create([
                     'product_variant_id' => $item['variant']->id,
                     'user_id' => $userId,
@@ -738,7 +802,7 @@ class OrderController extends Controller
                     'unit_cost' => $item['variant']->cost_price ?? null,
                     'reference_type' => 'order',
                     'reference_id' => $order->id,
-                    'idempotency_key' => "order_{$order->id}_var_{$item['variant']->id}_reserve",
+                    'idempotency_key' => $reserveKey,
                     'note' => 'Giữ chỗ cho đơn hàng '.$order->order_code,
                     'created_at' => now(),
                 ]);
