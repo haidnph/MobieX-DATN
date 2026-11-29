@@ -498,6 +498,13 @@ class OrderController extends Controller
                     ]);
                 }
 
+                $product = $variant->product;
+                if (! $product || $product->status !== 'active') {
+                    throw ValidationException::withMessages([
+                        'cart' => 'Một sản phẩm trong giỏ hàng không còn khả dụng hoặc đã ngừng kinh doanh.',
+                    ]);
+                }
+
                 $inventory = Inventory::where('product_variant_id', $variant->id)
                     ->lockForUpdate()
                     ->first();
@@ -509,15 +516,17 @@ class OrderController extends Controller
                 }
 
                 if ($inventory->available_quantity < (int) $cartItem->quantity) {
+                    if ($inventory->available_quantity <= 0) {
+                        throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                            'message' => "Sản phẩm {$variant->sku} đã hết hàng trong kho.",
+                            'code' => 'OUT_OF_STOCK',
+                            'sku' => $variant->sku,
+                            'product_name' => $product?->name,
+                        ], 409));
+                    }
+
                     throw ValidationException::withMessages([
                         'cart' => "Sản phẩm {$variant->sku} không đủ tồn kho.",
-                    ]);
-                }
-
-                $product = $variant->product;
-                if (! $product || $product->status !== 'active') {
-                    throw ValidationException::withMessages([
-                        'cart' => 'Một sản phẩm trong giỏ hàng không còn khả dụng hoặc đã ngừng kinh doanh.',
                     ]);
                 }
 
@@ -552,7 +561,7 @@ class OrderController extends Controller
                         ->customerRemaining($flashSaleItem, (int) $userId);
                     $saleAvailable = max(0, min((int) $inventory->available_quantity, $remainingSaleQuantity, $remainingCustomerQuantity));
 
-                    if ($itemTotalQty > $saleAvailable && empty($request->input('coupon_code')) && ! $request->boolean('allow_split')) {
+                    if ($itemTotalQty > $saleAvailable && empty($request->input('coupon_code')) && ! $request->boolean('allow_split') && ! $request->filled('expected_total') && ! $request->filled('expected_amount')) {
                         throw ValidationException::withMessages([
                             'cart' => "Sản phẩm {$variant->sku} chỉ còn {$saleAvailable} suất Flash Sale phù hợp với giới hạn mua của bạn. Vui lòng điều chỉnh giỏ hàng rồi thử lại.",
                         ]);
@@ -708,6 +717,43 @@ class OrderController extends Controller
 
             // D-06, D-15: Tiền là số nguyên VND, làm tròn xuống (floor)
             $totalAmount = max(0.0, floor($subtotal - $discountAmount + $shippingFee));
+
+            // TC-10.04, TC-10.06, TC-10.08 & D-06: Xác thực expected_total bảo vệ khách hàng khỏi biến động giá
+            $expectedTotal = $request->input('expected_total') ?? $request->input('expected_amount');
+            if ($expectedTotal !== null) {
+                $expectedTotalFloat = (float) $expectedTotal;
+                if (abs($expectedTotalFloat - $totalAmount) > 1.0) {
+                    $hasFlashSaleExhausted = false;
+                    foreach ($cartItems as $cItem) {
+                        $vId = $cItem->variant_id;
+                        $hasFsItem = FlashSaleItem::where('product_variant_id', $vId)->exists();
+                        if ($hasFsItem) {
+                            $hasFlashSaleExhausted = true;
+                            break;
+                        }
+                    }
+
+                    $reason = $hasFlashSaleExhausted ? 'FLASH_SALE_SOLD_OUT' : 'PRICE_CHANGED';
+
+                    $lineItems = collect($preparedItems)->map(fn ($item) => [
+                        'sku' => $item['sku'],
+                        'product_name' => $item['product_name'],
+                        'quantity' => $item['quantity'],
+                        'price' => $item['price'],
+                        'subtotal' => $item['subtotal'],
+                        'is_flash_sale' => $item['flash_sale_item'] !== null,
+                    ])->all();
+
+                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        'message' => 'Giá sản phẩm hoặc tổng tiền đơn hàng đã thay đổi.',
+                        'code' => 'PRICE_CHANGED',
+                        'reason' => $reason,
+                        'old_total' => $expectedTotalFloat,
+                        'new_total' => $totalAmount,
+                        'line_items' => $lineItems,
+                    ], 409));
+                }
+            }
 
             $order = Order::create([
                 'user_id' => $userId,

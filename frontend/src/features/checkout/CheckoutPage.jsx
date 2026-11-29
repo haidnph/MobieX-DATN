@@ -286,6 +286,7 @@ export default function CheckoutPage() {
         note: form.note || undefined,
         payment_method: method,
         coupon_code: cartSummary.couponCode || undefined,
+        expected_total: Math.max(0, Math.floor((cartSummary.subtotal || 0) - (cartSummary.discount || 0)) + Number(shippingFee || 0)),
         ...(direct ? { buy_now_variant_id: Number(variantId), buy_now_quantity: quantity } : {}),
         shipping_method_id: selectedShippingId || undefined,
       }
@@ -388,10 +389,18 @@ export default function CheckoutPage() {
     } catch (err) {
       closeReservedTab(reservedTabInfo.tab)
       paymentTabRef.current = null
-      if (err.validationErrors) {
-        setErrors(err.validationErrors)
+      if (err.response?.data?.code === 'PRICE_CHANGED') {
+        if (!direct && cart.fetchCart) cart.fetchCart().catch(() => {})
+        showToast(err.response?.data?.message || 'Giá đơn hàng đã thay đổi. Vui lòng xác nhận lại tổng tiền mới.', 'warning')
+      } else if (err.response?.data?.code === 'OUT_OF_STOCK') {
+        if (!direct && cart.fetchCart) cart.fetchCart().catch(() => {})
+        showToast(err.response?.data?.message || 'Sản phẩm trong giỏ đã hết hàng trong kho.', 'error')
+      } else {
+        if (err.validationErrors) {
+          setErrors(err.validationErrors)
+        }
+        showToast(err.message || 'Không thể tạo đơn hàng, vui lòng thử lại', 'error')
       }
-      showToast(err.message || 'Không thể tạo đơn hàng, vui lòng thử lại', 'error')
     } finally {
       submittingRef.current = false
       setSubmitting(false)

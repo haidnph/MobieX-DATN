@@ -185,6 +185,7 @@ class CartController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'Lấy giỏ hàng thành công',
+            'server_time' => now()->toIso8601String(),
             'data' => [
                 'cart_id' => $cart->id,
                 'items' => $items,

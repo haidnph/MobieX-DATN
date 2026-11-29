@@ -49,8 +49,13 @@ function FlashSaleCampaign({ products }) {
       return undefined
     }
 
+    // Offset between server clock and client clock to prevent client skew (TC-10.09)
+    const serverTimeStr = flashSaleItems[0]?.server_time || flashSaleItems[0]?.flash_sale?.server_time
+    const clockOffset = serverTimeStr ? new Date(serverTimeStr).getTime() - Date.now() : 0
+
     const updateTimer = () => {
-      const diff = target - Date.now()
+      const currentServerTime = Date.now() + clockOffset
+      const diff = target - currentServerTime
       if (diff <= 0) {
         setTimeLeft({ hours: '00', minutes: '00', seconds: '00', isExpired: true })
         return
@@ -69,7 +74,7 @@ function FlashSaleCampaign({ products }) {
     updateTimer()
     const interval = setInterval(updateTimer, 1000)
     return () => clearInterval(interval)
-  }, [endAt])
+  }, [endAt, flashSaleItems])
 
   if (flashSaleItems.length === 0 || timeLeft.isExpired) {
     return null

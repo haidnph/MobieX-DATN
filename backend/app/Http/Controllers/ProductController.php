@@ -15,6 +15,7 @@ use App\Services\ProductComparisonService;
 use App\Services\Search\SearchIntentParser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -584,6 +585,18 @@ class ProductController extends Controller
         $targetRam = $validated['ram'] ?? (($intent && ! in_array('ram', $excludeCriteria)) ? $intent->ram : null);
         $targetStorage = $validated['storage'] ?? (($intent && ! in_array('storage', $excludeCriteria)) ? $intent->storage : null);
 
+        $nowStr = now()->format('Y-m-d H:i:s');
+        $effectivePriceExpr = "COALESCE(
+            (SELECT fsi.sale_price FROM flash_sale_items fsi
+             JOIN flash_sales fs ON fs.id = fsi.flash_sale_id
+             WHERE fsi.product_variant_id = product_variants.id
+               AND fs.status IN ('scheduled', 'active')
+               AND fs.start_at <= '{$nowStr}' AND fs.end_at > '{$nowStr}'
+               AND (fsi.quantity_limit IS NULL OR (fsi.quantity_limit - fsi.quantity_reserved - fsi.quantity_sold) > 0)
+             LIMIT 1),
+            product_variants.price
+        )";
+
         $hasVariantFilters =
             isset($targetMinPrice) ||
             isset($targetMaxPrice) ||
@@ -591,13 +604,13 @@ class ProductController extends Controller
             ! empty($targetStorage);
 
         if ($hasVariantFilters) {
-            $query->whereHas('variants', function ($variantQuery) use ($targetMinPrice, $targetMaxPrice, $targetRam, $targetStorage) {
+            $query->whereHas('variants', function ($variantQuery) use ($targetMinPrice, $targetMaxPrice, $targetRam, $targetStorage, $effectivePriceExpr) {
                 if (isset($targetMinPrice)) {
-                    $variantQuery->where('price', '>=', $targetMinPrice);
+                    $variantQuery->whereRaw("{$effectivePriceExpr} >= CAST(? AS NUMERIC)", [(float) $targetMinPrice]);
                 }
 
                 if (isset($targetMaxPrice)) {
-                    $variantQuery->where('price', '<=', $targetMaxPrice);
+                    $variantQuery->whereRaw("{$effectivePriceExpr} <= CAST(? AS NUMERIC)", [(float) $targetMaxPrice]);
                 }
 
                 if (! empty($targetRam)) {
@@ -657,15 +670,17 @@ class ProductController extends Controller
                 break;
             case 'price_asc':
                 $query->orderBy(
-                    ProductVariant::selectRaw('COALESCE(MIN(price), 0)')
-                        ->whereColumn('product_variants.product_id', 'products.id'),
+                    ProductVariant::selectRaw("COALESCE(MIN({$effectivePriceExpr}), 0)")
+                        ->whereColumn('product_variants.product_id', 'products.id')
+                        ->where('product_variants.is_active', true),
                     'asc'
                 );
                 break;
             case 'price_desc':
                 $query->orderBy(
-                    ProductVariant::selectRaw('COALESCE(MAX(price), 0)')
-                        ->whereColumn('product_variants.product_id', 'products.id'),
+                    ProductVariant::selectRaw("COALESCE(MAX({$effectivePriceExpr}), 0)")
+                        ->whereColumn('product_variants.product_id', 'products.id')
+                        ->where('product_variants.is_active', true),
                     'desc'
                 );
                 break;
@@ -695,10 +710,12 @@ class ProductController extends Controller
             ->withQueryString();
 
         $comparison->attachGroups($products->getCollection());
+        $this->attachFlashSalePricingToCollection($products->getCollection());
 
         return response()->json([
             'status' => true,
             'message' => 'Lấy danh sách sản phẩm thành công',
+            'server_time' => now()->toIso8601String(),
             'data' => $products,
             'intent' => $intent ? $intent->toArray() : null,
         ], 200);
@@ -893,23 +910,37 @@ class ProductController extends Controller
      */
     public function show(string $id, ProductComparisonService $comparison)
     {
-        $query = Product::whereIn('status', ['active', 'out_of_stock'])->with([
-            'brand',
-            'category',
-            'images',
-            'specifications.definition',
-            'variants' => fn($variantQuery) => $variantQuery->where('is_active', true),
-            'variants.inventory',
-            'variants.images',
-            'variants.attributeValues.attribute',
-        ]);
+        $cacheVersion = Cache::get('product_cache_version', 1);
+        $cacheKey = "product_detail_{$cacheVersion}_{$id}";
 
-        // Chấp nhận cả numeric ID lẫn slug (SEO-friendly URLs)
-        if (is_numeric($id)) {
-            $product = $query->find((int) $id);
-        } else {
-            $product = $query->where('slug', $id)->first();
-        }
+        $product = Cache::remember($cacheKey, 60, function () use ($id, $comparison) {
+            $query = Product::whereIn('status', ['active', 'out_of_stock'])->with([
+                'brand',
+                'category',
+                'images',
+                'specifications.definition',
+                'variants' => fn($variantQuery) => $variantQuery->where('is_active', true),
+                'variants.inventory',
+                'variants.images',
+                'variants.attributeValues.attribute',
+            ]);
+
+            // Chấp nhận cả numeric ID lẫn slug (SEO-friendly URLs)
+            if (is_numeric($id)) {
+                $p = $query->find((int) $id);
+            } else {
+                $p = $query->where('slug', $id)->first();
+            }
+
+            if (! $p) {
+                return null;
+            }
+
+            $comparison->attachGroups([$p]);
+            $this->attachFlashSalePricing($p);
+
+            return $p;
+        });
 
         if (! $product) {
             return response()->json([
@@ -918,53 +949,82 @@ class ProductController extends Controller
             ], 404);
         }
 
-        $comparison->attachGroups([$product]);
-
-        $this->attachFlashSalePricing($product);
-
         return response()->json([
             'status' => true,
             'message' => 'Lấy chi tiết sản phẩm thành công',
+            'server_time' => now()->toIso8601String(),
             'data' => $product,
         ], 200);
     }
 
     private function attachFlashSalePricing(Product $product): void
     {
-        if ($product->status !== 'active') {
+        $this->attachFlashSalePricingToCollection(collect([$product]));
+    }
+
+    private function attachFlashSalePricingToCollection($products): void
+    {
+        $allVariantIds = collect($products)->flatMap(fn ($p) => $p->variants->pluck('id'))->all();
+        if (empty($allVariantIds)) {
             return;
         }
 
         $saleItems = FlashSaleItem::query()
-            ->whereIn('product_variant_id', $product->variants->pluck('id'))
+            ->whereIn('product_variant_id', $allVariantIds)
             ->whereHas('flashSale', function ($saleQuery): void {
                 $saleQuery->whereIn('status', ['scheduled', 'active'])
                     ->where('start_at', '<=', now())
                     ->where('end_at', '>', now());
             })
-            ->with('flashSale')
+            ->with(['flashSale', 'variant.inventory'])
             ->orderBy('flash_sale_id')
             ->get()
             ->unique('product_variant_id')
             ->keyBy('product_variant_id');
 
-        foreach ($product->variants as $variant) {
-            $saleItem = $saleItems->get($variant->id);
-            if (! $saleItem || (float) $saleItem->sale_price >= (float) $variant->price) {
+        foreach ($products as $product) {
+            if ($product->status !== 'active') {
                 continue;
             }
 
-            $remainingQuantity = $saleItem->quantity_limit === null
-                ? (int) ($variant->inventory?->available_quantity ?? 0)
-                : (int) $saleItem->quantity_limit - (int) $saleItem->quantity_reserved - (int) $saleItem->quantity_sold;
+            foreach ($product->variants as $variant) {
+                $saleItem = $saleItems->get($variant->id);
+                if (! $saleItem || (float) $saleItem->sale_price >= (float) $variant->price) {
+                    $variant->setAttribute('final_price', (float) $variant->price);
+                    continue;
+                }
 
-            if ($remainingQuantity <= 0 || (int) ($variant->inventory?->available_quantity ?? 0) <= 0) {
-                continue;
+                $remainingQuantity = $saleItem->quantity_limit === null
+                    ? (int) ($variant->inventory?->available_quantity ?? 0)
+                    : (int) $saleItem->quantity_limit - (int) $saleItem->quantity_reserved - (int) $saleItem->quantity_sold;
+
+                if ($remainingQuantity <= 0 || (int) ($variant->inventory?->available_quantity ?? 0) <= 0) {
+                    $variant->setAttribute('final_price', (float) $variant->price);
+                    continue;
+                }
+
+                $variant->setAttribute('flash_sale_price', (float) $saleItem->sale_price);
+                $variant->setAttribute('flash_sale_original_price', (float) $variant->price);
+                $variant->setAttribute('flash_sale_end_at', $saleItem->flashSale->end_at->toIso8601String());
+                $variant->setAttribute('final_price', (float) $saleItem->sale_price);
             }
 
-            $variant->setAttribute('flash_sale_price', (float) $saleItem->sale_price);
-            $variant->setAttribute('flash_sale_original_price', (float) $variant->price);
-            $variant->setAttribute('flash_sale_end_at', $saleItem->flashSale->end_at->toIso8601String());
+            $activeSaleVariant = $product->variants->first(fn ($v) => $v->flash_sale_price !== null);
+            if ($activeSaleVariant) {
+                $saleItem = $saleItems->get($activeSaleVariant->id);
+                $product->setAttribute('flash_sale', [
+                    'id' => $saleItem?->flash_sale_id,
+                    'name' => $saleItem?->flashSale?->name,
+                    'sale_price' => $activeSaleVariant->flash_sale_price,
+                    'original_price' => $activeSaleVariant->flash_sale_original_price,
+                    'end_at' => $activeSaleVariant->flash_sale_end_at,
+                ]);
+            }
+
+            $effectiveMin = $product->variants->where('is_active', true)->min(fn ($v) => $v->final_price ?? (float) $v->price);
+            if ($effectiveMin !== null && (float) $effectiveMin > 0) {
+                $product->setAttribute('min_price', (float) $effectiveMin);
+            }
         }
     }
 

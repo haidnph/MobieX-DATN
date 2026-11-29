@@ -11,6 +11,7 @@ use App\Services\HomepageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -175,7 +176,7 @@ class AdminFlashSaleController extends Controller
             return $sale->load(['items.variant.product', 'creator:id,name']);
         });
 
-        app(HomepageService::class)->clearCache();
+        $this->invalidateFlashSaleCache();
 
         return response()->json([
             'message' => 'Tạo chiến dịch Flash Sale thành công.',
@@ -315,7 +316,7 @@ class AdminFlashSaleController extends Controller
             return $lockedSale->fresh(['items.variant.product', 'creator:id,name']);
         });
 
-        app(HomepageService::class)->clearCache();
+        $this->invalidateFlashSaleCache();
 
         return response()->json([
             'message' => 'Cập nhật chiến dịch Flash Sale thành công.',
@@ -353,7 +354,7 @@ class AdminFlashSaleController extends Controller
             $sale->items()->delete();
             $sale->delete();
 
-            app(HomepageService::class)->clearCache();
+            $this->invalidateFlashSaleCache();
 
             return response()->json(['message' => 'Đã xóa chiến dịch Flash Sale thành công.']);
         });
@@ -363,7 +364,7 @@ class AdminFlashSaleController extends Controller
     {
         $sale = FlashSale::query()->findOrFail($id);
         $sale->update(['status' => 'paused']);
-        app(HomepageService::class)->clearCache();
+        $this->invalidateFlashSaleCache();
 
         return response()->json([
             'message' => 'Đã tạm dừng chiến dịch Flash Sale thành công.',
@@ -378,12 +379,18 @@ class AdminFlashSaleController extends Controller
             'status' => 'ended',
             'end_at' => now(),
         ]);
-        app(HomepageService::class)->clearCache();
+        $this->invalidateFlashSaleCache();
 
         return response()->json([
             'message' => 'Đã kết thúc chiến dịch Flash Sale thành công.',
             'data' => $sale->fresh(['items.variant.product']),
         ]);
+    }
+
+    private function invalidateFlashSaleCache(): void
+    {
+        Cache::forever('product_cache_version', uniqid('v', true));
+        app(HomepageService::class)->clearCache();
     }
 
     private function validateSale(Request $request, ?int $ignoreId = null, ?FlashSale $existing = null): array

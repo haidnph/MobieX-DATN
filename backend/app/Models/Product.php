@@ -62,7 +62,7 @@ class Product extends Model
     {
         if ($this->relationLoaded('variants')) {
             if ($this->variants->isNotEmpty()) {
-                $minVariant = $this->variants->where('is_active', true)->min('price') ?? $this->variants->min('price');
+                $minVariant = $this->variants->where('is_active', true)->min(fn ($v) => $v->final_price ?? (float) $v->price);
                 if ($minVariant !== null && (float) $minVariant > 0) {
                     return (float) $minVariant;
                 }

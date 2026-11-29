@@ -31,6 +31,7 @@ class ProductVariant extends Model
     protected $appends = [
         'available_quantity',
         'name',
+        'final_price',
     ];
 
     protected function casts(): array
@@ -70,6 +71,18 @@ class ProductVariant extends Model
         }
 
         return 0;
+    }
+
+    /**
+     * Effective price (Flash Sale price if active, otherwise regular price)
+     */
+    public function getFinalPriceAttribute(): float
+    {
+        if (isset($this->attributes['flash_sale_price']) && (float) $this->attributes['flash_sale_price'] > 0) {
+            return (float) $this->attributes['flash_sale_price'];
+        }
+
+        return (float) ($this->price ?? 0);
     }
 
     /**
