@@ -785,40 +785,359 @@ class AdminOrderController extends Controller
     /**
      * ADM-ORD-PRINT: Xem trước phiếu in đơn hàng (TC-03.08 & YC-04). Không thay đổi trạng thái.
      */
-    public function printOrder(Request $request, int|string $id): JsonResponse
+    public function printOrder(Request $request, int|string $id): JsonResponse|\Illuminate\Http\Response
     {
-        $order = Order::with(['items.variant.product', 'shippingMethod', 'shipper'])
+        $order = Order::with(['items.variant.product', 'shippingMethod', 'shipper', 'user'])
             ->findOrFail($id);
 
+        $slip = $this->formatOrderSlip($order);
+
+        if ($request->query('format') === 'html' || ($request->wantsJson() === false && $request->acceptsHtml())) {
+            return response($this->renderHtmlBatchPrint([$slip]), 200, [
+                'Content-Type' => 'text/html; charset=UTF-8',
+            ]);
+        }
+
         return response()->json([
-            'data' => [
-                'order_id' => $order->id,
-                'order_code' => $order->order_code,
-                'buyer' => $order->buyer,
-                'recipient' => $order->recipient,
-                'shipper' => $order->shipper ? [
-                    'id' => $order->shipper->id,
-                    'name' => $order->shipper->name,
-                    'phone' => $order->shipper->phone,
-                ] : null,
-                'payment_method' => $order->payment_method,
-                'payment_status' => $order->payment_status,
-                'status' => $order->status,
-                'items' => $order->items->map(fn ($item) => [
-                    'product_name' => $item->product_name_snapshot,
-                    'variant_name' => $item->variant_name_snapshot,
-                    'sku' => $item->sku_snapshot,
-                    'quantity' => $item->quantity,
-                    'price' => (float) $item->price,
-                    'total' => (float) $item->line_total,
-                ]),
-                'subtotal' => (float) $order->subtotal,
-                'shipping_fee' => (float) $order->shipping_fee,
-                'discount_amount' => (float) $order->discount_amount,
-                'total_amount' => (float) $order->total_amount,
-                'customer_note' => $order->customer_note,
-                'created_at' => $order->created_at,
-            ],
+            'data' => $slip,
         ]);
+    }
+
+    /**
+     * ADM-ORD-PRINT: In hàng loạt phiếu đơn hàng (YC-04 & Decision D-08).
+     */
+    public function batchPrint(Request $request): JsonResponse|\Illuminate\Http\Response
+    {
+        // Accept order_ids from JSON, body, or query string
+        $rawOrderIds = $request->input('order_ids', $request->query('order_ids'));
+
+        if (is_string($rawOrderIds)) {
+            $trimmed = trim($rawOrderIds);
+            if ($trimmed === '' || $trimmed === '[]') {
+                $rawOrderIds = [];
+            } elseif (str_starts_with($trimmed, '[') && str_ends_with($trimmed, ']')) {
+                $decoded = json_decode($trimmed, true);
+                $rawOrderIds = is_array($decoded) ? $decoded : [];
+            } else {
+                $rawOrderIds = array_filter(array_map('trim', explode(',', $trimmed)), fn ($v) => $v !== '');
+            }
+        }
+
+        if (! is_array($rawOrderIds) || empty($rawOrderIds)) {
+            return response()->json([
+                'message' => 'Vui lòng chọn ít nhất 1 đơn hàng để in.',
+                'code' => 'EMPTY_ORDER_SELECTION',
+                'errors' => ['order_ids' => ['Danh sách mã đơn hàng không được để trống.']],
+            ], 422);
+        }
+
+        // Decision D-08 & TC-04.07: Max 50 orders per print batch
+        if (count($rawOrderIds) > 50) {
+            return response()->json([
+                'message' => 'Số lượng đơn hàng vượt quá giới hạn tối đa 50 đơn mỗi lần in. Vui lòng chia thành nhiều đợt in.',
+                'code' => 'TOO_MANY_ORDERS',
+                'limit' => 50,
+                'count' => count($rawOrderIds),
+            ], 422);
+        }
+
+        // Validate each item is a valid positive numeric ID
+        $cleanIds = [];
+        foreach ($rawOrderIds as $val) {
+            if (! is_numeric($val) || (int) $val <= 0) {
+                return response()->json([
+                    'message' => "Mã đơn hàng không hợp lệ: {$val}",
+                    'code' => 'INVALID_ORDER_ID',
+                    'errors' => ['order_ids' => ["Mã đơn hàng {$val} không hợp lệ."]],
+                ], 422);
+            }
+            $cleanIds[] = (int) $val;
+        }
+
+        // TC-04.05: Deduplicate IDs
+        $uniqueIds = array_values(array_unique($cleanIds));
+
+        // Query orders without mutating anything (TC-04.08)
+        $orders = Order::with(['items.variant.product', 'shippingMethod', 'shipper', 'user'])
+            ->whereIn('id', $uniqueIds)
+            ->get()
+            ->keyBy('id');
+
+        // TC-04.05: Verify all requested IDs exist
+        $missingIds = array_values(array_diff($uniqueIds, $orders->keys()->toArray()));
+        if (! empty($missingIds)) {
+            return response()->json([
+                'message' => 'Một số đơn hàng không tồn tại trên hệ thống: ' . implode(', ', $missingIds),
+                'code' => 'ORDER_NOT_FOUND',
+                'missing_ids' => $missingIds,
+                'errors' => ['order_ids' => ['Các đơn hàng sau không tồn tại: ' . implode(', ', $missingIds)]],
+            ], 422);
+        }
+
+        // Format slips preserving the order of requested IDs
+        $slips = [];
+        foreach ($uniqueIds as $orderId) {
+            $slips[] = $this->formatOrderSlip($orders[$orderId]);
+        }
+
+        // HTML printable preview
+        if ($request->query('format') === 'html' || ($request->wantsJson() === false && $request->acceptsHtml())) {
+            return response($this->renderHtmlBatchPrint($slips), 200, [
+                'Content-Type' => 'text/html; charset=UTF-8',
+            ]);
+        }
+
+        return response()->json([
+            'message' => 'Tải danh sách phiếu in thành công.',
+            'count' => count($slips),
+            'total_slips' => count($slips),
+            'data' => $slips,
+        ]);
+    }
+
+    /**
+     * Format a single order print slip structure (TC-04.04, TC-04.05, TC-04.08).
+     */
+    protected function formatOrderSlip(Order $order): array
+    {
+        $isCancelled = $order->status === 'cancelled';
+
+        $buyer = $order->buyer;
+        $recipient = $order->recipient;
+
+        return [
+            'order_id' => $order->id,
+            'order_code' => $order->order_code ?: '#' . $order->id,
+            'buyer' => [
+                'name' => $buyer['name'] ?? $order->user?->name ?? 'Khách vãng lai',
+                'phone' => $buyer['phone'] ?? $order->user?->phone ?? '—',
+                'email' => $buyer['email'] ?? $order->user?->email ?? $order->customer_email ?? '—',
+                'is_registered' => ! empty($order->user_id),
+            ],
+            'recipient' => [
+                'name' => $recipient['name'] ?? $order->shipping_name,
+                'phone' => $recipient['phone'] ?? $order->shipping_phone,
+                'address' => $recipient['address'] ?? implode(', ', array_filter([
+                    $order->shipping_address_line,
+                    $order->shipping_ward_name,
+                    $order->shipping_province_name,
+                ])),
+                'latitude' => $order->shipping_latitude,
+                'longitude' => $order->shipping_longitude,
+            ],
+            'shipper' => $order->shipper ? [
+                'id' => $order->shipper->id,
+                'name' => $order->shipper->name,
+                'phone' => $order->shipper->phone,
+            ] : null,
+            'status' => $order->status,
+            'is_cancelled' => $isCancelled,
+            'cancel_label' => $isCancelled ? 'ĐÃ HỦY' : null,
+            'payment_method' => strtoupper($order->payment_method ?? 'COD'),
+            'payment_status' => $order->payment_status,
+            'customer_note' => $order->customer_note ?: $order->note,
+            'created_at' => $order->created_at?->toIso8601String() ?: (string) $order->created_at,
+            'items' => $order->items->map(function ($item) {
+                return [
+                    'item_id' => $item->id,
+                    'product_name' => $item->product_name_snapshot ?: $item->product_name ?: $item->variant?->product?->name ?: 'Sản phẩm',
+                    'variant_name' => $item->variant_name_snapshot ?: $item->variant_name ?: 'Tiêu chuẩn',
+                    'sku' => $item->sku_snapshot ?: $item->variant?->sku ?: '—',
+                    'quantity' => (int) $item->quantity,
+                    'price' => (float) $item->price,
+                    'total' => (float) ($item->line_total ?: ($item->price * $item->quantity)),
+                ];
+            })->values()->all(),
+            'subtotal' => (float) ($order->subtotal ?? $order->subtotal_amount ?? 0),
+            'shipping_fee' => (float) ($order->shipping_fee ?? 0),
+            'discount_amount' => (float) ($order->discount_amount ?? 0),
+            'total_amount' => (float) ($order->total_amount ?? $order->total ?? 0),
+        ];
+    }
+
+    /**
+     * Render secure, XSS-escaped HTML print document for batch printing (TC-04.04).
+     */
+    protected function renderHtmlBatchPrint(array $slips): string
+    {
+        $e = fn ($str) => htmlspecialchars((string) $str, ENT_QUOTES, 'UTF-8');
+        $formatCurrency = fn ($num) => number_format((float) $num, 0, ',', '.') . ' đ';
+
+        $slipsHtml = '';
+        foreach ($slips as $slip) {
+            $cancelledBadge = $slip['is_cancelled']
+                ? '<div class="cancelled-banner">ĐÃ HỦY</div>'
+                : '';
+
+            $itemsRows = '';
+            foreach ($slip['items'] as $item) {
+                $itemsRows .= sprintf(
+                    '<tr>
+                        <td><strong>%s</strong><div class="variant">%s (SKU: %s)</div></td>
+                        <td class="text-center">%d</td>
+                        <td class="text-right">%s</td>
+                        <td class="text-right">%s</td>
+                    </tr>',
+                    $e($item['product_name']),
+                    $e($item['variant_name']),
+                    $e($item['sku']),
+                    $item['quantity'],
+                    $formatCurrency($item['price']),
+                    $formatCurrency($item['total'])
+                );
+            }
+
+            $shipperText = $slip['shipper']
+                ? sprintf('%s (%s)', $e($slip['shipper']['name']), $e($slip['shipper']['phone'] ?? '—'))
+                : 'Chưa phân công';
+
+            $slipsHtml .= sprintf(
+                '<div class="order-slip page-break %s">
+                    %s
+                    <div class="slip-header">
+                        <div>
+                            <h2 class="brand-title">MOBIEX STORE</h2>
+                            <p class="brand-sub">Hệ thống phân phối điện thoại & thiết bị công nghệ chính hãng</p>
+                        </div>
+                        <div class="slip-meta text-right">
+                            <div class="order-code">Mã đơn: %s</div>
+                            <div class="order-date">Ngày tạo: %s</div>
+                        </div>
+                    </div>
+
+                    <div class="slip-parties">
+                        <div class="party-box">
+                            <h4>NGƯỜI ĐẶT HÀNG</h4>
+                            <p><strong>%s</strong> (%s)</p>
+                            <p>SĐT: %s</p>
+                            <p>Email: %s</p>
+                        </div>
+                        <div class="party-box">
+                            <h4>NGƯỜI NHẬN HÀNG</h4>
+                            <p><strong>%s</strong></p>
+                            <p>SĐT: %s</p>
+                            <p>Địa chỉ: %s</p>
+                        </div>
+                    </div>
+
+                    <div class="delivery-info">
+                        <span><strong>Shipper:</strong> %s</span>
+                        <span><strong>Thanh toán:</strong> %s (%s)</span>
+                    </div>
+
+                    <table class="items-table">
+                        <thead>
+                            <tr>
+                                <th>Sản phẩm</th>
+                                <th class="text-center" style="width: 70px;">SL</th>
+                                <th class="text-right" style="width: 120px;">Đơn giá</th>
+                                <th class="text-right" style="width: 130px;">Thành tiền</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            %s
+                        </tbody>
+                    </table>
+
+                    <div class="slip-summary">
+                        <div class="notes">
+                            %s
+                        </div>
+                        <div class="totals-table">
+                            <div class="total-row"><span>Tạm tính:</span> <span>%s</span></div>
+                            <div class="total-row"><span>Phí vận chuyển:</span> <span>%s</span></div>
+                            <div class="total-row"><span>Giảm giá:</span> <span>-%s</span></div>
+                            <div class="total-row grand-total"><span>TỔNG CỘNG:</span> <span>%s</span></div>
+                        </div>
+                    </div>
+
+                    <div class="slip-signatures">
+                        <div>
+                            <p>Người nhận hàng</p>
+                            <span>(Ký và ghi rõ họ tên)</span>
+                        </div>
+                        <div>
+                            <p>Nhân viên giao hàng</p>
+                            <span>(Ký và xác nhận đã giao)</span>
+                        </div>
+                    </div>
+                </div>',
+                $slip['is_cancelled'] ? 'is-cancelled' : '',
+                $cancelledBadge,
+                $e($slip['order_code']),
+                $e($slip['created_at']),
+                $e($slip['buyer']['name']),
+                $slip['buyer']['is_registered'] ? 'Tài khoản' : 'Khách lẻ',
+                $e($slip['buyer']['phone']),
+                $e($slip['buyer']['email']),
+                $e($slip['recipient']['name']),
+                $e($slip['recipient']['phone']),
+                $e($slip['recipient']['address']),
+                $shipperText,
+                $e($slip['payment_method']),
+                $e($slip['payment_status']),
+                $itemsRows,
+                $slip['customer_note'] ? '<strong>Ghi chú:</strong> ' . $e($slip['customer_note']) : '',
+                $formatCurrency($slip['subtotal']),
+                $formatCurrency($slip['shipping_fee']),
+                $formatCurrency($slip['discount_amount']),
+                $formatCurrency($slip['total_amount'])
+            );
+        }
+
+        return sprintf(
+            '<!DOCTYPE html>
+            <html lang="vi">
+            <head>
+                <meta charset="UTF-8">
+                <title>In danh sách phiếu đơn hàng - MobieX</title>
+                <style>
+                    * { box-sizing: border-box; }
+                    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 20px; color: #111; background: #f9f9f9; }
+                    .order-slip { position: relative; max-width: 800px; margin: 0 auto 30px auto; background: #fff; padding: 30px; border-radius: 8px; border: 1px solid #ddd; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
+                    .slip-header { display: flex; justify-content: space-between; border-bottom: 2px solid #2563eb; padding-bottom: 12px; margin-bottom: 20px; }
+                    .brand-title { margin: 0; font-size: 22px; color: #1e3a8a; font-weight: 800; letter-spacing: 0.5px; }
+                    .brand-sub { margin: 4px 0 0; font-size: 11px; color: #666; }
+                    .order-code { font-family: monospace; font-size: 18px; font-weight: bold; color: #1e3a8a; }
+                    .order-date { font-size: 12px; color: #666; margin-top: 4px; }
+                    .slip-parties { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 16px; background: #f8fafc; padding: 14px; border-radius: 6px; }
+                    .party-box h4 { margin: 0 0 6px 0; font-size: 11px; color: #64748b; letter-spacing: 0.5px; }
+                    .party-box p { margin: 3px 0; font-size: 13px; line-height: 1.4; }
+                    .delivery-info { display: flex; justify-content: space-between; font-size: 12px; padding: 8px 12px; background: #e2e8f0; border-radius: 4px; margin-bottom: 16px; }
+                    .items-table { width: 100%%; border-collapse: collapse; margin-bottom: 16px; }
+                    .items-table th, .items-table td { padding: 10px; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
+                    .items-table th { background: #f1f5f9; text-align: left; font-size: 11px; text-transform: uppercase; color: #475569; }
+                    .text-center { text-align: center; }
+                    .text-right { text-align: right; }
+                    .variant { font-size: 11px; color: #64748b; margin-top: 2px; }
+                    .slip-summary { display: flex; justify-content: space-between; gap: 20px; margin-top: 10px; padding-top: 10px; }
+                    .notes { font-size: 12px; color: #475569; flex: 1; font-style: italic; }
+                    .totals-table { width: 260px; font-size: 13px; }
+                    .total-row { display: flex; justify-content: space-between; padding: 4px 0; }
+                    .grand-total { border-top: 2px solid #111; font-weight: 800; font-size: 16px; color: #1e3a8a; padding-top: 8px; margin-top: 4px; }
+                    .slip-signatures { display: flex; justify-content: space-around; margin-top: 40px; text-align: center; font-size: 12px; font-weight: bold; }
+                    .slip-signatures span { font-size: 10px; font-weight: normal; color: #64748b; display: block; margin-top: 4px; }
+                    .cancelled-banner { position: absolute; top: 20px; right: 20px; border: 3px solid #dc2626; color: #dc2626; font-size: 26px; font-weight: 900; padding: 6px 18px; transform: rotate(-8deg); letter-spacing: 2px; border-radius: 6px; background: rgba(254, 226, 226, 0.8); }
+                    @media print {
+                        body { background: #fff; padding: 0; }
+                        .order-slip { box-shadow: none; border: 1px solid #ccc; margin: 0; padding: 20px; }
+                        .page-break { page-break-after: always; break-after: page; }
+                        .no-print { display: none; }
+                    }
+                </style>
+            </head>
+            <body>
+                <div class="no-print" style="max-width: 800px; margin: 0 auto 15px auto; display: flex; justify-content: space-between; align-items: center;">
+                    <div><strong>Tổng số: %d phiếu đơn hàng</strong></div>
+                    <button onclick="window.print()" style="padding: 8px 20px; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: bold;">
+                        In tất cả phiếu
+                    </button>
+                </div>
+                %s
+            </body>
+            </html>',
+            count($slips),
+            $slipsHtml
+        );
     }
 }

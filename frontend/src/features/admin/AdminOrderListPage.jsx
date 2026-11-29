@@ -7,6 +7,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDateTime } from '../../utils/formatDate'
+import { useToast } from '../../contexts/ToastContext'
 import Badge from '../../components/common/Badge'
 import Pagination from '../../components/common/Pagination'
 import Spinner from '../../components/common/Spinner'
@@ -43,12 +44,50 @@ export default function AdminOrderListPage() {
   const toDateParam        = searchParams.get('to_date') || ''
   const pageParam          = Number(searchParams.get('page')) || 1
 
+  const { showToast } = useToast()
+
   const [orders, setOrders] = useState([])
   const [shippers, setShippers] = useState([])
+  const [selectedOrderIds, setSelectedOrderIds] = useState([])
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [loading, setLoading] = useState(true)
   const [keyword, setKeyword] = useState(searchParam)
   const [showAdvanced, setShowAdvanced] = useState(Boolean(paymentStatusParam || shipperParam || fromDateParam || toDateParam))
+
+  // Cross-page selection logic (TC-04.01, TC-04.02, TC-04.03)
+  const currentPageIds = useMemo(() => orders.map((o) => o.id), [orders])
+  const isAllCurrentSelected = currentPageIds.length > 0 && currentPageIds.every((id) => selectedOrderIds.includes(id))
+  const isSomeCurrentSelected = currentPageIds.some((id) => selectedOrderIds.includes(id))
+
+  const handleToggleOrder = (orderId) => {
+    setSelectedOrderIds((prev) =>
+      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]
+    )
+  }
+
+  const handleToggleAllCurrent = () => {
+    if (isAllCurrentSelected) {
+      setSelectedOrderIds((prev) => prev.filter((id) => !currentPageIds.includes(id)))
+    } else {
+      setSelectedOrderIds((prev) => Array.from(new Set([...prev, ...currentPageIds])))
+    }
+  }
+
+  const handleClearSelected = () => {
+    setSelectedOrderIds([])
+  }
+
+  const handleBatchPrint = () => {
+    if (selectedOrderIds.length === 0) {
+      showToast('Vui lòng chọn ít nhất 1 đơn hàng để in (TC-04.06)', 'warning')
+      return
+    }
+    if (selectedOrderIds.length > 50) {
+      showToast('Tối đa 50 đơn hàng mỗi lần in theo quy tắc D-08. Vui lòng chia đợt in.', 'error')
+      return
+    }
+    window.open(`/api/admin/orders/batch-print?order_ids=${selectedOrderIds.join(',')}&format=html`, '_blank')
+  }
 
   // Fetch shippers
   useEffect(() => {
@@ -227,6 +266,14 @@ export default function AdminOrderListPage() {
           </p>
         </div>
         <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handleBatchPrint}
+            className="px-4 py-2 bg-primary text-on-primary hover:bg-primary/90 rounded-xl text-sm font-semibold transition-colors flex items-center gap-1.5 shadow-xs"
+          >
+            <span className="material-symbols-outlined text-base">print</span>
+            <span>In hàng loạt {selectedOrderIds.length > 0 ? `(${selectedOrderIds.length})` : ''}</span>
+          </button>
           <button
             type="button"
             onClick={handleExportCSV}
@@ -410,6 +457,40 @@ export default function AdminOrderListPage() {
         )}
       </div>
 
+      {/* Batch Selection Sticky Bar (TC-04.01, TC-04.02, TC-04.03) */}
+      {selectedOrderIds.length > 0 && (
+        <div className="bg-primary/10 border border-primary/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary text-xl">check_box</span>
+            <span className="text-sm font-semibold text-on-surface">
+              Đang chọn <strong className="text-primary">{selectedOrderIds.length}</strong> đơn hàng trên các trang
+            </span>
+            {selectedOrderIds.length > 50 && (
+              <span className="text-xs text-error font-semibold">
+                (Đã vượt 50 đơn, tối đa 50 đơn/lần in theo quy tắc D-08)
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleClearSelected}
+              className="px-3 py-1.5 text-xs font-semibold text-on-surface-variant hover:text-on-surface rounded-xl hover:bg-surface-container transition-all"
+            >
+              Bỏ chọn tất cả ({selectedOrderIds.length})
+            </button>
+            <button
+              type="button"
+              onClick={handleBatchPrint}
+              className="px-4 py-2 bg-primary hover:bg-primary/90 text-on-primary rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-all"
+            >
+              <span className="material-symbols-outlined text-sm">print</span>
+              <span>In {selectedOrderIds.length} phiếu đơn</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Table */}
       <div className="bg-surface-container rounded-2xl border border-outline-variant/20 overflow-hidden">
         {loading ? (
@@ -435,6 +516,18 @@ export default function AdminOrderListPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-surface-container-high text-xs uppercase text-on-surface-variant border-b border-outline-variant/20">
                 <tr>
+                  <th className="w-12 px-4 py-3.5 text-center">
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả đơn hàng trang này"
+                      checked={isAllCurrentSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = !isAllCurrentSelected && isSomeCurrentSelected
+                      }}
+                      onChange={handleToggleAllCurrent}
+                      className="rounded border-outline-variant text-primary focus:ring-primary h-4 w-4 cursor-pointer"
+                    />
+                  </th>
                   <th className="px-5 py-3.5">Mã đơn</th>
                   <th className="px-5 py-3.5">Khách hàng / Người nhận</th>
                   <th className="px-5 py-3.5">Shipper</th>
@@ -442,7 +535,7 @@ export default function AdminOrderListPage() {
                   <th className="px-5 py-3.5">Tổng tiền</th>
                   <th className="px-5 py-3.5 text-center">Trạng thái</th>
                   <th className="px-5 py-3.5 text-center">Thanh toán</th>
-                  <th className="px-5 py-3.5 text-right">Chi tiết</th>
+                  <th className="px-5 py-3.5 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/10 text-on-surface">
@@ -458,6 +551,15 @@ export default function AdminOrderListPage() {
                       key={order.id}
                       className="hover:bg-surface-container-high/40 transition-colors"
                     >
+                      <td className="px-4 py-4 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Chọn đơn hàng ${order.order_code || order.id}`}
+                          checked={selectedOrderIds.includes(order.id)}
+                          onChange={() => handleToggleOrder(order.id)}
+                          className="rounded border-outline-variant text-primary focus:ring-primary h-4 w-4 cursor-pointer"
+                        />
+                      </td>
                       <td className="px-5 py-4 font-mono font-semibold text-primary">
                         <Link
                           to={`/admin/orders/${order.id}`}
@@ -515,13 +617,23 @@ export default function AdminOrderListPage() {
                         </span>
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <Link
-                          to={`/admin/orders/${order.id}`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-surface-container-high hover:bg-primary hover:text-on-primary transition-all text-xs font-semibold text-on-surface border border-outline-variant/30"
-                        >
-                          <span>Xem</span>
-                          <span className="material-symbols-outlined text-sm">arrow_forward</span>
-                        </Link>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => window.open(`/api/admin/orders/${order.id}/print?format=html`, '_blank')}
+                            title="In phiếu đơn này"
+                            className="p-1.5 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary transition-all text-xs border border-outline-variant/30"
+                          >
+                            <span className="material-symbols-outlined text-sm">print</span>
+                          </button>
+                          <Link
+                            to={`/admin/orders/${order.id}`}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-surface-container-high hover:bg-primary hover:text-on-primary transition-all text-xs font-semibold text-on-surface border border-outline-variant/30"
+                          >
+                            <span>Xem</span>
+                            <span className="material-symbols-outlined text-sm">arrow_forward</span>
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   )

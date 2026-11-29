@@ -977,6 +977,11 @@ Route::prefix('admin')
                 [AdminOrderController::class, 'index'],
             )->name('orders.index');
 
+            Route::match(['get', 'post'], '/orders/batch-print', [AdminOrderController::class, 'batchPrint'])
+                ->name('orders.batch-print');
+            Route::match(['get', 'post'], '/orders/print', [AdminOrderController::class, 'batchPrint'])
+                ->name('orders.print-multiple');
+
             Route::get(
                 '/orders/{id}',
                 [AdminOrderController::class, 'show'],
