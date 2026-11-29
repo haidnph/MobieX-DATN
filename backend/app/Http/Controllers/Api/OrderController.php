@@ -127,27 +127,38 @@ class OrderController extends Controller
             ], 403);
         }
 
+        if ($order->status === 'cancelled') {
+            return response()->json([
+                'message' => 'Đơn hàng này đã được hủy trước đó.',
+                'code' => 'ALREADY_CANCELLED',
+            ], 409);
+        }
+
         if ($order->status !== 'pending' || $order->payment_status === 'paid') {
             return response()->json([
-                'message' => 'Chỉ có thể hủy đơn hàng khi đơn đang ở trạng thái chờ xử lý (pending).',
-            ], 422);
+                'message' => 'Khách hàng chỉ có thể tự hủy đơn khi còn chờ xác nhận (pending).',
+                'code' => 'CANNOT_CANCEL_NON_PENDING',
+            ], 409);
         }
 
         $userId = $request->user()->id;
         $reason = $validated['cancel_reason'] ?? 'Khách hàng yêu cầu hủy đơn';
 
-        DB::transaction(function () use ($order, $userId, $reason) {
-            $order = Order::query()
-                ->whereKey($order->id)
-                ->lockForUpdate()
-                ->with('items')
-                ->firstOrFail();
+        try {
+            DB::transaction(function () use ($order, $userId, $reason) {
+                $order = Order::query()
+                    ->whereKey($order->id)
+                    ->lockForUpdate()
+                    ->with('items')
+                    ->firstOrFail();
 
-            if ($order->status !== 'pending' || $order->payment_status === 'paid') {
-                throw ValidationException::withMessages([
-                    'status' => 'Đơn hàng không còn ở trạng thái có thể hủy.',
-                ]);
-            }
+                if ($order->status === 'cancelled') {
+                    abort(409, 'Đơn hàng này đã được hủy trước đó.');
+                }
+
+                if ($order->status !== 'pending' || $order->payment_status === 'paid') {
+                    abort(409, 'Khách hàng chỉ có thể tự hủy đơn khi còn chờ xác nhận (pending).');
+                }
 
             $fromStatus = $order->status;
 
@@ -217,6 +228,12 @@ class OrderController extends Controller
                 'created_at' => now(),
             ]);
         });
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'code' => $e->getStatusCode() === 409 && str_contains($e->getMessage(), 'đã được hủy') ? 'ALREADY_CANCELLED' : 'STATE_CONFLICT',
+            ], $e->getStatusCode());
+        }
 
         $order->refresh()->load(['items.variant.product', 'statusHistories']);
 

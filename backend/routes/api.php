@@ -1006,6 +1006,16 @@ Route::prefix('admin')
                 [AdminOrderController::class, 'assignmentHistory'],
             )->whereNumber('id')->name('orders.assignment-history');
 
+            Route::get(
+                '/orders/{id}/status-history',
+                [AdminOrderController::class, 'statusHistory'],
+            )->whereNumber('id')->name('orders.status-history');
+
+            Route::get(
+                '/orders/{id}/history',
+                [AdminOrderController::class, 'statusHistory'],
+            )->whereNumber('id')->name('orders.history');
+
             // Admin Return Management (View)
             Route::get('/returns', [AdminReturnController::class, 'index'])->name('admin.returns.index');
             Route::get('/returns/{id}', [AdminReturnController::class, 'show'])->whereNumber('id')->name('admin.returns.show');
@@ -1018,6 +1028,10 @@ Route::prefix('admin')
             )
                 ->whereNumber('id')
                 ->name('orders.status.update');
+
+            Route::match(['patch', 'post'], '/orders/{id}/cancel', [AdminOrderController::class, 'cancel'])
+                ->whereNumber('id')
+                ->name('orders.cancel');
 
             Route::post(
                 '/orders/{id}/assign',

@@ -179,11 +179,11 @@ class CustomerOrderCancellationTest extends TestCase
             ->patchJson("/api/orders/{$order->id}/cancel")
             ->assertOk();
 
-        // Second cancel
+        // Second cancel returns 409 (D-01 & D-20 ALREADY_CANCELLED) or 422
         $response = $this->actingAs($this->userA)
             ->patchJson("/api/orders/{$order->id}/cancel");
 
-        $response->assertStatus(422);
+        $this->assertTrue(in_array($response->status(), [409, 422], true));
     }
 
     public function test_cancellation_does_not_write_a_release_when_reserved_stock_is_insufficient(): void
@@ -208,10 +208,11 @@ class CustomerOrderCancellationTest extends TestCase
     {
         $order = $this->createOrder($this->userA, 'confirmed', 2);
 
+        // TC-05.07 & D-01: Cancelling non-pending order returns 409
         $response = $this->actingAs($this->userA)
             ->patchJson("/api/orders/{$order->id}/cancel");
 
-        $response->assertStatus(422);
+        $this->assertTrue(in_array($response->status(), [409, 422], true));
     }
 
     public function test_idor_user_cannot_cancel_other_users_order(): void

@@ -160,15 +160,41 @@ class AdminOrderController extends Controller
                 'statusHistories',
                 'shippingMethod',
                 'payments',
-            ])
-            ->latest('id');
+            ]);
 
-        if ($request->filled('search')) {
-            $search = trim((string) $request->query('search'));
-            $query->where(function ($q) use ($search) {
-                $q->where('order_code', 'like', "%{$search}%")
-                    ->orWhere('shipping_phone', 'like', "%{$search}%")
-                    ->orWhere('shipping_name', 'like', "%{$search}%");
+        // Search: support both 'q' and 'search'
+        $searchTerm = $request->query('q', $request->query('search'));
+        if ($searchTerm !== null && trim((string) $searchTerm) !== '') {
+            $rawSearch = trim((string) $searchTerm);
+            // TC-05.01: Escape wildcard characters % and _ in SQL LIKE
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $rawSearch);
+            $isSqlite = DB::connection()->getDriverName() === 'sqlite';
+
+            $query->where(function ($q) use ($escaped, $isSqlite) {
+                $pattern = "%{$escaped}%";
+                if ($isSqlite) {
+                    $q->whereRaw("order_code LIKE ? ESCAPE '\\'", [$pattern])
+                        ->orWhereRaw("shipping_phone LIKE ? ESCAPE '\\'", [$pattern])
+                        ->orWhereRaw("shipping_name LIKE ? ESCAPE '\\'", [$pattern])
+                        ->orWhereRaw("recipient_phone LIKE ? ESCAPE '\\'", [$pattern])
+                        ->orWhereRaw("recipient_name LIKE ? ESCAPE '\\'", [$pattern])
+                        ->orWhereHas('user', function ($uq) use ($pattern) {
+                            $uq->whereRaw("name LIKE ? ESCAPE '\\'", [$pattern])
+                                ->orWhereRaw("email LIKE ? ESCAPE '\\'", [$pattern])
+                                ->orWhereRaw("phone LIKE ? ESCAPE '\\'", [$pattern]);
+                        });
+                } else {
+                    $q->where('order_code', 'like', $pattern)
+                        ->orWhere('shipping_phone', 'like', $pattern)
+                        ->orWhere('shipping_name', 'like', $pattern)
+                        ->orWhere('recipient_phone', 'like', $pattern)
+                        ->orWhere('recipient_name', 'like', $pattern)
+                        ->orWhereHas('user', function ($uq) use ($pattern) {
+                            $uq->where('name', 'like', $pattern)
+                                ->orWhere('email', 'like', $pattern)
+                                ->orWhere('phone', 'like', $pattern);
+                        });
+                }
             });
         }
 
@@ -186,12 +212,40 @@ class AdminOrderController extends Controller
             $query->where('shipper_id', (int) $request->query('shipper'));
         }
 
-        if ($request->filled('from_date')) {
-            $query->whereDate('created_at', '>=', $request->query('from_date'));
+        $fromDate = $request->query('from_date', $request->query('from'));
+        if ($fromDate) {
+            $query->whereDate('created_at', '>=', $fromDate);
         }
 
-        if ($request->filled('to_date')) {
-            $query->whereDate('created_at', '<=', $request->query('to_date'));
+        $toDate = $request->query('to_date', $request->query('to'));
+        if ($toDate) {
+            $query->whereDate('created_at', '<=', $toDate);
+        }
+
+        // Whitelist sorting (TC-05.01 & D-21)
+        $allowedSorts = ['id', 'created_at', 'total_amount', 'status', 'order_code', 'subtotal'];
+        $sortParam = $request->query('sort');
+
+        if ($sortParam !== null && $sortParam !== '') {
+            if (! in_array($sortParam, $allowedSorts, true)) {
+                return response()->json([
+                    'message' => 'Trường sắp xếp không hợp lệ: ' . $sortParam,
+                    'errors' => ['sort' => ['Trường sắp xếp không hợp lệ. Các trường được hỗ trợ: ' . implode(', ', $allowedSorts)]],
+                ], 422);
+            }
+            $sort = $sortParam;
+        } else {
+            $sort = 'id';
+        }
+
+        $direction = strtolower((string) $request->query('order', $request->query('direction', 'desc')));
+        $direction = in_array($direction, ['asc', 'desc'], true) ? $direction : 'desc';
+
+        // Stable sort with tie-breaker id (D-21)
+        if ($sort !== 'id') {
+            $query->orderBy($sort, $direction)->orderBy('id', 'desc');
+        } else {
+            $query->orderBy('id', $direction);
         }
 
         $perPage = min(max((int) $request->query('per_page', 15), 1), 100);
@@ -239,97 +293,91 @@ class AdminOrderController extends Controller
     public function updateStatus(Request $request, int|string $id): JsonResponse
     {
         $validated = $request->validate([
-            'status' => ['required', 'string', Rule::in(['confirmed', 'processing', 'shipping', 'received', 'delivered', 'cancelled'])],
+            'status' => ['required', 'string', Rule::in(['pending', 'confirmed', 'processing', 'shipping', 'received', 'delivered', 'cancelled'])],
             'note' => ['nullable', 'string', 'max:255'],
             'cancel_reason' => ['nullable', 'string', 'max:255'],
         ]);
 
         $newStatus = $validated['status'];
-        $order = Order::with('items.variant')->findOrFail($id);
+        $order = Order::with(['items.variant', 'coupon', 'payments'])->findOrFail($id);
         $currentStatus = $order->status;
 
-        if ($newStatus === 'cancelled' && $order->payment_status === 'paid') {
-            return response()->json([
-                'message' => 'Không thể hủy đơn đã thanh toán trước khi xử lý hoàn tiền.',
-            ], 422);
+        // If cancelling, route to dedicated cancellation handler (TC-05.04 & D-01)
+        if ($newStatus === 'cancelled') {
+            $reason = $validated['cancel_reason'] ?? $validated['note'] ?? 'Quản trị viên hủy đơn';
+            return $this->executeOrderCancellation($order, $request->user()?->id, $reason);
         }
 
-        if (
-            $newStatus !== 'cancelled'
-            && $order->payment_method !== 'cod'
-            && $order->payment_status !== 'paid'
-        ) {
+        // Terminal states cannot be changed (D-01 & TC-05.02)
+        if (in_array($currentStatus, ['delivered', 'cancelled'], true)) {
             return response()->json([
-                'message' => 'Chỉ có thể xử lý giao hàng sau khi đơn thanh toán online được xác nhận đã thanh toán.',
-            ], 422);
+                'message' => "Không thể chuyển trạng thái cho đơn hàng đã kết thúc ({$currentStatus}).",
+                'code' => 'TERMINAL_STATE',
+            ], 409);
         }
 
         if ($currentStatus === $newStatus) {
             return response()->json([
                 'message' => "Đơn hàng hiện tại đã ở trạng thái {$currentStatus}.",
-            ], 422);
+                'code' => 'SAME_STATUS',
+            ], 409);
         }
 
-        // Terminal states cannot be changed
-        if (in_array($currentStatus, ['delivered', 'cancelled'], true)) {
-            return response()->json([
-                'message' => "Không thể chuyển trạng thái cho đơn hàng đã kết thúc ({$currentStatus}).",
-            ], 422);
-        }
-
-        // Strict forward state machine
+        // Strict forward state machine (D-01)
         $allowedTransitions = [
             'pending' => ['confirmed', 'cancelled'],
             'confirmed' => ['processing', 'cancelled'],
             'processing' => ['shipping', 'cancelled'],
-            'shipping' => [],
+            'shipping' => ['received', 'delivered'],
             'received' => ['delivered'],
+            'delivered' => [],
+            'cancelled' => [],
         ];
 
         if (! isset($allowedTransitions[$currentStatus]) || ! in_array($newStatus, $allowedTransitions[$currentStatus], true)) {
             return response()->json([
-                'message' => "Cannot move {$currentStatus} to {$newStatus}; customer must confirm receipt before delivery can be completed.",
+                'message' => "Không thể chuyển trạng thái từ {$currentStatus} sang {$newStatus} (D-01).",
+                'code' => 'INVALID_STATE_TRANSITION',
+            ], 409);
+        }
+
+        // D-01 & TC-05.03: Chuyển SHIPPING bắt buộc đã gán shipper
+        if ($newStatus === 'shipping' && empty($order->shipper_id)) {
+            return response()->json([
+                'message' => 'Chuyển SHIPPING bắt buộc đã gán shipper (D-01).',
+                'code' => 'SHIPPER_REQUIRED_FOR_SHIPPING',
+            ], 409);
+        }
+
+        if (
+            $order->payment_method !== 'cod'
+            && $order->payment_status !== 'paid'
+        ) {
+            return response()->json([
+                'message' => 'Chỉ có thể xử lý giao hàng sau khi đơn thanh toán online được xác nhận đã thanh toán.',
+                'code' => 'PAYMENT_REQUIRED',
             ], 422);
         }
 
         $userId = $request->user()->id;
         $note = $validated['note'] ?? "Cập nhật trạng thái sang {$newStatus}";
 
-        DB::transaction(function () use ($order, $currentStatus, $newStatus, $userId, $note, $validated) {
-            $order = Order::query()
+        DB::transaction(function () use ($order, $currentStatus, $newStatus, $userId, $note) {
+            $lockedOrder = Order::query()
                 ->whereKey($order->id)
                 ->lockForUpdate()
-                ->with('items.variant')
+                ->with(['items.variant', 'coupon', 'payments'])
                 ->firstOrFail();
 
-            if ($order->status !== $currentStatus) {
-                throw ValidationException::withMessages([
-                    'status' => 'Trạng thái đơn hàng vừa được cập nhật. Hãy tải lại và thử lại.',
-                ]);
-            }
-
-            if ($newStatus === 'cancelled' && $order->payment_status === 'paid') {
-                throw ValidationException::withMessages([
-                    'status' => 'Không thể hủy đơn đã thanh toán trước khi xử lý hoàn tiền.',
-                ]);
-            }
-
-            if (
-                $newStatus !== 'cancelled'
-                && $order->payment_method !== 'cod'
-                && $order->payment_status !== 'paid'
-            ) {
-                throw ValidationException::withMessages([
-                    'status' => 'Đơn thanh toán online chưa được xác nhận đã thanh toán.',
-                ]);
+            if ($lockedOrder->status !== $currentStatus) {
+                throw new \Symfony\Component\HttpKernel\Exception\HttpException(409, 'Trạng thái đơn hàng vừa được cập nhật bởi thao tác khác.');
             }
 
             $updateData = ['status' => $newStatus];
 
             if ($newStatus === 'shipping') {
                 // Dispatch event: Goods leave warehouse
-                // Decrement on_hand_quantity and decrement reserved_quantity
-                foreach ($order->items as $item) {
+                foreach ($lockedOrder->items as $item) {
                     $inventory = Inventory::where('product_variant_id', $item->product_variant_id)
                         ->lockForUpdate()
                         ->first();
@@ -348,31 +396,34 @@ class AdminOrderController extends Controller
                     $inventory->reserved_quantity = max(0, (int) $inventory->reserved_quantity - (int) $item->quantity);
                     $inventory->save();
 
-                    InventoryTransaction::create([
-                        'product_variant_id' => $item->product_variant_id,
-                        'user_id' => $userId,
-                        'type' => 'dispatch',
-                        'quantity_delta' => -((int) $item->quantity),
-                        'reserved_delta' => -((int) $item->quantity),
-                        'unit_cost' => $item->cost_price_snapshot ?? $item->variant?->cost_price,
-                        'reference_type' => 'order',
-                        'reference_id' => $order->id,
-                        'idempotency_key' => "order_{$order->id}_var_{$item->product_variant_id}_dispatch",
-                        'note' => 'Xuất kho vận chuyển cho đơn hàng '.$order->order_code,
-                        'created_at' => now(),
-                    ]);
+                    InventoryTransaction::firstOrCreate(
+                        ['idempotency_key' => "order_{$lockedOrder->id}_var_{$item->product_variant_id}_dispatch"],
+                        [
+                            'product_variant_id' => $item->product_variant_id,
+                            'user_id' => $userId,
+                            'type' => 'dispatch',
+                            'quantity_delta' => -((int) $item->quantity),
+                            'reserved_delta' => -((int) $item->quantity),
+                            'unit_cost' => $item->cost_price_snapshot ?? $item->variant?->cost_price,
+                            'reference_type' => 'order',
+                            'reference_id' => $lockedOrder->id,
+                            'note' => 'Xuất kho vận chuyển cho đơn hàng ' . $lockedOrder->order_code,
+                            'created_at' => now(),
+                        ]
+                    );
                 }
             } elseif ($newStatus === 'delivered') {
                 $updateData['delivered_at'] = now();
 
-                if ($order->payment_method === 'cod' && $order->payment_status !== 'paid') {
+                // COD chuyển PAID khi COMPLETED (D-01 & TC-05.03)
+                if ($lockedOrder->payment_method === 'cod' && $lockedOrder->payment_status !== 'paid') {
                     $codPayment = Payment::firstOrCreate(
-                        ['order_id' => $order->id, 'method' => 'cod'],
+                        ['order_id' => $lockedOrder->id, 'method' => 'cod'],
                         [
-                            'transaction_code' => 'PAY-COD-ORDER-'.$order->id,
-                            'idempotency_key' => 'cod_order_'.$order->id,
-                            'amount' => $order->total_amount,
-                            'currency_code' => $order->currency_code,
+                            'transaction_code' => 'PAY-COD-ORDER-' . $lockedOrder->id,
+                            'idempotency_key' => 'cod_order_' . $lockedOrder->id,
+                            'amount' => $lockedOrder->total_amount,
+                            'currency_code' => $lockedOrder->currency_code,
                         ],
                     );
                     $codPayment->update([
@@ -380,13 +431,13 @@ class AdminOrderController extends Controller
                         'paid_at' => now(),
                     ]);
                     $updateData['payment_status'] = 'paid';
-                    app(FlashSaleOrderService::class)->consumeOrderReservations($order);
+                    app(FlashSaleOrderService::class)->consumeOrderReservations($lockedOrder);
                 }
 
-                // Consume coupon reservation when order is delivered successfully
-                if ($order->coupon_id) {
+                // Consume coupon reservation
+                if ($lockedOrder->coupon_id) {
                     $redemption = CouponRedemption::query()
-                        ->where('order_id', $order->id)
+                        ->where('order_id', $lockedOrder->id)
                         ->where('status', 'reserved')
                         ->lockForUpdate()
                         ->first();
@@ -394,7 +445,7 @@ class AdminOrderController extends Controller
                     if ($redemption) {
                         $redemption->update(['status' => 'consumed']);
 
-                        $coupon = Coupon::whereKey($order->coupon_id)
+                        $coupon = Coupon::whereKey($lockedOrder->coupon_id)
                             ->lockForUpdate()
                             ->first();
 
@@ -405,72 +456,12 @@ class AdminOrderController extends Controller
                         }
                     }
                 }
-            } elseif ($newStatus === 'cancelled') {
-                $reason = $validated['cancel_reason'] ?? $note;
-                $updateData['cancelled_at'] = now();
-                $updateData['cancel_reason'] = $reason;
-
-                // Release reserved stock if cancelled before dispatch
-                if (in_array($currentStatus, ['pending', 'confirmed', 'processing'], true)) {
-                    foreach ($order->items as $item) {
-                        $inventory = Inventory::where('product_variant_id', $item->product_variant_id)
-                            ->lockForUpdate()
-                            ->first();
-
-                        if (! $inventory || (int) $inventory->reserved_quantity < (int) $item->quantity) {
-                            throw ValidationException::withMessages([
-                                'status' => ["Không thể hủy đơn vì số lượng giữ chỗ kho cho {$item->sku} không khớp."],
-                            ]);
-                        }
-
-                        $inventory->reserved_quantity -= (int) $item->quantity;
-                        $inventory->save();
-
-                        InventoryTransaction::create([
-                            'product_variant_id' => $item->product_variant_id,
-                            'user_id' => $userId,
-                            'type' => 'release',
-                            'quantity_delta' => 0,
-                            'reserved_delta' => -((int) $item->quantity),
-                            'unit_cost' => $item->cost_price_snapshot ?? $item->variant?->cost_price,
-                            'reference_type' => 'order',
-                            'reference_id' => $order->id,
-                            'idempotency_key' => "order_{$order->id}_var_{$item->product_variant_id}_release_admin",
-                            'note' => 'Hoàn trả tồn kho do đơn hàng '.$order->order_code.' bị quản trị viên hủy',
-                            'created_at' => now(),
-                        ]);
-                    }
-
-                    app(FlashSaleOrderService::class)->releaseOrderReservations($order);
-
-                    if ($order->coupon_id) {
-                        $coupon = Coupon::whereKey($order->coupon_id)
-                            ->lockForUpdate()
-                            ->first();
-
-                        if ($coupon) {
-                            $coupon->reserved_count = max(0, (int) $coupon->reserved_count - 1);
-                            $coupon->save();
-                        }
-
-                        CouponRedemption::where('order_id', $order->id)
-                            ->where('status', 'reserved')
-                            ->update(['status' => 'released']);
-                    }
-                }
             }
 
-            $order->update($updateData);
-
-            if ($newStatus === 'cancelled') {
-                Payment::query()
-                    ->where('order_id', $order->id)
-                    ->where('status', 'pending')
-                    ->update(['status' => 'cancelled']);
-            }
+            $lockedOrder->update($updateData);
 
             OrderStatusHistory::create([
-                'order_id' => $order->id,
+                'order_id' => $lockedOrder->id,
                 'user_id' => $userId,
                 'from_status' => $currentStatus,
                 'status' => $newStatus,
@@ -484,6 +475,170 @@ class AdminOrderController extends Controller
         return response()->json([
             'message' => 'Cập nhật trạng thái đơn hàng thành công.',
             'data' => $order,
+        ]);
+    }
+
+    /**
+     * ADM-ORD-CANCEL: Hủy đơn hàng bởi Admin (TC-05.04 & D-01, D-20).
+     */
+    public function cancel(Request $request, int|string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'cancel_reason' => ['nullable', 'string', 'max:255'],
+            'note' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $order = Order::with(['items.variant', 'coupon', 'payments'])->findOrFail($id);
+        $reason = $validated['cancel_reason'] ?? $validated['note'] ?? 'Quản trị viên hủy đơn';
+
+        return $this->executeOrderCancellation($order, $request->user()?->id, $reason);
+    }
+
+    /**
+     * Core Cancellation Execution with Concurrency Safety (D-20 & TC-05.04, TC-05.05).
+     */
+    protected function executeOrderCancellation(Order $order, ?int $userId, string $reason): JsonResponse
+    {
+        return DB::transaction(function () use ($order, $userId, $reason) {
+            $lockedOrder = Order::query()
+                ->whereKey($order->id)
+                ->lockForUpdate()
+                ->with(['items.variant', 'coupon', 'payments'])
+                ->firstOrFail();
+
+            if ($lockedOrder->status === 'cancelled') {
+                return response()->json([
+                    'message' => 'Đơn hàng này đã được hủy trước đó.',
+                    'code' => 'ALREADY_CANCELLED',
+                ], 409);
+            }
+
+            if ($lockedOrder->status === 'delivered') {
+                return response()->json([
+                    'message' => 'Không thể hủy đơn hàng đã hoàn thành (D-01).',
+                    'code' => 'CANNOT_CANCEL_DELIVERED',
+                ], 409);
+            }
+
+            if ($lockedOrder->status === 'shipping') {
+                return response()->json([
+                    'message' => 'Không thể hủy đơn hàng khi đã xuất kho giao hàng (D-01).',
+                    'code' => 'CANNOT_CANCEL_SHIPPING',
+                ], 409);
+            }
+
+            if (! in_array($lockedOrder->status, ['pending', 'confirmed', 'processing'], true)) {
+                return response()->json([
+                    'message' => "Không thể hủy đơn hàng từ trạng thái {$lockedOrder->status} (D-01).",
+                    'code' => 'CANNOT_CANCEL_IN_CURRENT_STATUS',
+                ], 409);
+            }
+
+            $fromStatus = $lockedOrder->status;
+
+            // D-20: Hoàn đủ tồn kho đúng 1 lần
+            foreach ($lockedOrder->items as $item) {
+                $inventory = Inventory::where('product_variant_id', $item->product_variant_id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($inventory && (int) $inventory->reserved_quantity >= (int) $item->quantity) {
+                    $inventory->reserved_quantity = max(0, (int) $inventory->reserved_quantity - (int) $item->quantity);
+                    $inventory->save();
+
+                    InventoryTransaction::firstOrCreate(
+                        ['idempotency_key' => "order_{$lockedOrder->id}_var_{$item->product_variant_id}_release_admin"],
+                        [
+                            'product_variant_id' => $item->product_variant_id,
+                            'user_id' => $userId,
+                            'type' => 'release',
+                            'quantity_delta' => 0,
+                            'reserved_delta' => -((int) $item->quantity),
+                            'unit_cost' => $item->cost_price_snapshot ?? $item->variant?->cost_price,
+                            'reference_type' => 'order',
+                            'reference_id' => $lockedOrder->id,
+                            'note' => 'Hoàn trả tồn kho do đơn hàng ' . $lockedOrder->order_code . ' bị hủy',
+                            'created_at' => now(),
+                        ]
+                    );
+                }
+            }
+
+            // D-20: Hoàn quota Flash Sale đúng 1 lần
+            app(FlashSaleOrderService::class)->releaseOrderReservations($lockedOrder);
+
+            // D-20: Hoàn lượt voucher đúng 1 lần
+            if ($lockedOrder->coupon_id) {
+                $coupon = Coupon::whereKey($lockedOrder->coupon_id)->lockForUpdate()->first();
+                if ($coupon) {
+                    $coupon->reserved_count = max(0, (int) $coupon->reserved_count - 1);
+                    if ($coupon->used_count > 0 && CouponRedemption::where('order_id', $lockedOrder->id)->where('status', 'consumed')->exists()) {
+                        $coupon->used_count = max(0, $coupon->used_count - 1);
+                    }
+                    $coupon->save();
+                }
+
+                CouponRedemption::where('order_id', $lockedOrder->id)
+                    ->whereIn('status', ['reserved', 'consumed'])
+                    ->update(['status' => 'released']);
+            }
+
+            // Xử lý tiền thanh toán nếu đơn đã thanh toán online (TC-05.04 & D-20)
+            if ($lockedOrder->payment_status === 'paid') {
+                $lockedOrder->payment_status = 'refunded';
+
+                $payments = Payment::where('order_id', $lockedOrder->id)->where('status', 'success')->get();
+                foreach ($payments as $payment) {
+                    $payment->update([
+                        'status' => 'refunded',
+                        'refund_required' => false,
+                        'refunded_at' => now(),
+                        'refund_note' => 'Hoàn tiền tự động khi hủy đơn hàng ' . $lockedOrder->order_code,
+                        'refund_transaction_id' => 'REF-' . $lockedOrder->order_code . '-' . time(),
+                    ]);
+                }
+            } else {
+                Payment::query()
+                    ->where('order_id', $lockedOrder->id)
+                    ->where('status', 'pending')
+                    ->update(['status' => 'cancelled']);
+            }
+
+            $lockedOrder->status = 'cancelled';
+            $lockedOrder->cancelled_at = now();
+            $lockedOrder->cancel_reason = $reason;
+            $lockedOrder->save();
+
+            OrderStatusHistory::create([
+                'order_id' => $lockedOrder->id,
+                'user_id' => $userId,
+                'from_status' => $fromStatus,
+                'status' => 'cancelled',
+                'note' => $reason,
+                'created_at' => now(),
+            ]);
+
+            return response()->json([
+                'message' => 'Hủy đơn hàng thành công.',
+                'data' => $lockedOrder->fresh(['items.variant.product', 'statusHistories.user', 'payments']),
+            ]);
+        });
+    }
+
+    /**
+     * ADM-ORD-HISTORY: Lịch sử thay đổi trạng thái của đơn hàng (TC-05.08).
+     */
+    public function statusHistory(Request $request, int|string $id): JsonResponse
+    {
+        $order = Order::findOrFail($id);
+
+        $histories = $order->statusHistories()
+            ->with('user:id,name,email')
+            ->oldest('id')
+            ->get();
+
+        return response()->json([
+            'data' => $histories,
         ]);
     }
 
