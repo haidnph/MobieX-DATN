@@ -121,5 +121,4 @@ class PaymentSimulationStateTest extends TestCase
             $this->assertSame('success', $payment->fresh()->status);
         }
     }
-
 }

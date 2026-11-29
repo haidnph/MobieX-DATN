@@ -112,7 +112,7 @@ class ProductVariantController extends Controller
             $optionSignature = $attributeValues->isNotEmpty()
                 ? $attributeValues
                     ->sortBy('attribute_id')
-                    ->map(fn ($v) => ($v->attribute ? $v->attribute->name : 'Attr') . ': ' . $v->value)
+                    ->map(fn ($v) => ($v->attribute ? $v->attribute->name : 'Attr').': '.$v->value)
                     ->implode(' | ')
                 : 'default';
 
@@ -553,6 +553,7 @@ class ProductVariantController extends Controller
                     return true;
                 }
                 $vIds = $v->attributeValues->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+
                 return $vIds === $comboValueIds;
             });
 
@@ -650,6 +651,7 @@ class ProductVariantController extends Controller
             $attrValueIds = $item['attribute_value_ids'] ?? [];
             if (! is_array($attrValueIds) || empty($attrValueIds)) {
                 $errors["variants.{$i}.attribute_value_ids"] = ['Tổ hợp thuộc tính không được rỗng.'];
+
                 continue;
             }
 
@@ -686,6 +688,7 @@ class ProductVariantController extends Controller
                     return true;
                 }
                 $vIds = $v->attributeValues->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+
                 return $vIds === $attrValueIds;
             });
 
@@ -766,6 +769,7 @@ class ProductVariantController extends Controller
                         return true;
                     }
                     $vIds = $v->attributeValues->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+
                     return $vIds === $comboIds;
                 });
 
@@ -835,7 +839,7 @@ class ProductVariantController extends Controller
 
                     $optionSignature = $attrValues
                         ->sortBy('attribute_id')
-                        ->map(fn ($v) => ($v->attribute ? $v->attribute->name : 'Attr') . ': ' . $v->value)
+                        ->map(fn ($v) => ($v->attribute ? $v->attribute->name : 'Attr').': '.$v->value)
                         ->implode(' | ');
 
                     $variant = ProductVariant::create([
@@ -935,7 +939,7 @@ class ProductVariantController extends Controller
             'unit_cost' => ProductVariant::find($variantId)?->cost_price,
             'reference_type' => $referenceType,
             'reference_id' => $referenceId,
-            'idempotency_key' => $referenceType . '_' . $referenceId . '_' . Str::uuid(),
+            'idempotency_key' => $referenceType.'_'.$referenceId.'_'.Str::uuid(),
             'note' => $note,
         ]);
     }
@@ -987,7 +991,7 @@ class ProductVariantController extends Controller
                 );
 
                 if ($attributePrefix && $attributeValueCode) {
-                    $otherCodes[] = $attributePrefix . $attributeValueCode;
+                    $otherCodes[] = $attributePrefix.$attributeValueCode;
                 }
             }
         }
@@ -1015,7 +1019,7 @@ class ProductVariantController extends Controller
         $counter = 2;
 
         while (ProductVariant::where('sku', $sku)->exists()) {
-            $sku = $baseSku . '-' . $counter;
+            $sku = $baseSku.'-'.$counter;
             $counter++;
         }
 
@@ -1079,7 +1083,7 @@ class ProductVariantController extends Controller
         foreach ($variants as $existingVariant) {
             $existingIds = $existingVariant->attributeValues
                 ->pluck('id')
-                ->map(fn($id) => (int) $id)
+                ->map(fn ($id) => (int) $id)
                 ->sort()
                 ->values()
                 ->all();

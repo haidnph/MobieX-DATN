@@ -6,7 +6,6 @@ use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Inventory;
 use App\Models\Order;
-use App\Models\OrderItem;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -16,6 +15,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class AnalyticsFormulasAndTimezoneTest extends TestCase
@@ -79,7 +79,7 @@ class AnalyticsFormulasAndTimezoneTest extends TestCase
         $total = max(0, $subtotal - $discount + $shippingFee);
         $order = Order::create([
             'user_id' => $this->regularUser->id,
-            'order_code' => 'MX-ORD-' . uniqid(),
+            'order_code' => 'MX-ORD-'.uniqid(),
             'shipping_method_id' => $this->shippingMethod->id,
             'shipping_method_code' => $this->shippingMethod->code,
             'shipping_method_name' => $this->shippingMethod->name,
@@ -273,11 +273,11 @@ class AnalyticsFormulasAndTimezoneTest extends TestCase
         $this->assertEquals(1000000, $resA->json('data.total_revenue'));
 
         // If payment_refunds table exists, create a refund record resolved on Day B (2026-11-05)
-        if (\Illuminate\Support\Facades\Schema::hasTable('payment_refunds')) {
+        if (Schema::hasTable('payment_refunds')) {
             $paymentId = DB::table('payments')->insertGetId([
                 'order_id' => $order->id,
-                'transaction_code' => 'TX-' . uniqid(),
-                'idempotency_key' => 'IDEMP-' . uniqid(),
+                'transaction_code' => 'TX-'.uniqid(),
+                'idempotency_key' => 'IDEMP-'.uniqid(),
                 'method' => 'vnpay',
                 'amount' => 1000000,
                 'currency_code' => 'VND',
@@ -290,7 +290,7 @@ class AnalyticsFormulasAndTimezoneTest extends TestCase
             DB::table('payment_refunds')->insert([
                 'payment_id' => $paymentId,
                 'method' => 'vnpay',
-                'request_id' => 'REQ-' . uniqid(),
+                'request_id' => 'REQ-'.uniqid(),
                 'amount' => 200000,
                 'status' => 'completed',
                 'note' => 'Partial refund',

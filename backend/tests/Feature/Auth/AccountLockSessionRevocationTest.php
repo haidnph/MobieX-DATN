@@ -2,13 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
-use App\Models\Brand;
-use App\Models\Category;
 use App\Models\Order;
-use App\Models\OrderItem;
-use App\Models\Product;
-use App\Models\ProductVariant;
-use App\Models\Role;
 use App\Models\ShippingMethod;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
@@ -22,8 +16,11 @@ class AccountLockSessionRevocationTest extends TestCase
     use RefreshDatabase;
 
     private User $superAdmin;
+
     private User $admin;
+
     private User $shipper;
+
     private User $customer;
 
     protected function setUp(): void

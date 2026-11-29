@@ -22,13 +22,21 @@ class ProductVariantCombinationTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private Category $category;
+
     private Brand $brand;
+
     private Product $product;
+
     private Attribute $colorAttr;
+
     private Attribute $sizeAttr;
+
     private ShippingMethod $shippingMethod;
+
     private array $colorValues = [];
+
     private array $sizeValues = [];
 
     protected function setUp(): void
@@ -118,7 +126,7 @@ class ProductVariantCombinationTest extends TestCase
     {
         return Order::create(array_merge([
             'user_id' => $this->admin->id,
-            'order_code' => 'MX-ORD-' . uniqid(),
+            'order_code' => 'MX-ORD-'.uniqid(),
             'shipping_method_id' => $this->shippingMethod->id,
             'shipping_method_code' => $this->shippingMethod->code,
             'shipping_method_name' => $this->shippingMethod->name,

@@ -20,12 +20,15 @@ use App\Services\CouponRules;
 use App\Services\FlashSaleOrderService;
 use App\Services\FlashSalePricing;
 use App\Services\OrderMailService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class OrderController extends Controller
 {
@@ -160,82 +163,82 @@ class OrderController extends Controller
                     abort(409, 'Khách hàng chỉ có thể tự hủy đơn khi còn chờ xác nhận (pending).');
                 }
 
-            $fromStatus = $order->status;
+                $fromStatus = $order->status;
 
-            app(FlashSaleOrderService::class)->releaseOrderReservations($order);
+                app(FlashSaleOrderService::class)->releaseOrderReservations($order);
 
-            $order->update([
-                'status' => 'cancelled',
-                'cancelled_at' => now(),
-                'cancel_reason' => $reason,
-            ]);
-            Payment::query()
-                ->where('order_id', $order->id)
-                ->where('status', 'pending')
-                ->update(['status' => 'cancelled']);
+                $order->update([
+                    'status' => 'cancelled',
+                    'cancelled_at' => now(),
+                    'cancel_reason' => $reason,
+                ]);
+                Payment::query()
+                    ->where('order_id', $order->id)
+                    ->where('status', 'pending')
+                    ->update(['status' => 'cancelled']);
 
-            $usedCancelKeys = [];
-            foreach ($order->items as $item) {
-                $inventory = Inventory::where('product_variant_id', $item->product_variant_id)
-                    ->lockForUpdate()
-                    ->first();
+                $usedCancelKeys = [];
+                foreach ($order->items as $item) {
+                    $inventory = Inventory::where('product_variant_id', $item->product_variant_id)
+                        ->lockForUpdate()
+                        ->first();
 
-                if (! $inventory || (int) $inventory->reserved_quantity < (int) $item->quantity) {
-                    throw ValidationException::withMessages([
-                        'inventory' => 'Không thể hủy đơn vì số lượng giữ chỗ kho không khớp. Vui lòng liên hệ hỗ trợ.',
+                    if (! $inventory || (int) $inventory->reserved_quantity < (int) $item->quantity) {
+                        throw ValidationException::withMessages([
+                            'inventory' => 'Không thể hủy đơn vì số lượng giữ chỗ kho không khớp. Vui lòng liên hệ hỗ trợ.',
+                        ]);
+                    }
+
+                    $inventory->reserved_quantity -= (int) $item->quantity;
+                    $inventory->save();
+
+                    $cancelKey = "order_{$order->id}_var_{$item->product_variant_id}_release";
+                    if (isset($usedCancelKeys[$cancelKey])) {
+                        $cancelKey = "order_{$order->id}_item_{$item->id}_release";
+                    }
+                    $usedCancelKeys[$cancelKey] = true;
+
+                    InventoryTransaction::create([
+                        'product_variant_id' => $item->product_variant_id,
+                        'user_id' => $userId,
+                        'type' => 'release',
+                        'quantity_delta' => 0,
+                        'reserved_delta' => -((int) $item->quantity),
+                        'unit_cost' => $item->cost_price_snapshot,
+                        'reference_type' => 'order',
+                        'reference_id' => $order->id,
+                        'idempotency_key' => $cancelKey,
+                        'note' => 'Hoàn trả tồn kho do đơn hàng '.$order->order_code.' bị hủy',
+                        'created_at' => now(),
                     ]);
                 }
 
-                $inventory->reserved_quantity -= (int) $item->quantity;
-                $inventory->save();
+                // Release coupon reservation if any
+                if ($order->coupon_id) {
+                    $coupon = Coupon::whereKey($order->coupon_id)
+                        ->lockForUpdate()
+                        ->first();
 
-                $cancelKey = "order_{$order->id}_var_{$item->product_variant_id}_release";
-                if (isset($usedCancelKeys[$cancelKey])) {
-                    $cancelKey = "order_{$order->id}_item_{$item->id}_release";
+                    if ($coupon) {
+                        $coupon->reserved_count = max(0, (int) $coupon->reserved_count - 1);
+                        $coupon->save();
+                    }
+
+                    CouponRedemption::where('order_id', $order->id)
+                        ->where('status', 'reserved')
+                        ->update(['status' => 'released']);
                 }
-                $usedCancelKeys[$cancelKey] = true;
 
-                InventoryTransaction::create([
-                    'product_variant_id' => $item->product_variant_id,
+                OrderStatusHistory::create([
+                    'order_id' => $order->id,
                     'user_id' => $userId,
-                    'type' => 'release',
-                    'quantity_delta' => 0,
-                    'reserved_delta' => -((int) $item->quantity),
-                    'unit_cost' => $item->cost_price_snapshot,
-                    'reference_type' => 'order',
-                    'reference_id' => $order->id,
-                    'idempotency_key' => $cancelKey,
-                    'note' => 'Hoàn trả tồn kho do đơn hàng '.$order->order_code.' bị hủy',
+                    'from_status' => $fromStatus,
+                    'status' => 'cancelled',
+                    'note' => $reason,
                     'created_at' => now(),
                 ]);
-            }
-
-            // Release coupon reservation if any
-            if ($order->coupon_id) {
-                $coupon = Coupon::whereKey($order->coupon_id)
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($coupon) {
-                    $coupon->reserved_count = max(0, (int) $coupon->reserved_count - 1);
-                    $coupon->save();
-                }
-
-                CouponRedemption::where('order_id', $order->id)
-                    ->where('status', 'reserved')
-                    ->update(['status' => 'released']);
-            }
-
-            OrderStatusHistory::create([
-                'order_id' => $order->id,
-                'user_id' => $userId,
-                'from_status' => $fromStatus,
-                'status' => 'cancelled',
-                'note' => $reason,
-                'created_at' => now(),
-            ]);
-        });
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            });
+        } catch (HttpException $e) {
             return response()->json([
                 'message' => $e->getMessage(),
                 'code' => $e->getStatusCode() === 409 && str_contains($e->getMessage(), 'đã được hủy') ? 'ALREADY_CANCELLED' : 'STATE_CONFLICT',
@@ -334,7 +337,7 @@ class OrderController extends Controller
         }
 
         if ($idempotencyKey) {
-            $cached = \Illuminate\Support\Facades\Cache::get("idempotency_order:{$idempotencyKey}");
+            $cached = Cache::get("idempotency_order:{$idempotencyKey}");
             $payloadHash = md5(json_encode($request->except(['customer_note'])));
             if ($cached) {
                 if ($cached['payload_hash'] !== $payloadHash) {
@@ -343,6 +346,7 @@ class OrderController extends Controller
                         'code' => 'IDEMPOTENCY_KEY_REUSED',
                     ], 422);
                 }
+
                 return response()->json($cached['response'], 201);
             }
         }
@@ -517,7 +521,7 @@ class OrderController extends Controller
 
                 if ($inventory->available_quantity < (int) $cartItem->quantity) {
                     if ($inventory->available_quantity <= 0) {
-                        throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                        throw new HttpResponseException(response()->json([
                             'message' => "Sản phẩm {$variant->sku} đã hết hàng trong kho.",
                             'code' => 'OUT_OF_STOCK',
                             'sku' => $variant->sku,
@@ -636,7 +640,7 @@ class OrderController extends Controller
                     ->first();
 
                 if (! $coupon) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    throw new HttpResponseException(response()->json([
                         'message' => 'Mã giảm giá không tồn tại.',
                         'code' => 'COUPON_NOT_FOUND',
                         'errors' => ['coupon_code' => ['COUPON_NOT_FOUND: Mã giảm giá không tồn tại.']],
@@ -644,7 +648,7 @@ class OrderController extends Controller
                 }
 
                 if (! $coupon->is_active) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    throw new HttpResponseException(response()->json([
                         'message' => 'Mã giảm giá hiện đang bị vô hiệu hóa.',
                         'code' => 'COUPON_INACTIVE',
                         'errors' => ['coupon_code' => ['COUPON_INACTIVE: Mã giảm giá hiện đang bị vô hiệu hóa.']],
@@ -653,7 +657,7 @@ class OrderController extends Controller
 
                 $now = now();
                 if ($coupon->start_at && $now->lt($coupon->start_at)) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    throw new HttpResponseException(response()->json([
                         'message' => 'Mã giảm giá chưa đến thời gian áp dụng.',
                         'code' => 'COUPON_NOT_STARTED',
                         'errors' => ['coupon_code' => ['COUPON_NOT_STARTED: Mã giảm giá chưa đến thời gian áp dụng.']],
@@ -661,7 +665,7 @@ class OrderController extends Controller
                 }
 
                 if ($coupon->end_at && $now->gte($coupon->end_at)) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    throw new HttpResponseException(response()->json([
                         'message' => 'Mã giảm giá đã hết hạn sử dụng.',
                         'code' => 'COUPON_EXPIRED',
                         'errors' => ['coupon_code' => ['COUPON_EXPIRED: Mã giảm giá đã hết hạn sử dụng.']],
@@ -669,7 +673,7 @@ class OrderController extends Controller
                 }
 
                 if ($coupon->usage_limit !== null && (($coupon->used_count + $coupon->reserved_count) >= $coupon->usage_limit)) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    throw new HttpResponseException(response()->json([
                         'message' => 'Mã giảm giá đã hết lượt sử dụng.',
                         'code' => 'COUPON_EXHAUSTED',
                         'errors' => ['coupon_code' => ['COUPON_EXHAUSTED: Mã giảm giá đã hết lượt sử dụng.']],
@@ -677,7 +681,7 @@ class OrderController extends Controller
                 }
 
                 if ($this->couponRules->customerLimitReached($coupon, (int) $userId)) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    throw new HttpResponseException(response()->json([
                         'message' => 'Bạn đã sử dụng hết lượt áp dụng mã giảm giá này.',
                         'code' => 'COUPON_USER_LIMIT',
                         'errors' => ['coupon_code' => ['COUPON_USER_LIMIT: Bạn đã sử dụng hết lượt áp dụng mã giảm giá này.']],
@@ -694,7 +698,7 @@ class OrderController extends Controller
                 );
 
                 if ($eligibleSubtotal <= 0) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    throw new HttpResponseException(response()->json([
                         'message' => 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.',
                         'code' => 'COUPON_NOT_APPLICABLE',
                         'errors' => ['coupon_code' => ['COUPON_NOT_APPLICABLE: Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.']],
@@ -702,7 +706,7 @@ class OrderController extends Controller
                 }
 
                 if ($eligibleSubtotal < (float) $coupon->min_order_amount) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    throw new HttpResponseException(response()->json([
                         'message' => 'Giá trị đơn hàng chưa đạt mức tối thiểu '.number_format((float) $coupon->min_order_amount).' VND để áp dụng mã.',
                         'code' => 'COUPON_MIN_ORDER_NOT_MET',
                         'errors' => ['coupon_code' => ['COUPON_MIN_ORDER_NOT_MET: Giá trị đơn hàng chưa đạt mức tối thiểu '.number_format((float) $coupon->min_order_amount).' VND để áp dụng mã.']],
@@ -744,7 +748,7 @@ class OrderController extends Controller
                         'is_flash_sale' => $item['flash_sale_item'] !== null,
                     ])->all();
 
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                    throw new HttpResponseException(response()->json([
                         'message' => 'Giá sản phẩm hoặc tổng tiền đơn hàng đã thay đổi.',
                         'code' => 'PRICE_CHANGED',
                         'reason' => $reason,
@@ -875,7 +879,7 @@ class OrderController extends Controller
         $order->load(['items.variant.product', 'statusHistories']);
 
         if ($idempotencyKey) {
-            \Illuminate\Support\Facades\Cache::put("idempotency_order:{$idempotencyKey}", [
+            Cache::put("idempotency_order:{$idempotencyKey}", [
                 'payload_hash' => $payloadHash,
                 'order_id' => $order->id,
                 'response' => [

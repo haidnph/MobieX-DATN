@@ -17,6 +17,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class SlowMovingAndFlashSaleAdminTest extends TestCase
@@ -24,10 +25,15 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private User $customer;
+
     private User $shipper;
+
     private Category $category;
+
     private Brand $brand;
+
     private ShippingMethod $shippingMethod;
 
     protected function setUp(): void
@@ -73,10 +79,10 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
             'brand_id' => $this->brand->id,
             'product_type' => 'phone',
             'name' => $name,
-            'slug' => strtolower(str_replace(' ', '-', $name)) . '-' . uniqid(),
+            'slug' => strtolower(str_replace(' ', '-', $name)).'-'.uniqid(),
             'status' => $status,
         ]);
-        \Illuminate\Support\Facades\DB::table('products')->where('id', $product->id)->update([
+        DB::table('products')->where('id', $product->id)->update([
             'created_at' => now()->subDays($createdDaysAgo),
             'updated_at' => now()->subDays($createdDaysAgo),
         ]);
@@ -84,12 +90,12 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
         $variant = ProductVariant::create([
             'product_id' => $product->id,
             'sku' => $sku,
-            'name' => $name . ' 128GB',
+            'name' => $name.' 128GB',
             'price' => $price,
             'status' => $status,
             'is_active' => $isVariantActive,
         ]);
-        \Illuminate\Support\Facades\DB::table('product_variants')->where('id', $variant->id)->update([
+        DB::table('product_variants')->where('id', $variant->id)->update([
             'created_at' => now()->subDays($createdDaysAgo),
             'updated_at' => now()->subDays($createdDaysAgo),
         ]);
@@ -137,7 +143,7 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
             'subtotal' => 5000000,
             'total_amount' => 5000000,
         ]);
-        \Illuminate\Support\Facades\DB::table('orders')->where('id', $orderB->id)->update([
+        DB::table('orders')->where('id', $orderB->id)->update([
             'created_at' => now()->subDays(5),
             'updated_at' => now()->subDays(5),
         ]);
@@ -201,7 +207,7 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
             'reference_id' => 1,
             'idempotency_key' => 'import_test_key_1',
         ]);
-        \Illuminate\Support\Facades\DB::table('inventory_transactions')->where('id', $tx->id)->update([
+        DB::table('inventory_transactions')->where('id', $tx->id)->update([
             'created_at' => now()->subDays(40),
         ]);
 

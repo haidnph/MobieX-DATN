@@ -16,7 +16,6 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ShippingMethod;
 use App\Models\User;
-use Carbon\Carbon;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -26,12 +25,19 @@ class FlashSaleCouponRulesTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private User $customer;
+
     private ShippingMethod $shippingMethod;
+
     private ProductVariant $variantNormalA;
+
     private ProductVariant $variantNormalB;
+
     private ProductVariant $variantFlashSale;
+
     private FlashSale $flashSale;
+
     private FlashSaleItem $flashSaleItem;
 
     protected function setUp(): void
@@ -155,8 +161,9 @@ class FlashSaleCouponRulesTest extends TestCase
     private function createCoupon(array $overrides = []): Coupon
     {
         static $seq = 1;
+
         return Coupon::create(array_merge([
-            'code' => 'COUPON' . ($seq++),
+            'code' => 'COUPON'.($seq++),
             'name' => 'Mã giảm giá kiểm thử',
             'discount_type' => 'percent',
             'discount_value' => 10,

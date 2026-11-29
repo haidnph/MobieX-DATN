@@ -38,6 +38,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Auth\TokenRefreshController;
 use App\Http\Controllers\Catalog\AttributeController;
 use App\Http\Controllers\Catalog\AttributeValueController;
 use App\Http\Controllers\Catalog\BrandController;
@@ -85,7 +86,7 @@ Route::middleware('auth:sanctum')->post(
 
 Route::middleware('auth:sanctum')->post(
     '/auth/refresh',
-    \App\Http\Controllers\Auth\TokenRefreshController::class
+    TokenRefreshController::class
 )->name('api.auth.refresh');
 
 Route::middleware([

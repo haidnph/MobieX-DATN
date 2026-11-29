@@ -7,8 +7,6 @@ use App\Models\Category;
 use App\Models\Inventory;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\OrderAssignmentHistory;
-use App\Models\OrderRecipientHistory;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ShippingMethod;
@@ -22,10 +20,15 @@ class OrderShipperAssignmentTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private User $shipper1;
+
     private User $shipper2;
+
     private User $customer;
+
     private ShippingMethod $shippingMethod;
+
     private ProductVariant $variant;
 
     protected function setUp(): void

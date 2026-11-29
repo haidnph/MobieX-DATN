@@ -7,8 +7,6 @@ use App\Models\Category;
 use App\Models\FlashSale;
 use App\Models\FlashSaleItem;
 use App\Models\Inventory;
-use App\Models\Order;
-use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ShippingMethod;
@@ -25,10 +23,15 @@ class FlashSalePriceSyncTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private User $customer1;
+
     private User $customer2;
+
     private Category $category;
+
     private Brand $brand;
+
     private ShippingMethod $shippingMethod;
 
     protected function setUp(): void
@@ -75,14 +78,14 @@ class FlashSalePriceSyncTest extends TestCase
             'brand_id' => $this->brand->id,
             'product_type' => 'phone',
             'name' => $name,
-            'slug' => strtolower(str_replace(' ', '-', $name)) . '-' . uniqid(),
+            'slug' => strtolower(str_replace(' ', '-', $name)).'-'.uniqid(),
             'status' => 'active',
         ]);
 
         $variant = ProductVariant::create([
             'product_id' => $product->id,
             'sku' => $sku,
-            'name' => $name . ' 128GB',
+            'name' => $name.' 128GB',
             'price' => $price,
             'is_active' => true,
         ]);

@@ -8,6 +8,7 @@ use App\Models\FlashSaleItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\HomepageService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -115,6 +116,7 @@ class AdminFlashSaleController extends Controller
         $paginator->getCollection()->transform(function (Product $product) use ($imports, $minStock) {
             $activeVariants = $product->variants->filter(function ($v) use ($minStock) {
                 $avail = (int) ($v->inventory?->available_quantity ?? 0);
+
                 return $avail >= $minStock;
             });
 
@@ -269,7 +271,7 @@ class AdminFlashSaleController extends Controller
                     foreach ($items as $itm) {
                         $vid = (int) $itm['product_variant_id'];
                         if (! $existingItems->has($vid)) {
-                            throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                            throw new HttpResponseException(response()->json([
                                 'message' => 'Không thể thêm hoặc đổi biến thể mới khi chiến dịch đã có đơn hoặc đang chạy.',
                                 'code' => 'FS_RUNNING_LOCKED',
                                 'errors' => ['items' => ['FS_RUNNING_LOCKED: Không thể thêm biến thể mới khi chiến dịch đang chạy.']],
@@ -280,7 +282,7 @@ class AdminFlashSaleController extends Controller
 
                         // 1. Đổi giá sale bị chặn 422 FS_RUNNING_LOCKED
                         if (isset($itm['sale_price']) && (float) $itm['sale_price'] !== (float) $exist->sale_price) {
-                            throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                            throw new HttpResponseException(response()->json([
                                 'message' => 'Không thể đổi giá Flash Sale khi chiến dịch đang chạy (TC-09.07).',
                                 'code' => 'FS_RUNNING_LOCKED',
                                 'errors' => ['sale_price' => ['FS_RUNNING_LOCKED: Không thể đổi giá Flash Sale khi chiến dịch đang chạy.']],
@@ -293,7 +295,7 @@ class AdminFlashSaleController extends Controller
                             $soldQty = (int) $exist->quantity_sold;
                             $oldLimit = (int) $exist->quantity_limit;
                             if ($newLimit < $soldQty || $newLimit < $oldLimit || $newLimit <= 0) {
-                                throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                                throw new HttpResponseException(response()->json([
                                     'message' => 'Không thể giảm số lượng Flash Sale khi chiến dịch đang chạy (TC-09.07).',
                                     'code' => 'FS_RUNNING_LOCKED',
                                     'errors' => ['quantity_limit' => ['FS_RUNNING_LOCKED: Không thể giảm số lượng Flash Sale khi chiến dịch đang chạy.']],
@@ -466,7 +468,7 @@ class AdminFlashSaleController extends Controller
             $variant = $variants->get((int) $item['product_variant_id']);
 
             if (! $variant || ! $variant->is_active || $variant->product?->status !== 'active') {
-                throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                throw new HttpResponseException(response()->json([
                     'message' => 'Sản phẩm hoặc biến thể này không còn kinh doanh (TC-09.03).',
                     'code' => 'INACTIVE_PRODUCT',
                     'errors' => ["items.{$index}.product_variant_id" => ['INACTIVE_PRODUCT: Sản phẩm hoặc biến thể này không còn kinh doanh.']],
@@ -476,7 +478,7 @@ class AdminFlashSaleController extends Controller
             $inventory = $variant->inventory;
             $availableStock = (int) ($inventory?->available_quantity ?? 0);
             if ($availableStock <= 0) {
-                throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                throw new HttpResponseException(response()->json([
                     'message' => 'Sản phẩm này đã hết hàng trong kho (TC-09.03).',
                     'code' => 'OUT_OF_STOCK',
                     'errors' => ["items.{$index}.product_variant_id" => ['OUT_OF_STOCK: Sản phẩm này đã hết hàng trong kho.']],
@@ -526,7 +528,7 @@ class AdminFlashSaleController extends Controller
                 ->exists();
 
             if ($overlappingCampaign) {
-                throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                throw new HttpResponseException(response()->json([
                     'message' => 'Phiên bản này đã thuộc một chiến dịch Flash Sale có thời gian giao nhau (TC-09.05).',
                     'code' => 'FS_OVERLAP',
                     'errors' => ["items.{$index}.product_variant_id" => ['FS_OVERLAP: Phiên bản này đã thuộc một chiến dịch Flash Sale có thời gian giao nhau.']],

@@ -60,7 +60,7 @@ class DashboardUnifiedTimeFilterTest extends TestCase
         $delUtc = Carbon::parse($deliveredAtVn, 'Asia/Ho_Chi_Minh')->setTimezone('UTC')->format('Y-m-d H:i:s');
         $order = Order::create([
             'user_id' => $this->regularUser->id,
-            'order_code' => 'MX-ORD-' . uniqid(),
+            'order_code' => 'MX-ORD-'.uniqid(),
             'shipping_method_id' => $this->shippingMethod->id,
             'shipping_method_code' => $this->shippingMethod->code,
             'shipping_method_name' => $this->shippingMethod->name,

@@ -191,12 +191,32 @@ class AttributeValueController extends Controller
                             ->exists();
 
                         if ($hasVariantReferences) {
-                            $hasActiveVariants = $connection->table('product_variants')
-                                ->join($variantPivotTable, 'product_variants.id', '=', $variantPivotTable . '.product_variant_id')
-                                ->where($variantPivotTable . '.attribute_value_id', $lockedValue->getKey())
-                                ->where('product_variants.is_active', true)
-                                ->whereNull('product_variants.deleted_at')
-                                ->exists();
+                            $variantForeignKey = $schema->hasColumn($variantPivotTable, 'product_variant_id')
+                                ? 'product_variant_id'
+                                : ($schema->hasColumn($variantPivotTable, 'variant_id') ? 'variant_id' : null);
+
+                            $hasActiveVariants = true;
+                            if ($variantForeignKey && $schema->hasTable('product_variants')) {
+                                $hasInactiveOnly = $connection->table('product_variants')
+                                    ->join($variantPivotTable, 'product_variants.id', '=', $variantPivotTable.'.'.$variantForeignKey)
+                                    ->where($variantPivotTable.'.attribute_value_id', $lockedValue->getKey())
+                                    ->where(function ($query) {
+                                        $query->where('product_variants.is_active', false)
+                                            ->orWhereNotNull('product_variants.deleted_at');
+                                    })
+                                    ->exists();
+
+                                $hasAnyActive = $connection->table('product_variants')
+                                    ->join($variantPivotTable, 'product_variants.id', '=', $variantPivotTable.'.'.$variantForeignKey)
+                                    ->where($variantPivotTable.'.attribute_value_id', $lockedValue->getKey())
+                                    ->where('product_variants.is_active', true)
+                                    ->whereNull('product_variants.deleted_at')
+                                    ->exists();
+
+                                if (! $hasAnyActive && $hasInactiveOnly) {
+                                    $hasActiveVariants = false;
+                                }
+                            }
 
                             if ($hasActiveVariants) {
                                 return [

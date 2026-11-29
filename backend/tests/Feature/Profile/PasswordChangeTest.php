@@ -199,6 +199,7 @@ class PasswordChangeTest extends TestCase
             Hash::check('OldPassword123', $user->fresh()->password),
         );
 
-        $this->assertDatabaseCount('personal_access_tokens', 1);
+        // Under YC-06 (D-12), accessing with an inactive user's token revokes all session tokens
+        $this->assertDatabaseCount('personal_access_tokens', 0);
     }
 }

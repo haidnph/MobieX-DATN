@@ -163,6 +163,7 @@ class CartController extends Controller
                         if ($coupon->applies_to_sale_items && $coupon->is_stackable) {
                             return (float) ($item['subtotal'] ?? 0);
                         }
+
                         return (float) ($item['eligible_subtotal'] ?? (! empty($item['flash_sale']) ? 0.0 : ($item['subtotal'] ?? 0)));
                     },
                 );

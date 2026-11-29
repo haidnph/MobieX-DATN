@@ -27,6 +27,7 @@ class GeoController extends Controller
         // Phục vụ test offline / mock nếu có header hoặc query param mock
         if ($request->has('mock_error')) {
             $errorCode = (int) $request->input('mock_error', 502);
+
             return response()->json([
                 'status' => false,
                 'code' => 'GEO_SERVICE_UNAVAILABLE',
@@ -89,7 +90,7 @@ class GeoController extends Controller
                 'data' => $formatted,
             ], 200);
         } catch (Exception $e) {
-            Log::warning('Geocoding search service error: ' . $e->getMessage());
+            Log::warning('Geocoding search service error: '.$e->getMessage());
 
             return response()->json([
                 'status' => false,
@@ -121,6 +122,7 @@ class GeoController extends Controller
 
         if ($request->has('mock_error')) {
             $errorCode = (int) $request->input('mock_error', 502);
+
             return response()->json([
                 'status' => false,
                 'code' => 'GEO_SERVICE_UNAVAILABLE',
@@ -176,7 +178,7 @@ class GeoController extends Controller
                 ],
             ], 200);
         } catch (Exception $e) {
-            Log::warning('Geocoding reverse service error: ' . $e->getMessage());
+            Log::warning('Geocoding reverse service error: '.$e->getMessage());
 
             return response()->json([
                 'status' => false,

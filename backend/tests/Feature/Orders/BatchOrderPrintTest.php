@@ -21,9 +21,13 @@ class BatchOrderPrintTest extends TestCase
     use RefreshDatabase;
 
     protected User $admin;
+
     protected User $regularUser;
+
     protected User $shipperUser;
+
     protected ProductVariant $variant;
+
     protected ShippingMethod $shippingMethod;
 
     protected function setUp(): void
@@ -90,16 +94,16 @@ class BatchOrderPrintTest extends TestCase
         $seq++;
 
         $order = Order::create(array_merge([
-            'order_code' => 'ORD-' . $seq,
+            'order_code' => 'ORD-'.$seq,
             'user_id' => $this->regularUser->id,
             'shipping_method_id' => $this->shippingMethod->id,
             'shipping_method_code' => 'EXPRESS_VN',
             'shipping_method_name' => 'Hỏa tốc nội thành',
-            'shipping_name' => 'Nguyễn Văn ' . $seq,
+            'shipping_name' => 'Nguyễn Văn '.$seq,
             'shipping_phone' => '0987654321',
-            'recipient_name' => 'Người nhận ' . $seq,
+            'recipient_name' => 'Người nhận '.$seq,
             'recipient_phone' => '0912345678',
-            'shipping_address_line' => '123 Đường Số ' . $seq,
+            'shipping_address_line' => '123 Đường Số '.$seq,
             'shipping_ward_code' => '26734',
             'shipping_ward_name' => 'Phường Bến Nghé',
             'shipping_province_code' => '79',
@@ -201,30 +205,30 @@ class BatchOrderPrintTest extends TestCase
         $longNote = str_repeat('Ghi chú giao hàng cẩn thận không vỡ kính. ', 20);
 
         $order = $this->createOrder([
-            'recipient_name' => $vietnameseName . ' ' . $maliciousScript,
-            'shipping_name' => $vietnameseName . ' ' . $maliciousScript,
-            'customer_note' => $longNote . ' ' . $maliciousImg,
+            'recipient_name' => $vietnameseName.' '.$maliciousScript,
+            'shipping_name' => $vietnameseName.' '.$maliciousScript,
+            'customer_note' => $longNote.' '.$maliciousImg,
         ]);
 
         // Add 30 items
         for ($i = 2; $i <= 30; $i++) {
             $v = ProductVariant::create([
                 'product_id' => $this->variant->product_id,
-                'sku' => 'SKU-TEST-' . $i,
+                'sku' => 'SKU-TEST-'.$i,
                 'price' => 1000000,
-                'option_signature' => 'sig-' . $i,
+                'option_signature' => 'sig-'.$i,
                 'is_active' => true,
             ]);
             OrderItem::create([
                 'order_id' => $order->id,
                 'product_id' => $this->variant->product_id,
                 'product_variant_id' => $v->id,
-                'product_name' => 'Sản phẩm thử nghiệm dòng thứ ' . $i,
-                'product_name_snapshot' => 'Sản phẩm thử nghiệm dòng thứ ' . $i . ' với độ dài tiêu đề dài hơn một trăm ký tự nhằm kiểm thử hiển thị phiếu in không bị tràn lề',
-                'variant_name' => 'Phiên bản tiêu chuẩn ' . $i,
-                'variant_name_snapshot' => 'Phiên bản tiêu chuẩn ' . $i,
-                'sku' => 'SKU-TEST-' . $i,
-                'sku_snapshot' => 'SKU-TEST-' . $i,
+                'product_name' => 'Sản phẩm thử nghiệm dòng thứ '.$i,
+                'product_name_snapshot' => 'Sản phẩm thử nghiệm dòng thứ '.$i.' với độ dài tiêu đề dài hơn một trăm ký tự nhằm kiểm thử hiển thị phiếu in không bị tràn lề',
+                'variant_name' => 'Phiên bản tiêu chuẩn '.$i,
+                'variant_name_snapshot' => 'Phiên bản tiêu chuẩn '.$i,
+                'sku' => 'SKU-TEST-'.$i,
+                'sku_snapshot' => 'SKU-TEST-'.$i,
                 'quantity' => 1,
                 'price' => 1000000,
             ]);
@@ -243,7 +247,7 @@ class BatchOrderPrintTest extends TestCase
 
         // Test HTML preview strictly escapes malicious scripts
         $htmlResponse = $this->actingAs($this->admin, 'sanctum')
-            ->get('/api/admin/orders/batch-print?order_ids=' . $order->id . '&format=html');
+            ->get('/api/admin/orders/batch-print?order_ids='.$order->id.'&format=html');
 
         $htmlResponse->assertStatus(200);
         $htmlContent = $htmlResponse->getContent();

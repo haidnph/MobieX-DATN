@@ -153,6 +153,7 @@ class VietnamAdministrativeService
 
         if (! $isValidCity) {
             $errors['city'] = 'Tỉnh / Thành phố không hợp lệ hoặc không thuộc Việt Nam.';
+
             return $errors;
         }
 

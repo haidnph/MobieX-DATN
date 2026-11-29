@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AttributeValue;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\FlashSaleItem;
@@ -20,7 +21,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use App\Models\AttributeValue;
 
 class ProductController extends Controller
 {
@@ -53,7 +53,7 @@ class ProductController extends Controller
         $suffix = 1;
 
         while (ProductVariant::where('sku', $sku)->exists()) {
-            $sku = $baseSku . '-' . $suffix;
+            $sku = $baseSku.'-'.$suffix;
             $suffix++;
         }
 
@@ -86,13 +86,14 @@ class ProductController extends Controller
         $suffix = 1;
 
         while (ProductVariant::where('sku', $sku)->exists()) {
-            $ending = '-' . $suffix;
-            $sku = substr($baseSku, 0, 50 - strlen($ending)) . $ending;
+            $ending = '-'.$suffix;
+            $sku = substr($baseSku, 0, 50 - strlen($ending)).$ending;
             $suffix++;
         }
 
         return $sku;
     }
+
     /**
      * Xác định sản phẩm có thuộc nhóm phụ kiện hay không.
      */
@@ -156,7 +157,7 @@ class ProductController extends Controller
             'unit_cost' => $variant->cost_price,
             'reference_type' => 'product_update',
             'reference_id' => $productId,
-            'idempotency_key' => 'tx_' . (string) Str::uuid(),
+            'idempotency_key' => 'tx_'.(string) Str::uuid(),
             'note' => $note,
         ]);
     }
@@ -173,7 +174,7 @@ class ProductController extends Controller
         $effectiveTerm = $intent->modelAlias ?: ($intent->normalizedQuery ?: $keyword);
         $cleanLower = mb_strtolower($effectiveTerm, 'UTF-8');
         $slugKeyword = Str::slug($effectiveTerm);
-        $tokens = ! empty($intent->searchTokens) ? $intent->searchTokens : array_filter(preg_split('/\s+/', $effectiveTerm), fn($t) => mb_strlen($t) > 0);
+        $tokens = ! empty($intent->searchTokens) ? $intent->searchTokens : array_filter(preg_split('/\s+/', $effectiveTerm), fn ($t) => mb_strlen($t) > 0);
 
         // 1. Gợi ý thương hiệu trùng khớp (kể cả brand từ intent)
         $brandQuery = Brand::query()->where('is_active', true);
@@ -190,7 +191,7 @@ class ProductController extends Controller
             });
         }
         $brands = $brandQuery
-            ->withCount(['products' => fn($pq) => $pq->whereIn('status', ['active', 'out_of_stock'])])
+            ->withCount(['products' => fn ($pq) => $pq->whereIn('status', ['active', 'out_of_stock'])])
             ->limit(3)
             ->get(['id', 'name', 'slug', 'logo_path']);
 
@@ -209,7 +210,7 @@ class ProductController extends Controller
             });
         }
         $categories = $categoryQuery
-            ->withCount(['products' => fn($pq) => $pq->whereIn('status', ['active', 'out_of_stock'])])
+            ->withCount(['products' => fn ($pq) => $pq->whereIn('status', ['active', 'out_of_stock'])])
             ->limit(3)
             ->get(['id', 'name', 'slug', 'parent_id']);
 
@@ -233,9 +234,9 @@ class ProductController extends Controller
                     $phraseQuery->where('products.name', 'like', "%{$effectiveTerm}%")
                         ->orWhere('products.slug', 'like', "%{$effectiveTerm}%")
                         ->orWhere('products.description', 'like', "%{$effectiveTerm}%")
-                        ->orWhereHas('brand', fn($b) => $b->where('name', 'like', "%{$effectiveTerm}%"))
-                        ->orWhereHas('category', fn($c) => $c->where('name', 'like', "%{$effectiveTerm}%"))
-                        ->orWhereHas('variants', fn($v) => $v->where('sku', 'like', "%{$effectiveTerm}%"));
+                        ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', "%{$effectiveTerm}%"))
+                        ->orWhereHas('category', fn ($c) => $c->where('name', 'like', "%{$effectiveTerm}%"))
+                        ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$effectiveTerm}%"));
 
                     if ($keyword !== $effectiveTerm) {
                         $phraseQuery->orWhere('products.name', 'like', "%{$keyword}%");
@@ -253,9 +254,9 @@ class ProductController extends Controller
                                 $q->where('products.name', 'like', "%{$token}%")
                                     ->orWhere('products.description', 'like', "%{$token}%")
                                     ->orWhere('products.slug', 'like', "%{$tokenSlug}%")
-                                    ->orWhereHas('brand', fn($b) => $b->where('name', 'like', "%{$token}%"))
-                                    ->orWhereHas('category', fn($c) => $c->where('name', 'like', "%{$token}%"))
-                                    ->orWhereHas('variants', fn($v) => $v->where('sku', 'like', "%{$token}%"));
+                                    ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', "%{$token}%"))
+                                    ->orWhereHas('category', fn ($c) => $c->where('name', 'like', "%{$token}%"))
+                                    ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$token}%"));
 
                                 if ($tokenSlug && $tokenSlug !== $token) {
                                     $q->orWhere('products.slug', 'like', "%{$tokenSlug}%");
@@ -275,8 +276,8 @@ class ProductController extends Controller
             ->with([
                 'brand:id,name,slug',
                 'category:id,name,slug',
-                'images' => fn($iq) => $iq->select('id', 'product_id', 'image_path', 'is_primary')->orderBy('sort_order'),
-                'variants' => fn($vq) => $vq
+                'images' => fn ($iq) => $iq->select('id', 'product_id', 'image_path', 'is_primary')->orderBy('sort_order'),
+                'variants' => fn ($vq) => $vq
                     ->where('is_active', true)
                     ->select('id', 'product_id', 'price', 'compare_price', 'is_active'),
             ])
@@ -364,7 +365,7 @@ class ProductController extends Controller
         $query = Product::whereIn('status', ['active', 'out_of_stock'])->with([
             'brand',
             'category',
-            'variants' => fn($variantQuery) => $variantQuery->where('is_active', true),
+            'variants' => fn ($variantQuery) => $variantQuery->where('is_active', true),
             'variants.inventory',
             'variants.attributeValues.attribute',
             'images',
@@ -381,7 +382,7 @@ class ProductController extends Controller
             $intent = $parser->parse($rawKeyword);
 
             $effectiveTerm = $intent->modelAlias ?: ($intent->normalizedQuery ?: '');
-            $tokens = ! empty($intent->searchTokens) ? $intent->searchTokens : array_filter(preg_split('/\s+/', $effectiveTerm), fn($t) => mb_strlen($t) > 0);
+            $tokens = ! empty($intent->searchTokens) ? $intent->searchTokens : array_filter(preg_split('/\s+/', $effectiveTerm), fn ($t) => mb_strlen($t) > 0);
             $slugKeyword = Str::slug($effectiveTerm);
 
             if ($effectiveTerm !== '') {
@@ -391,9 +392,9 @@ class ProductController extends Controller
                         $phraseQuery->where('products.name', 'like', "%{$effectiveTerm}%")
                             ->orWhere('products.slug', 'like', "%{$effectiveTerm}%")
                             ->orWhere('products.description', 'like', "%{$effectiveTerm}%")
-                            ->orWhereHas('brand', fn($b) => $b->where('name', 'like', "%{$effectiveTerm}%"))
-                            ->orWhereHas('category', fn($c) => $c->where('name', 'like', "%{$effectiveTerm}%"))
-                            ->orWhereHas('variants', fn($v) => $v->where('sku', 'like', "%{$effectiveTerm}%"));
+                            ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', "%{$effectiveTerm}%"))
+                            ->orWhereHas('category', fn ($c) => $c->where('name', 'like', "%{$effectiveTerm}%"))
+                            ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$effectiveTerm}%"));
 
                         if ($rawKeyword !== $effectiveTerm) {
                             $phraseQuery->orWhere('products.name', 'like', "%{$rawKeyword}%");
@@ -412,9 +413,9 @@ class ProductController extends Controller
                                     $q->where('products.name', 'like', "%{$token}%")
                                         ->orWhere('products.description', 'like', "%{$token}%")
                                         ->orWhere('products.slug', 'like', "%{$tokenSlug}%")
-                                        ->orWhereHas('brand', fn($b) => $b->where('name', 'like', "%{$token}%"))
-                                        ->orWhereHas('category', fn($c) => $c->where('name', 'like', "%{$token}%"))
-                                        ->orWhereHas('variants', fn($v) => $v->where('sku', 'like', "%{$token}%"));
+                                        ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', "%{$token}%"))
+                                        ->orWhereHas('category', fn ($c) => $c->where('name', 'like', "%{$token}%"))
+                                        ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$token}%"));
 
                                     if ($tokenSlug && $tokenSlug !== $token) {
                                         $q->orWhere('products.slug', 'like', "%{$tokenSlug}%");
@@ -459,7 +460,7 @@ class ProductController extends Controller
                 $minBattery = (int) $intent->specs['battery_min'];
                 $query->where(function ($bq) use ($minBattery) {
                     $bq->whereHas('specifications', function ($sq) use ($minBattery) {
-                        $sq->whereHas('definition', fn($dq) => $dq->where('code', 'battery_capacity'))
+                        $sq->whereHas('definition', fn ($dq) => $dq->where('code', 'battery_capacity'))
                             ->where('numeric_value', '>=', $minBattery);
                     })->orWhere('products.description', 'like', '%pin%');
                 });
@@ -470,7 +471,7 @@ class ProductController extends Controller
                 $watt = (int) $intent->specs['charging_wattage'];
                 $query->where(function ($wq) use ($watt) {
                     $wq->whereHas('specifications', function ($sq) use ($watt) {
-                        $sq->whereHas('definition', fn($dq) => $dq->where('code', 'charging_power'))
+                        $sq->whereHas('definition', fn ($dq) => $dq->where('code', 'charging_power'))
                             ->where('numeric_value', '>=', $watt);
                     })
                         ->orWhere('products.name', 'like', "%{$watt}W%")
@@ -485,7 +486,7 @@ class ProductController extends Controller
                 $hz = (int) $intent->specs['refresh_rate'];
                 $query->where(function ($hq) use ($hz) {
                     $hq->whereHas('specifications', function ($sq) use ($hz) {
-                        $sq->whereHas('definition', fn($dq) => $dq->where('code', 'display_resolution'))
+                        $sq->whereHas('definition', fn ($dq) => $dq->where('code', 'display_resolution'))
                             ->where('value_text', 'like', "%{$hz}Hz%");
                     })
                         ->orWhere('products.name', 'like', "%{$hz}Hz%")
@@ -498,7 +499,7 @@ class ProductController extends Controller
                 $chip = $intent->specs['chipset'];
                 $query->where(function ($cq) use ($chip) {
                     $cq->whereHas('specifications', function ($sq) use ($chip) {
-                        $sq->whereHas('definition', fn($dq) => $dq->where('code', 'chipset'))
+                        $sq->whereHas('definition', fn ($dq) => $dq->where('code', 'chipset'))
                             ->where('value_text', 'like', "%{$chip}%");
                     })
                         ->orWhere('products.name', 'like', "%{$chip}%")
@@ -511,7 +512,7 @@ class ProductController extends Controller
                 $conn = $intent->specs['connector_type'];
                 $query->where(function ($cq) use ($conn) {
                     $cq->whereHas('specifications', function ($sq) use ($conn) {
-                        $sq->whereHas('definition', fn($dq) => $dq->where('code', 'connector_type'))
+                        $sq->whereHas('definition', fn ($dq) => $dq->where('code', 'connector_type'))
                             ->where('value_text', 'like', "%{$conn}%");
                     })
                         ->orWhere('products.name', 'like', "%{$conn}%")
@@ -524,7 +525,7 @@ class ProductController extends Controller
                 $len = $intent->specs['cable_length'];
                 $query->where(function ($lq) use ($len) {
                     $lq->whereHas('specifications', function ($sq) use ($len) {
-                        $sq->whereHas('definition', fn($dq) => $dq->where('code', 'cable_length'))
+                        $sq->whereHas('definition', fn ($dq) => $dq->where('code', 'cable_length'))
                             ->where('numeric_value', '>=', $len);
                     })
                         ->orWhere('products.name', 'like', "%{$len}m%")
@@ -560,7 +561,7 @@ class ProductController extends Controller
                         ->orWhere('products.name', 'like', '%ultra%')
                         ->orWhere('products.description', 'like', '%camera%')
                         ->orWhere('products.description', 'like', '%chụp ảnh%')
-                        ->orWhereHas('specifications', fn($sq) => $sq->whereHas('definition', fn($d) => $d->whereIn('code', ['rear_camera', 'front_camera'])));
+                        ->orWhereHas('specifications', fn ($sq) => $sq->whereHas('definition', fn ($d) => $d->whereIn('code', ['rear_camera', 'front_camera'])));
                 });
             }
         }
@@ -792,13 +793,13 @@ class ProductController extends Controller
             'category',
             'images',
             'specifications.definition',
-            'variants' => fn($variantQuery) => $variantQuery->where('is_active', true),
+            'variants' => fn ($variantQuery) => $variantQuery->where('is_active', true),
             'variants.inventory',
             'variants.attributeValues.attribute',
         ])->whereIn('id', $ids)->get();
 
         $groups = $products
-            ->map(fn(Product $product) => $comparison->groupForCategory($product->category_id))
+            ->map(fn (Product $product) => $comparison->groupForCategory($product->category_id))
             ->unique()
             ->values();
 
@@ -919,7 +920,7 @@ class ProductController extends Controller
                 'category',
                 'images',
                 'specifications.definition',
-                'variants' => fn($variantQuery) => $variantQuery->where('is_active', true),
+                'variants' => fn ($variantQuery) => $variantQuery->where('is_active', true),
                 'variants.inventory',
                 'variants.images',
                 'variants.attributeValues.attribute',
@@ -991,6 +992,7 @@ class ProductController extends Controller
                 $saleItem = $saleItems->get($variant->id);
                 if (! $saleItem || (float) $saleItem->sale_price >= (float) $variant->price) {
                     $variant->setAttribute('final_price', (float) $variant->price);
+
                     continue;
                 }
 
@@ -1000,6 +1002,7 @@ class ProductController extends Controller
 
                 if ($remainingQuantity <= 0 || (int) ($variant->inventory?->available_quantity ?? 0) <= 0) {
                     $variant->setAttribute('final_price', (float) $variant->price);
+
                     continue;
                 }
 
@@ -1031,7 +1034,6 @@ class ProductController extends Controller
     /**
      * API thêm sản phẩm mới.
      */
-
     public function store(Request $request)
     {
         if ($request->exists('status') && ! $request->user()->hasPermission('products.publish')) {
@@ -1077,7 +1079,7 @@ class ProductController extends Controller
                 'integer',
                 'exists:attribute_values,id',
             ],
-          'variants.*.price' => 'required|numeric|min:0',
+            'variants.*.price' => 'required|numeric|min:0',
             'variants.*.compare_price' => 'nullable|numeric|min:0',
             'variants.*.cost_price' => 'nullable|numeric|min:0',
             'variants.*.quantity' => 'nullable|integer|min:0',
@@ -1136,7 +1138,7 @@ class ProductController extends Controller
                         ]);
                     }
 
-                    if ($attributeValues->contains(fn($value) => ! $value->is_active)) {
+                    if ($attributeValues->contains(fn ($value) => ! $value->is_active)) {
                         throw ValidationException::withMessages([
                             "variants.{$index}.attribute_value_ids" => [
                                 'Không thể sử dụng giá trị thuộc tính đã bị vô hiệu hóa.',
@@ -1180,7 +1182,7 @@ class ProductController extends Controller
 
                     // Tạo chuỗi mô tả tổ hợp thuộc tính.
                     $optionSignature = $attributeValues
-                        ->map(fn($value) => $value->attribute->name . ': ' . $value->value)
+                        ->map(fn ($value) => $value->attribute->name.': '.$value->value)
                         ->implode(' | ');
 
                     $variant = $product->variants()->create([
@@ -1326,7 +1328,6 @@ class ProductController extends Controller
             'data' => $product,
         ], 201);
     }
-
 
     /**
      * API cập nhật sản phẩm.
@@ -1566,8 +1567,8 @@ class ProductController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'Cập nhật trạng thái cho '
-                . count($validated['ids'])
-                . ' sản phẩm thành công.',
+                .count($validated['ids'])
+                .' sản phẩm thành công.',
         ], 200);
     }
 
@@ -1693,7 +1694,7 @@ class ProductController extends Controller
             foreach ($validated['specs'] as $index => $spec) {
                 $code = Str::slug($spec['specification_name']);
                 $def = ProductSpecificationDefinition::firstOrCreate(
-                    ['code' => $code ?: ('spec_' . ($index + 1))],
+                    ['code' => $code ?: ('spec_'.($index + 1))],
                     [
                         'name' => trim($spec['specification_name']),
                         'value_type' => 'text',

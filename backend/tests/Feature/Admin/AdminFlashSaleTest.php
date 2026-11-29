@@ -6,6 +6,7 @@ use App\Models\Brand;
 use App\Models\Category;
 use App\Models\FlashSale;
 use App\Models\FlashSaleItem;
+use App\Models\Inventory;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -54,7 +55,7 @@ class AdminFlashSaleTest extends TestCase
             'is_active' => true,
         ]);
 
-        \App\Models\Inventory::create([
+        Inventory::create([
             'product_variant_id' => $this->variant->id,
             'on_hand_quantity' => 50,
             'reserved_quantity' => 0,

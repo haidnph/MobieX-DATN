@@ -19,7 +19,7 @@ class SeededDemoAccountSafetyTest extends TestCase
 
         $this->assertDatabaseCount('users', 0);
         $this->assertDatabaseCount('products', 0);
-        $this->assertDatabaseCount('roles', 6);
+        $this->assertDatabaseCount('roles', 7);
         $this->assertDatabaseHas('permissions', ['slug' => 'dashboard.view']);
     }
 

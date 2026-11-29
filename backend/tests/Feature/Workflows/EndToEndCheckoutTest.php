@@ -24,6 +24,8 @@ class EndToEndCheckoutTest extends TestCase
 
     private User $admin;
 
+    private User $shipper;
+
     private Product $product;
 
     private ProductVariant $variant;
@@ -44,6 +46,10 @@ class EndToEndCheckoutTest extends TestCase
 
         $this->admin = User::factory()->create(['is_active' => true]);
         $this->admin->roles()->attach($adminRole->id);
+
+        $shipperRole = Role::firstOrCreate(['slug' => 'shipper'], ['name' => 'Nhân viên giao hàng']);
+        $this->shipper = User::factory()->create(['is_active' => true]);
+        $this->shipper->roles()->attach($shipperRole->id);
 
         $this->customer = User::factory()->create(['is_active' => true]);
 
@@ -138,6 +144,11 @@ class EndToEndCheckoutTest extends TestCase
         $this->patchJson("/api/admin/orders/{$orderId}/status", [
             'status' => 'processing',
         ])->assertStatus(200);
+
+        // Assign shipper (YC-03 & D-01: Chuyển SHIPPING bắt buộc đã gán shipper)
+        $this->postJson("/api/admin/orders/{$orderId}/assign", [
+            'shipper_id' => $this->shipper->id,
+        ])->assertOk();
 
         // processing -> shipping (triggers actual dispatch from warehouse)
         $this->patchJson("/api/admin/orders/{$orderId}/status", [

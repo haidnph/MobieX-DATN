@@ -130,6 +130,7 @@ class CouponController extends Controller
 
                 if ($coupon->applies_to_sale_items && $coupon->is_stackable) {
                     $salePrice = $saleItem ? (float) $saleItem->sale_price : (float) $variant->price;
+
                     return ($saleQty * $salePrice) + ($normalQty * (float) $variant->price);
                 }
 

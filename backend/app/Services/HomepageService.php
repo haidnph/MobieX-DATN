@@ -623,6 +623,14 @@ class HomepageService
                     ->get();
 
                 if ($sales->isNotEmpty()) {
+                    $activeSale = $sales->first();
+                    if (! empty($activeSale->name)) {
+                        $source['title'] = $activeSale->name;
+                    }
+                    if (! empty($activeSale->description)) {
+                        $source['subtitle'] = $activeSale->description;
+                    }
+
                     app(ProductComparisonService::class)->attachGroups(
                         $sales->flatMap(fn (FlashSale $sale) => $sale->items->map(fn (FlashSaleItem $item) => $item->variant?->product))->filter()
                     );

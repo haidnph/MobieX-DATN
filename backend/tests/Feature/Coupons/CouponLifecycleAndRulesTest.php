@@ -7,10 +7,8 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Category;
 use App\Models\Coupon;
-use App\Models\CouponRedemption;
 use App\Models\Inventory;
 use App\Models\Order;
-use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ShippingMethod;
@@ -25,14 +23,23 @@ class CouponLifecycleAndRulesTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private User $customer1;
+
     private User $customer2;
+
     private ShippingMethod $shippingMethod;
+
     private Category $categoryPhones;
+
     private Category $categoryAccessories;
+
     private ProductVariant $variantPhone;
+
     private ProductVariant $variantAccessory;
+
     private Inventory $inventoryPhone;
+
     private Inventory $inventoryAccessory;
 
     protected function setUp(): void

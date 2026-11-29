@@ -18,10 +18,12 @@ use App\Services\FlashSaleOrderService;
 use App\Services\OrderMailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AdminOrderController extends Controller
 {
@@ -229,8 +231,8 @@ class AdminOrderController extends Controller
         if ($sortParam !== null && $sortParam !== '') {
             if (! in_array($sortParam, $allowedSorts, true)) {
                 return response()->json([
-                    'message' => 'Trường sắp xếp không hợp lệ: ' . $sortParam,
-                    'errors' => ['sort' => ['Trường sắp xếp không hợp lệ. Các trường được hỗ trợ: ' . implode(', ', $allowedSorts)]],
+                    'message' => 'Trường sắp xếp không hợp lệ: '.$sortParam,
+                    'errors' => ['sort' => ['Trường sắp xếp không hợp lệ. Các trường được hỗ trợ: '.implode(', ', $allowedSorts)]],
                 ], 422);
             }
             $sort = $sortParam;
@@ -305,6 +307,7 @@ class AdminOrderController extends Controller
         // If cancelling, route to dedicated cancellation handler (TC-05.04 & D-01)
         if ($newStatus === 'cancelled') {
             $reason = $validated['cancel_reason'] ?? $validated['note'] ?? 'Quản trị viên hủy đơn';
+
             return $this->executeOrderCancellation($order, $request->user()?->id, $reason);
         }
 
@@ -370,7 +373,7 @@ class AdminOrderController extends Controller
                 ->firstOrFail();
 
             if ($lockedOrder->status !== $currentStatus) {
-                throw new \Symfony\Component\HttpKernel\Exception\HttpException(409, 'Trạng thái đơn hàng vừa được cập nhật bởi thao tác khác.');
+                throw new HttpException(409, 'Trạng thái đơn hàng vừa được cập nhật bởi thao tác khác.');
             }
 
             $updateData = ['status' => $newStatus];
@@ -407,7 +410,7 @@ class AdminOrderController extends Controller
                             'unit_cost' => $item->cost_price_snapshot ?? $item->variant?->cost_price,
                             'reference_type' => 'order',
                             'reference_id' => $lockedOrder->id,
-                            'note' => 'Xuất kho vận chuyển cho đơn hàng ' . $lockedOrder->order_code,
+                            'note' => 'Xuất kho vận chuyển cho đơn hàng '.$lockedOrder->order_code,
                             'created_at' => now(),
                         ]
                     );
@@ -420,8 +423,8 @@ class AdminOrderController extends Controller
                     $codPayment = Payment::firstOrCreate(
                         ['order_id' => $lockedOrder->id, 'method' => 'cod'],
                         [
-                            'transaction_code' => 'PAY-COD-ORDER-' . $lockedOrder->id,
-                            'idempotency_key' => 'cod_order_' . $lockedOrder->id,
+                            'transaction_code' => 'PAY-COD-ORDER-'.$lockedOrder->id,
+                            'idempotency_key' => 'cod_order_'.$lockedOrder->id,
                             'amount' => $lockedOrder->total_amount,
                             'currency_code' => $lockedOrder->currency_code,
                         ],
@@ -557,7 +560,7 @@ class AdminOrderController extends Controller
                             'unit_cost' => $item->cost_price_snapshot ?? $item->variant?->cost_price,
                             'reference_type' => 'order',
                             'reference_id' => $lockedOrder->id,
-                            'note' => 'Hoàn trả tồn kho do đơn hàng ' . $lockedOrder->order_code . ' bị hủy',
+                            'note' => 'Hoàn trả tồn kho do đơn hàng '.$lockedOrder->order_code.' bị hủy',
                             'created_at' => now(),
                         ]
                     );
@@ -593,8 +596,8 @@ class AdminOrderController extends Controller
                         'status' => 'refunded',
                         'refund_required' => false,
                         'refunded_at' => now(),
-                        'refund_note' => 'Hoàn tiền tự động khi hủy đơn hàng ' . $lockedOrder->order_code,
-                        'refund_transaction_id' => 'REF-' . $lockedOrder->order_code . '-' . time(),
+                        'refund_note' => 'Hoàn tiền tự động khi hủy đơn hàng '.$lockedOrder->order_code,
+                        'refund_transaction_id' => 'REF-'.$lockedOrder->order_code.'-'.time(),
                     ]);
                 }
             } else {
@@ -940,7 +943,7 @@ class AdminOrderController extends Controller
     /**
      * ADM-ORD-PRINT: Xem trước phiếu in đơn hàng (TC-03.08 & YC-04). Không thay đổi trạng thái.
      */
-    public function printOrder(Request $request, int|string $id): JsonResponse|\Illuminate\Http\Response
+    public function printOrder(Request $request, int|string $id): JsonResponse|Response
     {
         $order = Order::with(['items.variant.product', 'shippingMethod', 'shipper', 'user'])
             ->findOrFail($id);
@@ -961,7 +964,7 @@ class AdminOrderController extends Controller
     /**
      * ADM-ORD-PRINT: In hàng loạt phiếu đơn hàng (YC-04 & Decision D-08).
      */
-    public function batchPrint(Request $request): JsonResponse|\Illuminate\Http\Response
+    public function batchPrint(Request $request): JsonResponse|Response
     {
         // Accept order_ids from JSON, body, or query string
         $rawOrderIds = $request->input('order_ids', $request->query('order_ids'));
@@ -1022,10 +1025,10 @@ class AdminOrderController extends Controller
         $missingIds = array_values(array_diff($uniqueIds, $orders->keys()->toArray()));
         if (! empty($missingIds)) {
             return response()->json([
-                'message' => 'Một số đơn hàng không tồn tại trên hệ thống: ' . implode(', ', $missingIds),
+                'message' => 'Một số đơn hàng không tồn tại trên hệ thống: '.implode(', ', $missingIds),
                 'code' => 'ORDER_NOT_FOUND',
                 'missing_ids' => $missingIds,
-                'errors' => ['order_ids' => ['Các đơn hàng sau không tồn tại: ' . implode(', ', $missingIds)]],
+                'errors' => ['order_ids' => ['Các đơn hàng sau không tồn tại: '.implode(', ', $missingIds)]],
             ], 422);
         }
 
@@ -1062,7 +1065,7 @@ class AdminOrderController extends Controller
 
         return [
             'order_id' => $order->id,
-            'order_code' => $order->order_code ?: '#' . $order->id,
+            'order_code' => $order->order_code ?: '#'.$order->id,
             'buyer' => [
                 'name' => $buyer['name'] ?? $order->user?->name ?? 'Khách vãng lai',
                 'phone' => $buyer['phone'] ?? $order->user?->phone ?? '—',
@@ -1116,7 +1119,7 @@ class AdminOrderController extends Controller
     protected function renderHtmlBatchPrint(array $slips): string
     {
         $e = fn ($str) => htmlspecialchars((string) $str, ENT_QUOTES, 'UTF-8');
-        $formatCurrency = fn ($num) => number_format((float) $num, 0, ',', '.') . ' đ';
+        $formatCurrency = fn ($num) => number_format((float) $num, 0, ',', '.').' đ';
 
         $slipsHtml = '';
         foreach ($slips as $slip) {
@@ -1232,7 +1235,7 @@ class AdminOrderController extends Controller
                 $e($slip['payment_method']),
                 $e($slip['payment_status']),
                 $itemsRows,
-                $slip['customer_note'] ? '<strong>Ghi chú:</strong> ' . $e($slip['customer_note']) : '',
+                $slip['customer_note'] ? '<strong>Ghi chú:</strong> '.$e($slip['customer_note']) : '',
                 $formatCurrency($slip['subtotal']),
                 $formatCurrency($slip['shipping_fee']),
                 $formatCurrency($slip['discount_amount']),

@@ -6,8 +6,6 @@ use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Coupon;
 use App\Models\CouponRedemption;
-use App\Models\FlashSale;
-use App\Models\FlashSaleItem;
 use App\Models\Inventory;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -26,11 +24,17 @@ class OrderStateTransitionAndQueryTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private User $shipper;
+
     private User $customer;
+
     private User $customer2;
+
     private ShippingMethod $shippingMethod;
+
     private ProductVariant $variant;
+
     private Inventory $inventory;
 
     protected function setUp(): void
