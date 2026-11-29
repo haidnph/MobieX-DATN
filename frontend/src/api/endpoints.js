@@ -127,6 +127,9 @@ const EP = {
   ADMIN_PRODUCT_DETAIL: (id) => `/admin/products/${id}`,
   ADMIN_PRODUCTS_BULK_STATUS: '/admin/products/bulk-status',
   ADMIN_PRODUCTS_BULK_DELETE: '/admin/products/bulk-delete',
+  ADMIN_PRODUCT_VARIANTS_PREVIEW: (id) => `/admin/products/${id}/variants/preview`,
+  ADMIN_PRODUCT_VARIANTS_SYNC: (id) => `/admin/products/${id}/variants`,
+  ADMIN_VARIANT_DEACTIVATE: (id) => `/admin/variants/${id}/deactivate`,
 
   // ── Admin: Inventories ────────────────────────────────
   INVENTORIES: '/inventories',

@@ -113,7 +113,7 @@ class AttributeValueController extends Controller
                     $schema,
                     $attributeValuesTable,
                     $variantPivotTable,
-                ): ?string {
+                ): mixed {
                     $lockedValue = AttributeValue::query()
                         ->where('attribute_id', $attribute->getKey())
                         ->lockForUpdate()
@@ -191,7 +191,30 @@ class AttributeValueController extends Controller
                             ->exists();
 
                         if ($hasVariantReferences) {
-                            return 'Attribute value cannot be deleted while it is used by ProductVariants. Set status to false to hide the value instead.';
+                            $hasActiveVariants = $connection->table('product_variants')
+                                ->join($variantPivotTable, 'product_variants.id', '=', $variantPivotTable . '.product_variant_id')
+                                ->where($variantPivotTable . '.attribute_value_id', $lockedValue->getKey())
+                                ->where('product_variants.is_active', true)
+                                ->whereNull('product_variants.deleted_at')
+                                ->exists();
+
+                            if ($hasActiveVariants) {
+                                return [
+                                    'status' => 409,
+                                    'code' => 'ATTRIBUTE_VALUE_IN_USE',
+                                    'message' => 'Attribute value cannot be deleted while it is used by ProductVariants. Set status to false to hide the value instead.',
+                                ];
+                            }
+
+                            $lockedValue->status = false;
+                            $lockedValue->is_active = false;
+                            $lockedValue->save();
+
+                            return [
+                                'status' => 200,
+                                'code' => 'ATTRIBUTE_VALUE_DEACTIVATED',
+                                'message' => 'Attribute value has been deactivated because all associated variants are inactive.',
+                            ];
                         }
                     }
 
@@ -207,19 +230,54 @@ class AttributeValueController extends Controller
             }
 
             return response()->json([
+                'status' => false,
+                'code' => 'ATTRIBUTE_VALUE_IN_USE',
                 'message' => 'Attribute value cannot be deleted because another record references it. Set status to false to hide the value instead.',
             ], 409);
         }
 
+        if (is_array($conflictMessage)) {
+            return response()->json([
+                'status' => $conflictMessage['status'] === 200,
+                'code' => $conflictMessage['code'] ?? null,
+                'message' => $conflictMessage['message'],
+            ], $conflictMessage['status']);
+        }
+
         if ($conflictMessage !== null) {
             return response()->json([
+                'status' => false,
+                'code' => 'ATTRIBUTE_VALUE_IN_USE',
                 'message' => $conflictMessage,
             ], 409);
         }
 
         return response()->json([
+            'status' => true,
             'message' => 'Attribute value deleted successfully.',
         ]);
+    }
+
+    /**
+     * Direct update by ID without scoping to attribute in route parameter.
+     */
+    public function updateDirect(
+        UpdateAttributeValueRequest $request,
+        int|string $id,
+    ): JsonResponse {
+        $value = AttributeValue::with('attribute')->findOrFail($id);
+
+        return $this->update($request, $value->attribute, $value);
+    }
+
+    /**
+     * Direct delete by ID without scoping to attribute in route parameter.
+     */
+    public function destroyDirect(int|string $id): JsonResponse
+    {
+        $value = AttributeValue::with('attribute')->findOrFail($id);
+
+        return $this->destroy($value->attribute, $value);
     }
 
     /**

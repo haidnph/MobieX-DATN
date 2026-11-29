@@ -102,6 +102,10 @@ export default function ProductForm({
 
   const [nextVariantId, setNextVariantId] = useState(2)
   const [variantFormError, setVariantFormError] = useState('')
+  const [selectedAttrValues, setSelectedAttrValues] = useState({})
+  const [bulkPrice, setBulkPrice] = useState('')
+  const [bulkQuantity, setBulkQuantity] = useState('')
+  const [syncSuccessMessage, setSyncSuccessMessage] = useState('')
 
   // Populate initial data when available
   useEffect(() => {
@@ -330,6 +334,111 @@ setForm((prev) => ({
 
     setIsDirty(true)
     setVariantFormError('')
+  }
+
+  const toggleAttrValueSelect = (attrId, valId) => {
+    setSelectedAttrValues((prev) => {
+      const current = prev[attrId] || []
+      const next = current.includes(valId)
+        ? current.filter((id) => id !== valId)
+        : [...current, valId]
+      return { ...prev, [attrId]: next }
+    })
+  }
+
+  const handleGenerateCombinations = () => {
+    const activeAttrs = categoryAttributes.filter(
+      (a) => (selectedAttrValues[a.id] || []).length > 0,
+    )
+    if (activeAttrs.length === 0) {
+      setVariantFormError(
+        'Vui lòng chọn ít nhất một giá trị thuộc tính để sinh tổ hợp.',
+      )
+      return
+    }
+
+    let combos = [[]]
+    for (const attr of activeAttrs) {
+      const vals = selectedAttrValues[attr.id] || []
+      const next = []
+      for (const c of combos) {
+        for (const v of vals) {
+          next.push([...c, { attrId: attr.id, valId: v }])
+        }
+      }
+      combos = next
+    }
+
+    if (combos.length > 100) {
+      setVariantFormError(
+        'Số lượng tổ hợp tối đa cho phép là 100 (D-11). Vui lòng chọn ít hơn.',
+      )
+      return
+    }
+
+    let currentId = nextVariantId
+    const newRows = combos.map((combo) => {
+      const attrValueIdsObj = {}
+      combo.forEach(({ attrId, valId }) => {
+        attrValueIdsObj[attrId] = valId
+      })
+
+      return {
+        id: currentId++,
+        attribute_value_ids: attrValueIdsObj,
+        price: bulkPrice || form.price || '',
+        compare_price: form.compare_price || '',
+        cost_price: '',
+        quantity: bulkQuantity || '10',
+        min_stock: '3',
+      }
+    })
+
+    setNextVariantId(currentId)
+    setVariantRows(newRows)
+    setVariantFormError('')
+    setIsDirty(true)
+  }
+
+  const handleApplyBulkPrice = () => {
+    if (!bulkPrice) return
+    setVariantRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        price: bulkPrice,
+      })),
+    )
+    setIsDirty(true)
+  }
+
+  const handleApplyBulkQuantity = () => {
+    if (!bulkQuantity) return
+    setVariantRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        quantity: bulkQuantity,
+      })),
+    )
+    setIsDirty(true)
+  }
+
+  const handleDeactivateVariant = async (variantId) => {
+    try {
+      await axiosClient.patch(EP.ADMIN_VARIANT_DEACTIVATE(variantId))
+      if (initialData?.variants) {
+        initialData.variants = initialData.variants.map((v) =>
+          v.id === variantId
+            ? { ...v, is_active: false, status: 'inactive' }
+            : v,
+        )
+      }
+      setSyncSuccessMessage('Ngừng bán biến thể thành công.')
+      setTimeout(() => setSyncSuccessMessage(''), 3000)
+    } catch (err) {
+      setVariantFormError(
+        err.response?.data?.message || 'Không thể ngừng bán biến thể.',
+      )
+    }
   }
 
   const handleLiveImagesChange = useCallback((imgs) => {
@@ -785,6 +894,87 @@ if (categoryAttributes.length === 0) {
                 </div>
               ) : (
                 <div className="space-y-4">
+                  {/* Automated Combination Generator */}
+                  <div className="p-4 rounded-2xl bg-surface-container border border-primary/20 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-primary flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-base">auto_fix_high</span>
+                        Bộ sinh tổ hợp thuộc tính tự động (YC-01)
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant">Chọn các thuộc tính cần kết hợp</span>
+                    </div>
+
+                    <div className="space-y-3">
+                      {categoryAttributes.map((attr) => (
+                        <div key={attr.id} className="space-y-1.5">
+                          <span className="text-xs font-semibold text-on-surface">{attr.name}:</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(attr.values || []).map((val) => {
+                              const isSelected = (selectedAttrValues[attr.id] || []).includes(val.id)
+                              return (
+                                <button
+                                  key={val.id}
+                                  type="button"
+                                  onClick={() => toggleAttrValueSelect(attr.id, val.id)}
+                                  className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                                    isSelected
+                                      ? 'bg-primary text-on-primary border-primary'
+                                      : 'bg-surface-container-low text-on-surface border-outline-variant/50 hover:bg-surface-container-high'
+                                  }`}
+                                >
+                                  {val.value}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="pt-2 border-t border-outline-variant/20 flex flex-wrap items-center gap-2">
+                      <input
+                        type="number"
+                        placeholder="Giá chung (VNĐ)"
+                        value={bulkPrice}
+                        onChange={(e) => setBulkPrice(e.target.value)}
+                        className="px-2.5 py-1.5 text-xs rounded-lg bg-surface-container-low border border-outline-variant/50 text-on-surface w-32"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Tồn kho chung"
+                        value={bulkQuantity}
+                        onChange={(e) => setBulkQuantity(e.target.value)}
+                        className="px-2.5 py-1.5 text-xs rounded-lg bg-surface-container-low border border-outline-variant/50 text-on-surface w-28"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleGenerateCombinations}
+                        className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:opacity-90 flex items-center gap-1 shadow-xs"
+                      >
+                        <span className="material-symbols-outlined text-sm">magic_button</span>
+                        Tự động sinh tổ hợp
+                      </button>
+                      {variantRows.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleApplyBulkPrice}
+                            className="px-2.5 py-1.5 rounded-lg bg-surface-container-high text-xs font-medium hover:bg-surface-container-highest text-on-surface"
+                          >
+                            Áp giá tất cả
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleApplyBulkQuantity}
+                            className="px-2.5 py-1.5 rounded-lg bg-surface-container-high text-xs font-medium hover:bg-surface-container-highest text-on-surface"
+                          >
+                            Áp tồn tất cả
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
                   {variantRows.map((row, index) => (
                     <div
                       key={row.id}
@@ -1028,6 +1218,8 @@ if (categoryAttributes.length === 0) {
                       <th className="px-3 py-2.5 text-right">Giá bán</th>
                       <th className="px-3 py-2.5 text-right">Giá so sánh</th>
                       <th className="px-3 py-2.5 text-right">Tồn kho</th>
+                      <th className="px-3 py-2.5 text-center">Trạng thái</th>
+                      <th className="px-3 py-2.5 text-right">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-outline-variant/10">
@@ -1046,7 +1238,33 @@ if (categoryAttributes.length === 0) {
                             : '—'}
                         </td>
                         <td className="px-3 py-2 text-right font-medium">
-                          {v.inventory?.on_hand_quantity ?? '50'}
+                          {v.inventory?.on_hand_quantity ?? '0'}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              v.is_active !== false && v.status !== 'inactive'
+                                ? 'bg-success/10 text-success'
+                                : 'bg-error/10 text-error'
+                            }`}
+                          >
+                            {v.is_active !== false && v.status !== 'inactive'
+                              ? 'Đang bán'
+                              : 'Ngừng bán'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {v.is_active !== false && v.status !== 'inactive' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleDeactivateVariant(v.id)}
+                              className="text-[11px] text-error hover:underline font-medium"
+                            >
+                              Ngừng bán
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-outline">Đã ngừng</span>
+                          )}
                         </td>
                       </tr>
                     ))}

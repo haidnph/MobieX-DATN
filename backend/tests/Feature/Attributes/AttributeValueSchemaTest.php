@@ -107,7 +107,7 @@ class AttributeValueSchemaTest extends TestCase
         $relation = (new AttributeValue)->variants();
 
         $this->assertSame(
-            'variant_attribute_values',
+            'product_variant_attribute_values',
             $relation->getTable()
         );
 
@@ -117,7 +117,7 @@ class AttributeValueSchemaTest extends TestCase
         );
 
         $this->assertSame(
-            'variant_id',
+            'product_variant_id',
             $relation->getRelatedPivotKeyName()
         );
     }

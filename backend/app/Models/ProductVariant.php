@@ -20,6 +20,7 @@ class ProductVariant extends Model
         'product_id',
         'sku',
         'option_signature',
+        'combination_hash',
         'price',
         'compare_price',
         'cost_price',

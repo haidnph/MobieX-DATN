@@ -27,6 +27,13 @@ class StoreAttributeValueRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('value') && is_string($this->value)) {
+            $this->merge(['value' => trim($this->value)]);
+        }
+    }
+
     /**
      * Validation rules for creating an AttributeValue.
      *

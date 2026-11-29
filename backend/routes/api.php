@@ -309,6 +309,20 @@ Route::middleware([
         ->scopeBindings()
         ->name('api.attributes.values.destroy');
 
+    Route::match(['put', 'patch'], '/admin/attribute-values/{id}', [AttributeValueController::class, 'updateDirect'])
+        ->whereNumber('id')
+        ->name('api.admin.attribute-values.update');
+
+    Route::delete('/admin/attribute-values/{id}', [AttributeValueController::class, 'destroyDirect'])
+        ->whereNumber('id')
+        ->name('api.admin.attribute-values.destroy');
+
+    Route::match(['put', 'patch'], '/attribute-values/{id}', [AttributeValueController::class, 'updateDirect'])
+        ->whereNumber('id');
+
+    Route::delete('/attribute-values/{id}', [AttributeValueController::class, 'destroyDirect'])
+        ->whereNumber('id');
+
     // Replace all direct category attribute assignments.
 
     Route::put(
@@ -493,6 +507,39 @@ Route::middleware([
         [ProductVariantController::class, 'destroy'],
     )->middleware('permission:products.manage')->whereNumber('id')
         ->name('api.product-variants.destroy');
+
+    // PRD-VARIANT-PREVIEW
+    Route::post(
+        '/admin/products/{id}/variants/preview',
+        [ProductVariantController::class, 'preview'],
+    )->middleware('permission:products.manage')->whereNumber('id')
+        ->name('api.admin.products.variants.preview');
+    Route::post(
+        '/products/{id}/variants/preview',
+        [ProductVariantController::class, 'preview'],
+    )->middleware('permission:products.manage')->whereNumber('id');
+
+    // PRD-VARIANT-SYNC
+    Route::put(
+        '/admin/products/{id}/variants',
+        [ProductVariantController::class, 'sync'],
+    )->middleware('permission:products.manage')->whereNumber('id')
+        ->name('api.admin.products.variants.sync');
+    Route::put(
+        '/products/{id}/variants',
+        [ProductVariantController::class, 'sync'],
+    )->middleware('permission:products.manage')->whereNumber('id');
+
+    // PRD-VARIANT-OFF
+    Route::patch(
+        '/admin/variants/{id}/deactivate',
+        [ProductVariantController::class, 'deactivate'],
+    )->middleware('permission:products.manage')->whereNumber('id')
+        ->name('api.admin.variants.deactivate');
+    Route::patch(
+        '/variants/{id}/deactivate',
+        [ProductVariantController::class, 'deactivate'],
+    )->middleware('permission:products.manage')->whereNumber('id');
 
     // Product images
     Route::post(
