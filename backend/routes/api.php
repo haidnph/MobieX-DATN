@@ -1175,6 +1175,8 @@ Route::prefix('admin')
         // Admin Flash Sale Management
         Route::middleware('permission:flash_sales.view')->group(function (): void {
             Route::get('/flash-sales', [AdminFlashSaleController::class, 'index'])->name('flash-sales.index');
+            Route::get('/flash-sales/slow-moving', [AdminFlashSaleController::class, 'slowMoving'])->name('flash-sales.slow-moving');
+            Route::get('/inventory/slow-moving', [AdminFlashSaleController::class, 'slowMoving'])->name('inventory.slow-moving');
             Route::get('/flash-sales/{id}', [AdminFlashSaleController::class, 'show'])
                 ->whereNumber('id')->name('flash-sales.show');
         });
@@ -1185,6 +1187,10 @@ Route::prefix('admin')
             Route::post('/flash-sales', [AdminFlashSaleController::class, 'store'])->name('flash-sales.store');
             Route::match(['put', 'patch'], '/flash-sales/{id}', [AdminFlashSaleController::class, 'update'])
                 ->whereNumber('id')->name('flash-sales.update');
+            Route::patch('/flash-sales/{id}/pause', [AdminFlashSaleController::class, 'pause'])
+                ->whereNumber('id')->name('flash-sales.pause');
+            Route::patch('/flash-sales/{id}/end', [AdminFlashSaleController::class, 'end'])
+                ->whereNumber('id')->name('flash-sales.end');
             Route::delete('/flash-sales/{id}', [AdminFlashSaleController::class, 'destroy'])
                 ->whereNumber('id')->name('flash-sales.destroy');
         });

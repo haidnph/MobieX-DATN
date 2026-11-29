@@ -62,6 +62,70 @@ export default function AdminFlashSalesPage() {
   const [editingId, setEditingId] = useState(null)
   const [originalItems, setOriginalItems] = useState('')
   const [variantSearch, setVariantSearch] = useState('')
+  const [showSlowMovingModal, setShowSlowMovingModal] = useState(false)
+  const [slowMovingProducts, setSlowMovingProducts] = useState([])
+  const [slowMovingLoading, setSlowMovingLoading] = useState(false)
+  const [slowDays, setSlowDays] = useState(30)
+  const [slowMinStock, setSlowMinStock] = useState(10)
+
+  const loadSlowMoving = async (days = slowDays, minStock = slowMinStock) => {
+    setSlowMovingLoading(true)
+    try {
+      const { data } = await axiosClient.get(EP.ADMIN_SLOW_MOVING, {
+        params: { days, min_stock: minStock, per_page: 50 },
+      })
+      setSlowMovingProducts(data?.data ?? [])
+    } catch (err) {
+      showToast(err.message || 'Không thể tải danh sách sản phẩm bán chậm.', 'error')
+    } finally {
+      setSlowMovingLoading(false)
+    }
+  }
+
+  const handleOpenSlowMoving = () => {
+    setShowSlowMovingModal(true)
+    loadSlowMoving()
+  }
+
+  const handleAddSlowMovingToCampaign = (product) => {
+    const newItems = (product.variants ?? []).map((v) => ({
+      product_variant_id: String(v.id),
+      sale_price: String(Math.floor(v.price * 0.8)), // gợi ý giảm 20%
+      quantity_limit: String(Math.min(v.available_stock || 1, 5)),
+      max_per_customer: '1',
+    }))
+
+    setForm((current) => ({
+      ...current,
+      name: current.name || `Flash Sale xả kho ${product.name}`,
+      slug: current.slug || slugify(`flash-sale-xa-kho-${product.name}`),
+      items: [...current.items.filter((itm) => itm.product_variant_id), ...newItems],
+    }))
+    setShowSlowMovingModal(false)
+    showToast(`Đã thêm ${newItems.length} phiên bản của “${product.name}” vào thiết lập.`, 'success')
+  }
+
+  const pauseSale = async (sale) => {
+    if (!window.confirm(`Tạm dừng chiến dịch “${sale.name}”?`)) return
+    try {
+      await axiosClient.patch(EP.ADMIN_FLASH_SALE_PAUSE(sale.id))
+      showToast('Đã tạm dừng chiến dịch Flash Sale.', 'success')
+      await loadSales()
+    } catch (error) {
+      showToast(error.message || 'Không thể tạm dừng chiến dịch.', 'error')
+    }
+  }
+
+  const endSale = async (sale) => {
+    if (!window.confirm(`Kết thúc ngay chiến dịch “${sale.name}”? Giá thường sẽ áp dụng ngay.`)) return
+    try {
+      await axiosClient.patch(EP.ADMIN_FLASH_SALE_END(sale.id))
+      showToast('Đã kết thúc chiến dịch Flash Sale.', 'success')
+      await loadSales()
+    } catch (error) {
+      showToast(error.message || 'Không thể kết thúc chiến dịch.', 'error')
+    }
+  }
 
   const loadSales = () => axiosClient.get(EP.ADMIN_FLASH_SALES)
     .then(({ data }) => setSales(data?.data?.data ?? data?.data ?? []))
@@ -179,7 +243,16 @@ export default function AdminFlashSalesPage() {
             <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500 dark:text-on-surface-variant">Lên lịch chương trình, chọn phiên bản sản phẩm và theo dõi số lượng bán.</p>
           </div>
         </div>
-        {canManage && <Button onClick={startCreate} className="rounded-xl bg-blue-700 px-5 py-3 text-white shadow-sm hover:bg-blue-800 dark:bg-primary-container dark:text-on-primary-container dark:hover:bg-primary">Tạo chiến dịch</Button>}
+        {canManage && (
+          <div className="flex flex-wrap gap-2.5">
+            <Button variant="secondary" onClick={handleOpenSlowMoving} className="rounded-xl px-4 py-3 shadow-sm">
+              💡 Gợi ý bán chậm / tồn lâu
+            </Button>
+            <Button onClick={startCreate} className="rounded-xl bg-blue-700 px-5 py-3 text-white shadow-sm hover:bg-blue-800 dark:bg-primary-container dark:text-on-primary-container dark:hover:bg-primary">
+              Tạo chiến dịch
+            </Button>
+          </div>
+        )}
       </div>
 
       <section className="grid gap-3 sm:grid-cols-3" aria-label="Tóm tắt chiến dịch">
@@ -291,15 +364,86 @@ export default function AdminFlashSalesPage() {
                     </div>
                   )}
                 </div>
-                {canManage && <div className="flex shrink-0 gap-2 border-t border-slate-100 pt-4 dark:border-outline-variant/20">
-                  <Button variant="secondary" className="rounded-lg" onClick={() => startEdit(sale)}>Chỉnh sửa</Button>
-                  <Button variant="danger" className="rounded-lg" onClick={() => removeSale(sale)}>Xóa / hủy</Button>
-                </div>}
+                {canManage && (
+                  <div className="flex shrink-0 flex-wrap gap-2 border-t border-slate-100 pt-4 dark:border-outline-variant/20">
+                    <Button variant="secondary" className="rounded-lg text-xs" onClick={() => startEdit(sale)}>Chỉnh sửa</Button>
+                    {sale.status === 'active' && (
+                      <Button variant="secondary" className="rounded-lg text-xs text-amber-600 hover:bg-amber-50" onClick={() => pauseSale(sale)}>Tạm dừng</Button>
+                    )}
+                    {['scheduled', 'active', 'paused'].includes(sale.status) && (
+                      <Button variant="secondary" className="rounded-lg text-xs text-rose-600 hover:bg-rose-50" onClick={() => endSale(sale)}>Kết thúc</Button>
+                    )}
+                    <Button variant="danger" className="rounded-lg text-xs" onClick={() => removeSale(sale)}>Xóa</Button>
+                  </div>
+                )}
               </article>
             ))}
           </div>
         )}
       </section>
+
+      {/* Modal gợi ý sản phẩm bán chậm & tồn lâu */}
+      {showSlowMovingModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[85vh] w-full max-w-4xl flex-col rounded-2xl bg-white shadow-xl dark:bg-surface-container">
+            <div className="flex items-center justify-between border-b border-slate-100 p-5 dark:border-outline-variant/20">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-blue-700 dark:text-primary">Đề xuất xả kho</p>
+                <h3 className="mt-1 text-lg font-bold text-slate-900 dark:text-on-surface">Sản phẩm bán chậm / tồn lâu</h3>
+              </div>
+              <button type="button" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600" onClick={() => setShowSlowMovingModal(false)}>✕</button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50 p-4 dark:border-outline-variant/20 dark:bg-surface-container-low">
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                Khoảng ngày không bán:
+                <input type="number" min="1" className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-xs" value={slowDays} onChange={(e) => setSlowDays(Number(e.target.value))} />
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                Tồn khả dụng tối thiểu:
+                <input type="number" min="1" className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-xs" value={slowMinStock} onChange={(e) => setSlowMinStock(Number(e.target.value))} />
+              </label>
+              <Button variant="secondary" className="rounded-lg text-xs" onClick={() => loadSlowMoving(slowDays, slowMinStock)}>Lọc</Button>
+            </div>
+
+            <div className="overflow-y-auto p-5">
+              {slowMovingLoading ? (
+                <div className="py-12 text-center"><Spinner /></div>
+              ) : slowMovingProducts.length === 0 ? (
+                <p className="py-12 text-center text-sm text-slate-500">Không có sản phẩm nào thỏa mãn tiêu chí bán chậm trong khoảng thời gian này.</p>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-outline-variant/20">
+                  {slowMovingProducts.map((prod) => (
+                    <div key={prod.id} className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-semibold text-slate-900 dark:text-on-surface">{prod.name}</h4>
+                          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Bán chậm</span>
+                          {prod.is_long_inventory && (
+                            <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                              Tồn lâu ({prod.stock_age_days} ngày)
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {prod.category_name} · Tồn khả dụng: <span className="font-semibold text-slate-700">{prod.available_stock}</span> chiếc · Đã bán: 0
+                        </p>
+                      </div>
+                      <Button variant="secondary" className="rounded-lg text-xs" onClick={() => handleAddSlowMovingToCampaign(prod)}>
+                        + Đưa vào Flash Sale
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end border-t border-slate-100 p-4 dark:border-outline-variant/20">
+              <Button variant="secondary" className="rounded-lg text-xs" onClick={() => setShowSlowMovingModal(false)}>Đóng</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

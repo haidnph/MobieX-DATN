@@ -39,7 +39,7 @@ return new class extends Migration
                 $table->text('description')->nullable();
                 $table->timestamp('start_at');
                 $table->timestamp('end_at');
-                $table->enum('status', ['draft', 'scheduled', 'active', 'ended', 'cancelled'])->default('draft');
+                $table->enum('status', ['draft', 'scheduled', 'active', 'paused', 'ended', 'cancelled'])->default('draft');
                 $table->timestamps();
 
                 $table->index(['status', 'start_at', 'end_at'], 'idx_flash_sales_status_window');

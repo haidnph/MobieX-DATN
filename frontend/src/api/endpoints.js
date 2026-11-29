@@ -94,7 +94,10 @@ const EP = {
   ADMIN_COUPON_DETAIL: (id) => `/admin/coupons/${id}`,
   ADMIN_FLASH_SALES: '/admin/flash-sales',
   ADMIN_FLASH_SALE_DETAIL: (id) => `/admin/flash-sales/${id}`,
+  ADMIN_FLASH_SALE_PAUSE: (id) => `/admin/flash-sales/${id}/pause`,
+  ADMIN_FLASH_SALE_END: (id) => `/admin/flash-sales/${id}/end`,
   ADMIN_FLASH_SALE_VARIANTS: '/admin/flash-sales/variant-options',
+  ADMIN_SLOW_MOVING: '/admin/inventory/slow-moving',
 
   // ── Admin: Banners ────────────────────────────────────
   ADMIN_BANNERS: '/admin/banners',
