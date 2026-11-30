@@ -60,6 +60,11 @@ const EP = {
   // ── Shipping ──────────────────────────────────────────
   SHIPPING_METHODS: '/shipping-methods',
 
+  // ── Shipper Portal (YC-03) ─────────────────────────────
+  SHIPPER_ORDERS: '/shipper/orders',
+  SHIPPER_ORDER_DETAIL: (id) => `/shipper/orders/${id}`,
+  SHIPPER_ORDER_STATUS: (id) => `/shipper/orders/${id}/status`,
+
   // ── Payments ──────────────────────────────────────────
   PAYMENT_CONFIG: '/payments/config',
   PAYMENT_VNPAY_CREATE: '/payments/vnpay/create',

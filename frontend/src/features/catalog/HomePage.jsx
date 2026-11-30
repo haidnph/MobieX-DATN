@@ -9,7 +9,8 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { resolveImageUrl } from '../../utils/resolveImageUrl'
-import Spinner from '../../components/common/Spinner'
+import { ClientHomepageBlueprint } from '../../blueprints'
+import { Spinner, Icon } from '../../design-system'
 import ProductCard from '../../components/common/ProductCard'
 import { useRecentlyViewed } from '../../hooks/useRecentlyViewed'
 import FlashSaleSection from './FlashSaleSection'
@@ -512,33 +513,65 @@ export default function HomePage() {
     return <PageLoadingSkeleton />
   }
 
+  const bannerSliderSection = sections.find((s) => s.section_type === 'banner_slider' && s.is_active)
+  const flashSaleSection = sections.find((s) => s.section_type === 'flash_sale' && s.is_active)
+  const categorySection = sections.find((s) => s.section_type === 'categories' && s.is_active)
+  const productsSections = sections.filter((s) => s.section_type === 'products' && s.is_active)
+  const bannerPromoSection = sections.find((s) => s.section_type === 'banner_promo' && s.is_active)
+  const brandsSection = sections.find((s) => s.section_type === 'brands' && s.is_active)
+
   return (
-    <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-6 space-y-12">
+    <ClientHomepageBlueprint
+      loading={loading}
+      heroBanner={
+        bannerSliderSection && (
+          <HeroBannerCarousel
+            banners={bannerSliderSection.items}
+            autoplayInterval={bannerSliderSection.settings?.autoplay_interval || 4000}
+          />
+        )
+      }
+      flashSaleSection={
+        flashSaleSection && (
+          <FlashSaleSection products={flashSaleSection.items} />
+        )
+      }
+      categorySection={
+        categorySection && (
+          <CategoryDiscoverySection section={categorySection} />
+        )
+      }
+      featuredProductsSection={
+        productsSections[0] && (
+          <ProductsSection section={productsSections[0]} />
+        )
+      }
+      bannerPromoSection={
+        bannerPromoSection && (
+          <PromotionalBannerSection section={bannerPromoSection} />
+        )
+      }
+      brandTrustSection={
+        brandsSection && (
+          <FeaturedBrandsSection section={brandsSection} />
+        )
+      }
+    >
+      {/* Remaining dynamic CMS sections: vouchers, additional product shelves, trust services, recently viewed */}
       {sections.map((section, idx) => {
-        // Enforce rule: Section disabled in Admin must NOT appear
         if (!section.is_active) return null
+        if (
+          section === bannerSliderSection ||
+          section === flashSaleSection ||
+          section === categorySection ||
+          section === productsSections[0] ||
+          section === bannerPromoSection ||
+          section === brandsSection
+        ) {
+          return null
+        }
 
         switch (section.section_type) {
-          case 'banner_slider':
-            return (
-              <section key={section.id || idx}>
-                <HeroBannerCarousel
-                  banners={section.items}
-                  autoplayInterval={section.settings?.autoplay_interval || 4000}
-                />
-              </section>
-            )
-
-          case 'categories':
-            return <CategoryDiscoverySection key={section.id || idx} section={section} />
-
-          case 'flash_sale':
-            return (
-              <section key={section.id || idx}>
-                <FlashSaleSection products={section.items} />
-              </section>
-            )
-
           case 'vouchers':
             return (
               <VoucherWallet
@@ -554,12 +587,6 @@ export default function HomePage() {
           case 'products':
             return <ProductsSection key={section.id || idx} section={section} />
 
-          case 'banner_promo':
-            return <PromotionalBannerSection key={section.id || idx} section={section} />
-
-          case 'brands':
-            return <FeaturedBrandsSection key={section.id || idx} section={section} />
-
           case 'trust_services':
             return <TrustServicesSection key={section.id || idx} section={section} />
 
@@ -570,6 +597,6 @@ export default function HomePage() {
             return null
         }
       })}
-    </div>
+    </ClientHomepageBlueprint>
   )
 }

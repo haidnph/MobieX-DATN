@@ -1,7 +1,8 @@
 // src/features/catalog/ProductDetailPage.jsx
-// Detailed product page with variant selector, stock display, gallery, and approved reviews.
+// Standardized Product Detail Page using ClientProductDetailBlueprint & MobieX Design System.
+// Handles variant selection, live stock sync, spec comparison, flash sale pricing, and reviews.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
@@ -11,9 +12,8 @@ import { useWishlist } from '../../contexts/WishlistContext'
 import { useToast } from '../../contexts/ToastContext'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDate } from '../../utils/formatDate'
-import Button from '../../components/common/Button'
-import Badge from '../../components/common/Badge'
-import Spinner from '../../components/common/Spinner'
+import { ClientProductDetailBlueprint } from '../../blueprints'
+import { Button, Badge, Card, Icon, Spinner } from '../../design-system'
 import ProductDetailGallery from '../../components/product/ProductDetailGallery'
 import { useRecentlyViewed } from '../../hooks/useRecentlyViewed'
 
@@ -37,10 +37,10 @@ export default function ProductDetailPage() {
   const [loading, setLoading] = useState(true)
   const [addingToCart, setAddingToCart] = useState(false)
   const [relatedProducts, setRelatedProducts] = useState([])
+  const [activeTab, setActiveTab] = useState('specs') // 'specs' | 'desc' | 'reviews'
 
   useEffect(() => {
     setLoading(true)
-    // Bước 1: Load product detail và reviews song song (cả hai chấp nhận slug hoặc ID)
     Promise.allSettled([
       axiosClient.get(EP.PRODUCT_DETAIL(id)),
       axiosClient.get(EP.PRODUCT_REVIEWS(id)),
@@ -67,7 +67,6 @@ export default function ProductDetailPage() {
           setReviews(Array.isArray(revData) ? revData : (revData?.data ?? []))
         }
 
-        // Bước 2: Dùng numeric product.id để load images (API product-images yêu cầu numeric ID)
         const numericId = productData?.id
         const imagePromise = numericId
           ? axiosClient.get(EP.PRODUCT_IMAGES, { params: { product_id: numericId } })
@@ -75,12 +74,10 @@ export default function ProductDetailPage() {
 
         return Promise.allSettled([
           imagePromise,
-          // Fetch related products nếu có category
           productData?.category_id
             ? axiosClient.get(EP.PRODUCTS, { params: { category_id: productData.category_id, per_page: 5 } })
             : Promise.reject(new Error('no category')),
         ]).then(([imgRes, relRes]) => {
-          // Xử lý images
           let imgs = []
           if (imgRes.status === 'fulfilled') {
             const raw = imgRes.value.data?.data ?? imgRes.value.data
@@ -103,7 +100,6 @@ export default function ProductDetailPage() {
             null
           setActiveImage(primaryImg)
 
-          // Xử lý related products
           if (relRes.status === 'fulfilled') {
             const list = relRes.value.data.data?.data ?? relRes.value.data.data ?? relRes.value.data ?? []
             const items = Array.isArray(list) ? list : []
@@ -112,7 +108,7 @@ export default function ProductDetailPage() {
         })
       })
       .finally(() => setLoading(false))
-  }, [id, requestedVariantId])
+  }, [id, requestedVariantId, addViewed])
 
   if (loading) {
     return (
@@ -125,9 +121,9 @@ export default function ProductDetailPage() {
   if (!product) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-        <span className="material-symbols-outlined text-6xl text-outline">search_off</span>
+        <Icon name="search_off" size="xl" className="text-outline" />
         <h2 className="text-xl font-bold text-on-surface">Không tìm thấy sản phẩm</h2>
-        <Link to="/products" className="text-primary hover:underline">
+        <Link to="/products" className="text-primary hover:underline text-sm font-semibold">
           Quay lại danh sách sản phẩm
         </Link>
       </div>
@@ -148,55 +144,30 @@ export default function ProductDetailPage() {
   const quantityInCart = cartItems
     .filter((item) => Number(item.product_id ?? item.product?.id ?? item.variant?.product_id) === Number(product?.id))
     .reduce((total, item) => total + Number(item.quantity || 0), 0)
-  const selectedVariantQuantityInCart = cartItems
-    .filter((item) => Number(item.variant_id ?? item.variant?.id) === Number(selectedVariant?.id))
-    .reduce((total, item) => total + Number(item.quantity || 0), 0)
-  const variantStockRemaining = Math.max(0, availableStock - selectedVariantQuantityInCart)
-  const quantityLimit = Math.min(4 - quantityInCart, variantStockRemaining)
-  const isSelectedVariantOutOfStock = isDiscontinued || hasNoVariants || availableStock <= 0
-  const currentPrice = selectedVariant?.flash_sale_price ?? selectedVariant?.price ?? product.min_price ?? product.base_price ?? 0
-  const originalPrice = selectedVariant?.flash_sale_original_price ?? selectedVariant?.compare_price ?? selectedVariant?.original_price ?? product.max_price ?? null
-  const isOutOfStock = isDiscontinued || allVariantsOutOfStock || hasNoVariants
 
-  const handleVariantSelect = async (variant) => {
-    setSelectedVariant(variant)
+  const remainingPurchasableQuantity = Math.max(0, 4 - quantityInCart)
+  const quantityLimit = Math.max(0, Math.min(availableStock, remainingPurchasableQuantity))
+  const isSelectedVariantOutOfStock = availableStock <= 0 || (selectedVariant && selectedVariant.is_active === false)
+
+  const currentPrice = selectedVariant?.price ?? product.base_price ?? 0
+  const originalPrice = selectedVariant?.compare_price ?? null
+  const discountPercent = originalPrice && originalPrice > currentPrice
+    ? Math.round(((originalPrice - currentPrice) / originalPrice) * 100)
+    : 0
+
+  const handleVariantSelect = (v) => {
+    setSelectedVariant(v)
     setQuantity(1)
-
-    if (variant?.id && product?.id) {
-      try {
-        const { data } = await axiosClient.get(EP.PRODUCT_IMAGES, {
-          params: { product_id: product.id, product_variant_id: variant.id },
-        })
-        const variantImages = (data.data ?? []).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-        if (variantImages.length > 0) {
-          setProductImages(variantImages)
-          const primary = variantImages.find((img) => img.is_primary) || variantImages[0]
-          setActiveImage(primary.image_url ?? primary.image_path)
-          return
-        }
-      } catch {
-        // Fallback to variant image_url or general product images
-      }
-    }
-
-    if (variant?.image_url) {
-      setActiveImage(variant.image_url)
-    } else if (product?.id) {
-      try {
-        const { data } = await axiosClient.get(EP.PRODUCT_IMAGES, {
-          params: { product_id: product.id },
-        })
-        const generalImages = (data.data ?? []).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-        if (generalImages.length > 0) {
-          setProductImages(generalImages)
-          const primary = generalImages.find((img) => img.is_primary) || generalImages[0]
-          setActiveImage(primary.image_url ?? primary.image_path)
-        }
-      } catch {}
+    if (v.image_url) {
+      setActiveImage(v.image_url)
     }
   }
 
   const handleAddToCart = async () => {
+    if (quantityInCart >= 4) {
+      showToast('Bạn đã có tối đa 4 chiếc sản phẩm này trong giỏ hàng.', 'warning')
+      return
+    }
     if (quantity > quantityLimit) {
       showToast('Bạn chỉ có thể mua tối đa 4 chiếc cho mỗi sản phẩm trong một đơn hàng.', 'warning')
       return
@@ -237,456 +208,440 @@ export default function ProductDetailPage() {
     navigate(`/checkout?buy_now=${selectedVariant.id}&quantity=${quantity}`)
   }
 
-  return (
-    <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-8 pb-24 md:pb-8 space-y-12">
-      {/* Breadcrumbs */}
-      <nav className="flex items-center gap-2 text-sm text-on-surface-variant">
-        <Link to="/" className="hover:text-on-surface transition-colors">Trang chủ</Link>
-        <span>/</span>
-        <Link to="/products" className="hover:text-on-surface transition-colors">Sản phẩm</Link>
-        <span>/</span>
-        <span className="text-on-surface truncate max-w-xs">{product.name}</span>
-      </nav>
+  // ── Gallery Slot ──
+  const gallerySlot = (
+    <ProductDetailGallery
+      images={productImages}
+      fallbackThumbnail={product.thumbnail || activeImage}
+      productName={product.name}
+      isDiscontinued={isDiscontinued}
+      isOutOfStock={allVariantsOutOfStock}
+    />
+  )
 
-      {/* Main product view */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Gallery (5 cols) */}
-        <div className="lg:col-span-5">
-          <ProductDetailGallery
-            images={productImages}
-            fallbackThumbnail={product.thumbnail || activeImage}
-            productName={product.name}
-            isDiscontinued={isDiscontinued}
-            isOutOfStock={allVariantsOutOfStock}
-          />
-        </div>
+  // ── Price Display Slot ──
+  const priceDisplay = (
+    <div className="p-4 rounded-2xl bg-surface-container border border-outline-variant/15 flex flex-wrap items-baseline gap-3">
+      <span className="text-3xl font-extrabold text-primary font-mono">
+        {formatCurrencyVND(currentPrice)}
+      </span>
+      {originalPrice && originalPrice > currentPrice && (
+        <span className="text-sm text-outline line-through font-mono">
+          {formatCurrencyVND(originalPrice)}
+        </span>
+      )}
+      {discountPercent > 0 && (
+        <Badge variant="error" size="sm">
+          Tiết kiệm {discountPercent}%
+        </Badge>
+      )}
+    </div>
+  )
 
-        {/* Right: Details (7 cols) */}
-        <div className="lg:col-span-7 space-y-6">
-          <div>
-            {product.brand && (
-              <span className="text-sm font-semibold text-primary uppercase tracking-wider">
-                {product.brand.name}
-              </span>
-            )}
-            <h1 className="text-2xl md:text-3xl font-extrabold text-on-surface mt-1 leading-snug">
-              {product.name}
-            </h1>
-            <div className="flex items-center gap-4 mt-2">
-              <span className="text-xs text-on-surface-variant">
-                SKU: <span className="font-mono text-on-surface">{selectedVariant?.sku || product.sku || '—'}</span>
-              </span>
-              <span className="text-xs text-outline">•</span>
-              <span className="text-xs">
-                Kho: {isDiscontinued ? (
-                  <span className="text-slate-400 font-medium">Ngừng kinh doanh</span>
-                ) : hasNoVariants ? (
-                  <span className="text-warning font-medium">Đang cập nhật</span>
-                ) : isSelectedVariantOutOfStock ? (
-                  <span className="text-error font-medium">Phiên bản này hết hàng</span>
-                ) : availableStock <= 3 ? (
-                  <span className="text-amber-500 font-semibold">Chỉ còn {availableStock} máy</span>
+  // ── Stock Status Slot ──
+  const stockStatusSlot = (
+    <div className="flex items-center gap-2 text-xs">
+      {isDiscontinued ? (
+        <Badge variant="neutral" size="sm">Ngừng kinh doanh</Badge>
+      ) : hasNoVariants ? (
+        <Badge variant="warning" size="sm">Đang cập nhật phiên bản</Badge>
+      ) : isSelectedVariantOutOfStock ? (
+        <Badge variant="error" size="sm">Phiên bản tạm hết hàng</Badge>
+      ) : availableStock <= 3 ? (
+        <Badge variant="warning" size="sm">Chỉ còn {availableStock} máy cuối cùng</Badge>
+      ) : (
+        <Badge variant="success" size="sm">Còn {availableStock} sản phẩm sẵn sàng giao</Badge>
+      )}
+      <span className="text-outline">•</span>
+      <span className="text-on-surface-variant font-mono">
+        SKU: {selectedVariant?.sku || product.sku || '—'}
+      </span>
+    </div>
+  )
+
+  // ── Variant Selectors Slot ──
+  const variantSelectorsSlot = variants.length > 0 ? (
+    <div className="space-y-3">
+      <label className="text-xs font-bold text-on-surface uppercase tracking-wider block">
+        Chọn phiên bản thiết bị:
+      </label>
+      <div className="flex flex-wrap gap-2.5">
+        {variants.map((v) => {
+          const isSelected = selectedVariant?.id === v.id
+          const vStock = v.inventory?.available_quantity ?? v.available_quantity ?? 0
+          return (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => handleVariantSelect(v)}
+              className={[
+                'px-4 py-2.5 rounded-xl text-xs font-medium border transition-all text-left flex flex-col gap-0.5 cursor-pointer active:scale-[0.98]',
+                isSelected
+                  ? 'border-primary bg-primary/10 text-primary shadow-xs ring-1 ring-primary'
+                  : 'border-outline-variant/30 bg-surface-container text-on-surface-variant hover:border-outline hover:text-on-surface',
+                vStock <= 0 ? 'opacity-50' : '',
+              ].join(' ')}
+            >
+              <div className="font-bold flex items-center gap-2">
+                <span>
+                  {v.name || (v.option_signature
+                    ? v.option_signature
+                        .split('|')
+                        .map((part) => part.split(':')[1] || part)
+                        .join(' • ')
+                        .toUpperCase()
+                    : `Phiên bản #${v.id}`)}
+                </span>
+                {vStock <= 0 ? (
+                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-error/20 text-error">Hết</span>
                 ) : (
-                  <span className="text-secondary font-medium">Còn {availableStock} sản phẩm</span>
+                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-secondary/20 text-secondary">Còn {vStock}</span>
                 )}
-              </span>
-            </div>
-          </div>
-
-          {hasNoVariants && (
-            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3.5 flex items-center gap-3 text-amber-500">
-              <span className="material-symbols-outlined text-xl">info</span>
-              <p className="text-sm font-medium">Sản phẩm đang được cập nhật phiên bản kinh doanh. Vui lòng quay lại sau.</p>
-            </div>
-          )}
-
-          {/* Price */}
-          <div className="bg-surface-container-low rounded-xl p-4 flex items-baseline gap-3">
-            <span className="text-3xl font-extrabold text-primary">
-              {formatCurrencyVND(currentPrice)}
-            </span>
-            {originalPrice && originalPrice > currentPrice && (
-              <span className="text-sm text-outline line-through">
-                {formatCurrencyVND(originalPrice)}
-              </span>
-            )}
-          </div>
-
-          {/* Variants Selector */}
-          {variants.length > 0 && (
-            <div className="space-y-3">
-              <label className="text-sm font-medium text-on-surface-variant block">
-                Chọn phiên bản:
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {variants.map((v) => {
-                  const isSelected = selectedVariant?.id === v.id
-                  const vStock = v.inventory?.available_quantity ?? v.available_quantity ?? 0
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => handleVariantSelect(v)}
-                      className={[
-                        'px-4 py-2.5 rounded-xl text-sm font-medium border transition-all text-left flex flex-col gap-0.5 cursor-pointer active:scale-[0.98]',
-                        isSelected
-                          ? 'border-primary bg-primary/10 text-primary shadow-[0_0_15px_rgba(77,142,255,0.2)]'
-                          : 'border-outline-variant/30 bg-surface-container text-on-surface-variant hover:border-outline hover:text-on-surface',
-                        vStock <= 0 ? 'opacity-50' : '',
-                      ].join(' ')}
-                    >
-                      <div className="font-semibold flex items-center gap-2">
-                        <span>
-                          {v.name || (v.option_signature
-                            ? v.option_signature
-                                .split('|')
-                                .map((part) => part.split(':')[1] || part)
-                                .join(' • ')
-                                .toUpperCase()
-                            : `Phiên bản #${v.id}`)}
-                        </span>
-                        {vStock <= 0 ? (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-error/20 text-error">Hết hàng</span>
-                        ) : (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-secondary/20 text-secondary">Còn {vStock}</span>
-                        )}
-                      </div>
-                      <div className="text-xs text-outline">{formatCurrencyVND(v.price)}</div>
-                    </button>
-                  )
-                })}
               </div>
-            </div>
-          )}
-
-          {/* Quantity & Actions */}
-          <div className="space-y-4 pt-2">
-            <div className="flex items-center gap-4">
-              <label className="text-sm font-medium text-on-surface-variant">Số lượng:</label>
-              <div className="flex items-center border border-outline-variant/40 rounded-xl overflow-hidden bg-surface-container-low">
-                <button
-                  type="button"
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  disabled={quantity <= 1 || isSelectedVariantOutOfStock}
-                  className="px-3 py-2 text-on-surface hover:bg-surface-container-high active:scale-90 cursor-pointer transition-all disabled:opacity-30 disabled:cursor-not-allowed disabled:active:scale-100"
-                  aria-label="Giảm số lượng"
-                >
-                  <span className="material-symbols-outlined text-base">remove</span>
-                </button>
-                <span className="px-4 py-2 text-sm font-semibold text-on-surface min-w-[2.5rem] text-center select-none">
-                  {quantity}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setQuantity((q) => Math.min(quantityLimit || 1, q + 1))}
-                  disabled={quantity >= quantityLimit || isSelectedVariantOutOfStock}
-                  className="px-3 py-2 text-on-surface hover:bg-surface-container-high active:scale-90 cursor-pointer transition-all disabled:opacity-30 disabled:cursor-not-allowed disabled:active:scale-100"
-                  aria-label="Tăng số lượng"
-                >
-                  <span className="material-symbols-outlined text-base">add</span>
-                </button>
-              </div>
-              {quantityInCart + quantity >= 4 && (
-                <p className="text-xs text-amber-600">
-                  {quantityInCart >= 4 ? 'Đã đạt giới hạn mua tối đa 4 chiếc.' : 'Bạn sẽ đạt giới hạn tối đa 4 chiếc sau khi thêm.'}
-                </p>
-              )}
-            </div>
-
-            <div className="flex gap-3">
-              <Button
-                variant="primary"
-                size="lg"
-                className="flex-1"
-                disabled={isSelectedVariantOutOfStock || addingToCart || quantity > quantityLimit}
-                loading={addingToCart}
-                onClick={handleAddToCart}
-              >
-                <span className="material-symbols-outlined text-xl">shopping_cart</span>
-                {isDiscontinued
-                  ? 'Ngừng kinh doanh'
-                  : hasNoVariants
-                    ? 'Chưa có phiên bản'
-                    : isSelectedVariantOutOfStock
-                      ? 'Phiên bản này tạm hết hàng'
-                      : 'Thêm vào giỏ hàng'}
-              </Button>
-
-              <Button
-                type="button"
-                variant="secondary"
-                size="lg"
-                className="flex-1"
-                disabled={isSelectedVariantOutOfStock || hasNoVariants || isDiscontinued || quantity > quantityLimit}
-                onClick={handleBuyNow}
-              >
-                <span className="material-symbols-outlined text-xl">bolt</span>
-                Mua ngay
-              </Button>
-
-              <Button
-                variant={isInCompare(product.id) ? 'outline' : 'secondary'}
-                size="lg"
-                type="button"
-                className={`px-4 rounded-xl ${isInCompare(product.id) ? 'border-primary text-primary bg-primary/10' : ''}`}
-                title={isInCompare(product.id) ? 'Đã thêm vào so sánh (bấm để bỏ)' : 'Thêm vào so sánh cấu hình'}
-                onClick={() => toggleCompare(product)}
-              >
-                <span className="material-symbols-outlined text-xl">compare_arrows</span>
-                <span className="hidden sm:inline">
-                  {isInCompare(product.id) ? 'Đang so sánh' : 'So sánh'}
-                </span>
-              </Button>
-
-              <Button
-                variant={isInWishlist(product.id) ? 'outline' : 'secondary'}
-                size="lg"
-                type="button"
-                className={`px-4 rounded-xl ${isInWishlist(product.id) ? 'border-error text-error bg-error/10' : ''}`}
-                title={isInWishlist(product.id) ? 'Đã lưu yêu thích (bấm để bỏ)' : 'Lưu vào yêu thích'}
-                onClick={() => toggleWishlist(product)}
-              >
-                <span className="material-symbols-outlined text-xl">
-                  {isInWishlist(product.id) ? 'favorite' : 'favorite_border'}
-                </span>
-              </Button>
-            </div>
-          </div>
-
-          {/* Highlights / Specs */}
-          {product.description && (
-            <div className="pt-4 border-t border-outline-variant/20">
-              <h3 className="text-sm font-semibold text-on-surface mb-2">Mô tả sản phẩm</h3>
-              <div
-                className="text-sm text-on-surface-variant leading-relaxed space-y-2 whitespace-pre-line"
-                dangerouslySetInnerHTML={{ __html: product.description }}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Specifications Section */}
-      {product.specifications && product.specifications.length > 0 && (
-        <section className="pt-8 border-t border-outline-variant/20">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <span className="w-1 h-6 bg-primary rounded-full" />
-              <h2 className="text-xl font-bold text-on-surface">Thông số kỹ thuật</h2>
-            </div>
-            <Link
-              to="/compare"
-              className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
-            >
-              <span>So sánh cấu hình với máy khác</span>
-              <span className="material-symbols-outlined text-sm">arrow_forward</span>
-            </Link>
-          </div>
-
-          <div className="bg-surface-container rounded-2xl border border-outline-variant/20 overflow-hidden shadow-sm">
-            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-outline-variant/15">
-              {/* Left col */}
-              <div className="divide-y divide-outline-variant/10">
-                {product.specifications
-                  .slice(0, Math.ceil(product.specifications.length / 2))
-                  .map((spec) => (
-                    <div key={spec.id} className="p-4 flex items-center justify-between gap-4">
-                      <span className="text-xs md:text-sm font-medium text-on-surface-variant">
-                        {spec.definition?.name || spec.name || 'Thông số'}
-                      </span>
-                      <span className="text-xs md:text-sm font-semibold text-on-surface text-right">
-                        {spec.numeric_value !== null && spec.numeric_value !== undefined
-                          ? `${Number(spec.numeric_value)} ${spec.definition?.unit || ''}`
-                          : spec.value_boolean !== null && spec.value_boolean !== undefined
-                          ? (spec.value_boolean ? 'Có' : 'Không')
-                          : spec.value_text || '—'}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-
-              {/* Right col */}
-              <div className="divide-y divide-outline-variant/10">
-                {product.specifications
-                  .slice(Math.ceil(product.specifications.length / 2))
-                  .map((spec) => (
-                    <div key={spec.id} className="p-4 flex items-center justify-between gap-4">
-                      <span className="text-xs md:text-sm font-medium text-on-surface-variant">
-                        {spec.definition?.name || spec.name || 'Thông số'}
-                      </span>
-                      <span className="text-xs md:text-sm font-semibold text-on-surface text-right">
-                        {spec.numeric_value !== null && spec.numeric_value !== undefined
-                          ? `${Number(spec.numeric_value)} ${spec.definition?.unit || ''}`
-                          : spec.value_boolean !== null && spec.value_boolean !== undefined
-                          ? (spec.value_boolean ? 'Có' : 'Không')
-                          : spec.value_text || '—'}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Reviews Section */}
-      <section className="pt-8 border-t border-outline-variant/20">
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
-            <span className="w-1 h-6 bg-secondary rounded-full" />
-            <h2 className="text-xl font-bold text-on-surface">Đánh giá từ khách hàng ({reviews.length})</h2>
-          </div>
-        </div>
-
-        {reviews.length === 0 ? (
-          <div className="bg-surface-container rounded-2xl p-8 text-center text-on-surface-variant">
-            <span className="material-symbols-outlined text-5xl text-outline mb-2">rate_review</span>
-            <p className="text-sm">Chưa có đánh giá nào cho sản phẩm này.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {reviews.map((rev) => (
-              <div
-                key={rev.id}
-                className="bg-surface-container rounded-2xl p-5 border border-outline-variant/10 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-2xl text-primary">account_circle</span>
-                    <div>
-                      <p className="text-sm font-semibold text-on-surface">{rev.user?.name || 'Khách hàng'}</p>
-                      <p className="text-xs text-outline">{formatDate(rev.created_at)}</p>
-                    </div>
-                  </div>
-                  <div className="flex text-secondary text-sm">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <span key={i} className="material-symbols-outlined text-sm">
-                        {i < rev.rating ? 'star' : 'star_outline'}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {rev.title && (
-                  <h4 className="text-sm font-bold text-on-surface">{rev.title}</h4>
-                )}
-                <p className="text-sm text-on-surface-variant leading-relaxed">{rev.content}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Related Products Section */}
-      {relatedProducts.length > 0 && (
-        <section className="pt-8 border-t border-outline-variant/20">
-          <div className="flex items-center gap-3 mb-6">
-            <span className="w-1 h-6 bg-primary rounded-full" />
-            <h2 className="text-xl font-bold text-on-surface">Sản phẩm liên quan</h2>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-            {relatedProducts.map((p) => {
-              const thumb =
-                p.images?.find((img) => img.is_primary)?.image_url ||
-                p.images?.[0]?.image_url ||
-                p.thumbnail ||
-                null
-              const price =
-                p.min_price && Number(p.min_price) > 0
-                  ? Number(p.min_price)
-                  : Number(p.base_price) || 0
-              return (
-                <Link
-                  key={p.id}
-                  to={`/products/${p.id}`}
-                  className="group bg-surface-container rounded-xl overflow-hidden border border-outline-variant/10 hover:border-primary/30 hover:shadow-[0_0_30px_rgba(77,142,255,0.15)] transition-all duration-300"
-                >
-                  <div className="relative h-40 bg-surface-container-high overflow-hidden">
-                    {thumb ? (
-                      <img
-                        src={thumb}
-                        alt={p.name}
-                        className="w-full h-full object-contain p-3 group-hover:scale-105 transition-transform duration-500"
-                        onError={(e) => {
-                          e.target.onerror = null
-                          e.target.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI2UyZThmMCIvPjx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1zaXplPSIxMiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iIzk0YTNiOCI+Tm8gSW1hZ2U8L3RleHQ+PC9zdmc+'
-                        }}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        <span className="material-symbols-outlined text-5xl text-outline">smartphone</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="p-3">
-                    <p className="text-xs text-primary font-medium mb-0.5">{p.brand?.name}</p>
-                    <h3 className="text-sm font-semibold text-on-surface leading-snug line-clamp-2 mb-1.5 group-hover:text-primary transition-colors">
-                      {p.name}
-                    </h3>
-                    <span className="text-sm font-extrabold text-on-surface">
-                      {formatCurrencyVND(price)}
-                    </span>
-                  </div>
-                </Link>
-              )
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* ── Mobile Sticky Purchase Action Bar ────────────────────────────── */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-container/95 backdrop-blur-md border-t border-outline-variant/30 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] flex items-center justify-between gap-3 shadow-[0_-4px_20px_rgba(0,0,0,0.12)]">
-        <div className="flex flex-col min-w-0">
-          <span className="text-[11px] text-outline truncate">
-            {selectedVariant?.name || 'Giá niêm yết'}
-          </span>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-base font-extrabold text-primary">
-              {formatCurrencyVND(currentPrice)}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Wishlist toggle */}
-          <button
-            type="button"
-            onClick={() => toggleWishlist(product)}
-            className="w-10 h-10 rounded-xl bg-surface-container-high border border-outline-variant/30 flex items-center justify-center text-on-surface-variant hover:text-error active:scale-90 transition-all cursor-pointer"
-            aria-label="Thêm vào danh sách yêu thích"
-          >
-            <span
-              className={`material-symbols-outlined text-lg ${
-                isInWishlist(product.id) ? 'text-error fill-current font-variation-fill' : ''
-              }`}
-            >
-              favorite
-            </span>
-          </button>
-
-          {/* Add to cart button */}
-          <Button
-            variant="primary"
-            size="md"
-            loading={addingToCart}
-            disabled={isOutOfStock || isSelectedVariantOutOfStock || addingToCart}
-            onClick={handleAddToCart}
-            className="rounded-xl font-bold text-xs px-4 shadow-md"
-          >
-            <span className="material-symbols-outlined text-base">shopping_cart</span>
-            <span>{isOutOfStock ? 'Hết hàng' : 'Thêm giỏ'}</span>
-          </Button>
-          <Button
-            variant="secondary"
-            size="md"
-            disabled={isOutOfStock || isSelectedVariantOutOfStock || hasNoVariants || isDiscontinued}
-            onClick={handleBuyNow}
-            className="rounded-xl font-bold text-xs px-3"
-          >
-            Mua ngay
-          </Button>
-        </div>
+              <div className="text-[11px] font-mono text-outline">{formatCurrencyVND(v.price)}</div>
+            </button>
+          )
+        })}
       </div>
     </div>
+  ) : null
+
+  // ── Promotion Box Slot (MobieX Exclusive Commitments) ──
+  const promotionBoxSlot = (
+    <div className="p-4 rounded-2xl bg-surface-container border border-outline-variant/20 space-y-2.5 text-xs">
+      <span className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
+        <Icon name="verified_user" size="xs" />
+        <span>Ưu đãi & Đặc quyền MobieX</span>
+      </span>
+      <ul className="space-y-1.5 text-on-surface-variant">
+        <li className="flex items-center gap-2">
+          <Icon name="check_circle" size="xs" className="text-secondary shrink-0" />
+          <span>Bảo hành chính hãng 12 tháng tại trung tâm ủy quyền</span>
+        </li>
+        <li className="flex items-center gap-2">
+          <Icon name="local_shipping" size="xs" className="text-secondary shrink-0" />
+          <span>Giao siêu tốc 2H & Miễn phí vận chuyển toàn quốc</span>
+        </li>
+        <li className="flex items-center gap-2">
+          <Icon name="change_circle" size="xs" className="text-secondary shrink-0" />
+          <span>Lỗi 1 đổi 1 trong 30 ngày đầu nếu phát sinh lỗi phần cứng</span>
+        </li>
+      </ul>
+    </div>
+  )
+
+  // ── Actions Slot ──
+  const actionsSlot = (
+    <div className="space-y-4 pt-2">
+      <div className="flex items-center gap-4">
+        <label className="text-xs font-bold text-on-surface">Số lượng:</label>
+        <div className="flex items-center border border-outline-variant/40 rounded-xl overflow-hidden bg-surface-container-low">
+          <button
+            type="button"
+            onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+            disabled={quantity <= 1 || isSelectedVariantOutOfStock}
+            className="px-3 py-2 text-on-surface hover:bg-surface-container-high active:scale-90 cursor-pointer transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+            aria-label="Giảm số lượng"
+          >
+            <Icon name="remove" size="xs" />
+          </button>
+          <span className="px-4 py-2 text-xs font-bold text-on-surface min-w-[2.5rem] text-center font-mono select-none">
+            {quantity}
+          </span>
+          <button
+            type="button"
+            onClick={() => setQuantity((q) => Math.min(quantityLimit || 1, q + 1))}
+            disabled={quantity >= quantityLimit || isSelectedVariantOutOfStock}
+            className="px-3 py-2 text-on-surface hover:bg-surface-container-high active:scale-90 cursor-pointer transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+            aria-label="Tăng số lượng"
+          >
+            <Icon name="add" size="xs" />
+          </button>
+        </div>
+        {quantityInCart + quantity >= 4 && (
+          <p className="text-[11px] text-amber-500 font-medium">
+            {quantityInCart >= 4 ? 'Đã đạt giới hạn mua tối đa 4 chiếc.' : 'Bạn sẽ đạt giới hạn tối đa 4 chiếc.'}
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-3">
+        <Button
+          variant="primary"
+          size="lg"
+          className="flex-1"
+          disabled={isSelectedVariantOutOfStock || addingToCart || quantity > quantityLimit}
+          loading={addingToCart}
+          onClick={handleAddToCart}
+          leftIcon="shopping_cart"
+        >
+          {isDiscontinued
+            ? 'Ngừng kinh doanh'
+            : hasNoVariants
+              ? 'Chưa có phiên bản'
+              : isSelectedVariantOutOfStock
+                ? 'Phiên bản tạm hết hàng'
+                : 'Thêm vào giỏ hàng'}
+        </Button>
+
+        <Button
+          type="button"
+          variant="secondary"
+          size="lg"
+          className="flex-1"
+          disabled={isSelectedVariantOutOfStock || hasNoVariants || isDiscontinued || quantity > quantityLimit}
+          onClick={handleBuyNow}
+          leftIcon="bolt"
+        >
+          Mua ngay
+        </Button>
+
+        <Button
+          variant={isInCompare(product.id) ? 'outline' : 'ghost'}
+          size="lg"
+          type="button"
+          className={isInCompare(product.id) ? 'border-primary text-primary bg-primary/10' : ''}
+          title={isInCompare(product.id) ? 'Đang so sánh' : 'So sánh'}
+          onClick={() => toggleCompare(product)}
+        >
+          <Icon name="compare_arrows" size="sm" />
+        </Button>
+
+        <Button
+          variant={isInWishlist(product.id) ? 'outline' : 'ghost'}
+          size="lg"
+          type="button"
+          className={isInWishlist(product.id) ? 'border-error text-error bg-error/10' : ''}
+          title={isInWishlist(product.id) ? 'Đã yêu thích' : 'Yêu thích'}
+          onClick={() => toggleWishlist(product)}
+        >
+          <Icon name={isInWishlist(product.id) ? 'favorite' : 'favorite_border'} size="sm" />
+        </Button>
+      </div>
+    </div>
+  )
+
+  // ── Tabs Section (Specs, Description, Reviews) ──
+  const tabsSection = (
+    <div className="space-y-6 pt-6 border-t border-outline-variant/15">
+      <div className="flex gap-2 border-b border-outline-variant/15 pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('specs')}
+          className={[
+            'px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer',
+            activeTab === 'specs'
+              ? 'bg-primary-container text-on-primary-container shadow-xs'
+              : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container',
+          ].join(' ')}
+        >
+          Thông số kỹ thuật
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('desc')}
+          className={[
+            'px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer',
+            activeTab === 'desc'
+              ? 'bg-primary-container text-on-primary-container shadow-xs'
+              : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container',
+          ].join(' ')}
+        >
+          Mô tả sản phẩm
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('reviews')}
+          className={[
+            'px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer',
+            activeTab === 'reviews'
+              ? 'bg-primary-container text-on-primary-container shadow-xs'
+              : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container',
+          ].join(' ')}
+        >
+          Đánh giá ({reviews.length})
+        </button>
+      </div>
+
+      {/* Tab 1: Specs */}
+      {activeTab === 'specs' && (
+        <div>
+          {product.specifications && product.specifications.length > 0 ? (
+            <Card className="overflow-hidden">
+              <div className="divide-y divide-outline-variant/10">
+                {product.specifications.map((spec) => (
+                  <div key={spec.id} className="p-3.5 flex items-center justify-between text-xs">
+                    <span className="font-semibold text-on-surface-variant">
+                      {spec.definition?.name || spec.name || 'Thông số'}
+                    </span>
+                    <span className="font-bold text-on-surface text-right">
+                      {spec.numeric_value !== null && spec.numeric_value !== undefined
+                        ? `${Number(spec.numeric_value)} ${spec.definition?.unit || ''}`
+                        : spec.value_boolean !== null && spec.value_boolean !== undefined
+                        ? (spec.value_boolean ? 'Có' : 'Không')
+                        : spec.value_text || '—'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : (
+            <Card className="p-8 text-center text-xs text-on-surface-variant">
+              Thông số kỹ thuật đang được cập nhật chi tiết.
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: Description */}
+      {activeTab === 'desc' && (
+        <Card className="p-6">
+          {product.description ? (
+            <div
+              className="text-xs sm:text-sm text-on-surface-variant leading-relaxed space-y-3 whitespace-pre-line"
+              dangerouslySetInnerHTML={{ __html: product.description }}
+            />
+          ) : (
+            <p className="text-xs text-on-surface-variant">Chưa có bài viết mô tả chi tiết cho sản phẩm này.</p>
+          )}
+        </Card>
+      )}
+
+      {/* Tab 3: Reviews */}
+      {activeTab === 'reviews' && (
+        <div className="space-y-4">
+          {reviews.length === 0 ? (
+            <Card className="p-8 text-center text-xs text-on-surface-variant">
+              Chưa có đánh giá nào cho sản phẩm này. Hãy là người đầu tiên trải nghiệm!
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {reviews.map((rev) => (
+                <Card key={rev.id} className="p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center font-bold text-xs">
+                        {rev.user?.name?.charAt(0) || 'K'}
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-on-surface">{rev.user?.name || 'Khách hàng'}</p>
+                        <p className="text-[10px] text-on-surface-variant">{formatDate(rev.created_at)}</p>
+                      </div>
+                    </div>
+                    <div className="flex text-secondary text-xs">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <Icon key={i} name={i < rev.rating ? 'star' : 'star_outline'} size="xs" />
+                      ))}
+                    </div>
+                  </div>
+                  {rev.title && <h4 className="text-xs font-bold text-on-surface">{rev.title}</h4>}
+                  <p className="text-xs text-on-surface-variant leading-relaxed">{rev.content}</p>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+
+  // ── Related Products Section ──
+  const relatedProductsSection = relatedProducts.length > 0 ? (
+    <div className="space-y-4 pt-8 border-t border-outline-variant/15">
+      <div className="flex items-center gap-2.5">
+        <Icon name="devices" size="sm" className="text-primary" />
+        <h3 className="text-base font-bold text-on-surface">Sản phẩm cùng phân khúc</h3>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {relatedProducts.map((p) => {
+          const thumb =
+            p.images?.find((img) => img.is_primary)?.image_url ||
+            p.images?.[0]?.image_url ||
+            p.thumbnail
+          const price = p.min_price && Number(p.min_price) > 0 ? Number(p.min_price) : Number(p.base_price) || 0
+
+          return (
+            <Link
+              key={p.id}
+              to={`/products/${p.id}`}
+              className="bg-surface-container rounded-2xl p-3 border border-outline-variant/20 hover:border-primary/40 transition-all flex flex-col justify-between"
+            >
+              <div className="h-32 bg-surface-container-high rounded-xl overflow-hidden flex items-center justify-center p-2 mb-2">
+                {thumb ? (
+                  <img src={thumb} alt={p.name} className="w-full h-full object-contain" />
+                ) : (
+                  <Icon name="smartphone" size="md" className="text-on-surface-variant" />
+                )}
+              </div>
+              <div>
+                <p className="text-[10px] text-primary font-bold">{p.brand?.name}</p>
+                <h4 className="text-xs font-bold text-on-surface line-clamp-1 mt-0.5">{p.name}</h4>
+                <p className="text-xs font-extrabold text-primary font-mono mt-1">{formatCurrencyVND(price)}</p>
+              </div>
+            </Link>
+          )
+        })}
+      </div>
+    </div>
+  ) : null
+
+  // ── Mobile Sticky CTA ──
+  const mobileStickyCta = (
+    <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-container/95 backdrop-blur-md border-t border-outline-variant/30 px-4 py-2.5 flex items-center justify-between gap-3 shadow-lg">
+      <div className="min-w-0">
+        <span className="text-[10px] text-on-surface-variant truncate block">
+          {selectedVariant?.name || 'Giá niêm yết'}
+        </span>
+        <span className="text-base font-extrabold text-primary font-mono">
+          {formatCurrencyVND(currentPrice)}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Button
+          variant="primary"
+          size="sm"
+          loading={addingToCart}
+          disabled={isSelectedVariantOutOfStock || addingToCart}
+          onClick={handleAddToCart}
+          leftIcon="shopping_cart"
+        >
+          {isSelectedVariantOutOfStock ? 'Hết hàng' : 'Thêm giỏ'}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={isSelectedVariantOutOfStock || hasNoVariants || isDiscontinued}
+          onClick={handleBuyNow}
+        >
+          Mua ngay
+        </Button>
+      </div>
+    </div>
+  )
+
+  return (
+    <>
+      <ClientProductDetailBlueprint
+        breadcrumbItems={[
+          { label: 'Trang chủ', to: '/' },
+          { label: 'Sản phẩm', to: '/products' },
+          { label: product.name },
+        ]}
+        gallerySlot={gallerySlot}
+        title={product.name}
+        brandName={product.brand?.name}
+        ratingScore={product.rating_average || 4.8}
+        reviewCount={reviews.length}
+        priceDisplay={priceDisplay}
+        stockStatusSlot={stockStatusSlot}
+        variantSelectorsSlot={variantSelectorsSlot}
+        promotionBoxSlot={promotionBoxSlot}
+        actionsSlot={actionsSlot}
+        tabsSection={tabsSection}
+        relatedProductsSection={relatedProductsSection}
+      />
+      {mobileStickyCta}
+    </>
   )
 }

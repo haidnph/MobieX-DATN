@@ -1,22 +1,17 @@
 // src/features/account/ProfilePage.jsx
-// Customer profile management: personal info view/edit, password change, and account shortcuts.
+// Standardized Customer Profile Page using ClientAccountBlueprint & MobieX Design System.
 
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
-import Button from '../../components/common/Button'
-import Input from '../../components/common/Input'
-import Spinner from '../../components/common/Spinner'
-import Badge from '../../components/common/Badge'
+import { ClientAccountBlueprint } from '../../blueprints'
+import { Button, Input, Card, Badge, Icon, Alert } from '../../design-system'
 
 export default function ProfilePage() {
   const { user, setUser } = useAuth()
   const { showToast } = useToast()
-
-  const [loading, setLoading] = useState(false)
 
   // Profile Form
   const [profileForm, setProfileForm] = useState({
@@ -35,7 +30,7 @@ export default function ProfilePage() {
   const [passwordErrors, setPasswordErrors] = useState({})
   const [updatingPassword, setUpdatingPassword] = useState(false)
 
-  // ── Fetch Profile ──────────────────────────────────────────────────────────
+  // ── Sync Profile from User Context ──────────────────────────────────────────
   useEffect(() => {
     if (user) {
       setProfileForm({
@@ -58,7 +53,7 @@ export default function ProfilePage() {
       })
       const updatedUser = data.data?.user ?? data.data ?? data
       if (setUser) setUser(updatedUser)
-      showToast('Cập nhật thông tin cá nhân thành công!')
+      showToast('Cập nhật thông tin cá nhân thành công!', 'success')
     } catch (err) {
       if (err.response?.status === 422) {
         setProfileErrors(err.response.data?.errors ?? {})
@@ -83,7 +78,7 @@ export default function ProfilePage() {
         password: passwordForm.password,
         password_confirmation: passwordForm.password_confirmation,
       })
-      showToast('Đổi mật khẩu thành công! Hãy ghi nhớ mật khẩu mới của bạn.')
+      showToast('Đổi mật khẩu thành công! Hãy ghi nhớ mật khẩu mới của bạn.', 'success')
       setPasswordForm({
         current_password: '',
         password: '',
@@ -102,144 +97,161 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8 space-y-8">
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-outline">
-        <Link to="/" className="hover:text-primary transition-colors">Trang chủ</Link>
-        <span>/</span>
-        <span className="text-on-surface font-medium">Tài khoản của tôi</span>
-      </div>
-
-      {/* Profile Overview Card */}
-      <div className="bg-surface-container rounded-3xl p-6 sm:p-8 border border-outline-variant/20 shadow-sm flex flex-col sm:flex-row items-center gap-6 justify-between">
-        <div className="flex items-center gap-5">
-          <div className="w-16 h-16 rounded-2xl bg-primary text-on-primary text-2xl font-black flex items-center justify-center shadow-lg">
-            {user?.name?.charAt(0)?.toUpperCase() || 'U'}
-          </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-on-surface">{user?.name}</h1>
-            <p className="text-sm text-outline font-mono mt-0.5">{user?.email}</p>
-            <div className="flex items-center gap-2 mt-2">
-              <Badge variant="success" className="text-xs">Tài khoản đã xác thực</Badge>
-              {user?.roles?.map((r) => (
-                <Badge key={r.slug} variant="primary" className="text-xs">
-                  {r.name || r.slug}
-                </Badge>
-              ))}
+    <ClientAccountBlueprint
+      user={user}
+      breadcrumbItems={[
+        { label: 'Trang chủ', to: '/' },
+        { label: 'Tài khoản', to: '/account/profile' },
+        { label: 'Hồ sơ cá nhân' },
+      ]}
+      title="Thông tin tài khoản"
+      subtitle="Quản lý thông tin liên hệ và tùy chọn bảo mật tài khoản MobieX"
+    >
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* ── Card 1: Basic Information ── */}
+        <Card className="p-5 sm:p-6 space-y-5">
+          <div className="flex items-center gap-3 border-b border-outline-variant/15 pb-4">
+            <div className="p-2 rounded-xl bg-primary-container text-on-primary-container">
+              <Icon name="badge" size="sm" />
             </div>
-          </div>
-        </div>
-
-        {/* Shortcuts */}
-        <div className="flex flex-wrap sm:flex-col gap-2 w-full sm:w-auto">
-          <Link
-            to="/account/addresses"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-high hover:bg-primary hover:text-on-primary transition-colors text-xs font-semibold text-on-surface"
-          >
-            <span className="material-symbols-outlined text-base">pin_drop</span>
-            Sổ địa chỉ giao hàng
-          </Link>
-          <Link
-            to="/orders"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-high hover:bg-primary hover:text-on-primary transition-colors text-xs font-semibold text-on-surface"
-          >
-            <span className="material-symbols-outlined text-base">receipt_long</span>
-            Lịch sử đơn hàng
-          </Link>
-        </div>
-      </div>
-
-      {/* Two Column Grid for Forms */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Update Profile Form */}
-        <div className="bg-surface-container rounded-2xl p-6 border border-outline-variant/20 space-y-4">
-          <div className="flex items-center gap-2 border-b border-outline-variant/20 pb-3">
-            <span className="material-symbols-outlined text-primary">person</span>
-            <h2 className="text-base font-bold text-on-surface">Thông tin cá nhân</h2>
+            <div>
+              <h3 className="text-sm font-bold text-on-surface">Thông tin cá nhân</h3>
+              <p className="text-xs text-on-surface-variant">Tên hiển thị và số điện thoại liên lạc</p>
+            </div>
           </div>
 
           <form onSubmit={handleUpdateProfile} className="space-y-4">
-            <Input
-              label="Họ và tên *"
-              value={profileForm.name}
-              onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-              error={profileErrors.name?.[0]}
-              required
-            />
-
             <div>
-              <label className="text-sm font-medium text-on-surface-variant block mb-1">Email đăng nhập</label>
-              <input
-                type="text"
+              <label className="text-xs font-semibold text-on-surface block mb-1.5">
+                Địa chỉ Email
+              </label>
+              <Input
                 value={user?.email || ''}
                 disabled
-                className="w-full bg-surface-container-high/50 text-outline rounded-xl px-3 py-2 text-sm border border-outline-variant/20 cursor-not-allowed"
+                icon="mail"
+                helperText="Email là định danh tài khoản và không thể tự thay đổi"
               />
-              <span className="text-[11px] text-outline mt-1 block">Email là định danh tài khoản, không thể thay đổi</span>
             </div>
 
-            <Input
-              label="Số điện thoại liên hệ"
-              value={profileForm.phone}
-              onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
-              placeholder="0912345678"
-              error={profileErrors.phone?.[0]}
-            />
+            <div>
+              <label className="text-xs font-semibold text-on-surface block mb-1.5">
+                Họ và tên
+              </label>
+              <Input
+                value={profileForm.name}
+                onChange={(e) => setProfileForm((prev) => ({ ...prev, name: e.target.value }))}
+                placeholder="Nhập họ và tên..."
+                icon="person"
+                error={profileErrors.name?.[0]}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-on-surface block mb-1.5">
+                Số điện thoại
+              </label>
+              <Input
+                value={profileForm.phone}
+                onChange={(e) => setProfileForm((prev) => ({ ...prev, phone: e.target.value }))}
+                placeholder="09xx xxx xxx"
+                icon="call"
+                error={profileErrors.phone?.[0]}
+              />
+            </div>
 
             <div className="pt-2">
-              <Button type="submit" variant="primary" loading={updatingProfile} className="w-full">
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                leftIcon="save"
+                loading={updatingProfile}
+              >
                 Lưu thay đổi
               </Button>
             </div>
           </form>
-        </div>
+        </Card>
 
-        {/* Change Password Form */}
-        <div className="bg-surface-container rounded-2xl p-6 border border-outline-variant/20 space-y-4">
-          <div className="flex items-center gap-2 border-b border-outline-variant/20 pb-3">
-            <span className="material-symbols-outlined text-primary">lock_reset</span>
-            <h2 className="text-base font-bold text-on-surface">Đổi mật khẩu</h2>
+        {/* ── Card 2: Password Security ── */}
+        <Card className="p-5 sm:p-6 space-y-5">
+          <div className="flex items-center gap-3 border-b border-outline-variant/15 pb-4">
+            <div className="p-2 rounded-xl bg-secondary-container text-on-secondary-container">
+              <Icon name="lock" size="sm" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-on-surface">Đổi mật khẩu đăng nhập</h3>
+              <p className="text-xs text-on-surface-variant">Bảo vệ tài khoản bằng mật khẩu an toàn</p>
+            </div>
           </div>
 
           <form onSubmit={handleChangePassword} className="space-y-4">
-            <Input
-              label="Mật khẩu hiện tại *"
-              type="password"
-              value={passwordForm.current_password}
-              onChange={(e) => setPasswordForm({ ...passwordForm, current_password: e.target.value })}
-              placeholder="••••••••"
-              error={passwordErrors.current_password?.[0]}
-              required
-            />
+            <div>
+              <label className="text-xs font-semibold text-on-surface block mb-1.5">
+                Mật khẩu hiện tại
+              </label>
+              <Input
+                type="password"
+                value={passwordForm.current_password}
+                onChange={(e) =>
+                  setPasswordForm((prev) => ({ ...prev, current_password: e.target.value }))
+                }
+                placeholder="••••••••"
+                icon="key"
+                error={passwordErrors.current_password?.[0]}
+                required
+              />
+            </div>
 
-            <Input
-              label="Mật khẩu mới *"
-              type="password"
-              value={passwordForm.password}
-              onChange={(e) => setPasswordForm({ ...passwordForm, password: e.target.value })}
-              placeholder="Tối thiểu 8 ký tự"
-              error={passwordErrors.password?.[0]}
-              required
-            />
+            <div>
+              <label className="text-xs font-semibold text-on-surface block mb-1.5">
+                Mật khẩu mới
+              </label>
+              <Input
+                type="password"
+                value={passwordForm.password}
+                onChange={(e) =>
+                  setPasswordForm((prev) => ({ ...prev, password: e.target.value }))
+                }
+                placeholder="Tối thiểu 8 ký tự"
+                icon="lock_reset"
+                error={passwordErrors.password?.[0]}
+                required
+              />
+            </div>
 
-            <Input
-              label="Xác nhận mật khẩu mới *"
-              type="password"
-              value={passwordForm.password_confirmation}
-              onChange={(e) => setPasswordForm({ ...passwordForm, password_confirmation: e.target.value })}
-              placeholder="Nhập lại mật khẩu mới"
-              error={passwordErrors.password_confirmation?.[0]}
-              required
-            />
+            <div>
+              <label className="text-xs font-semibold text-on-surface block mb-1.5">
+                Xác nhận mật khẩu mới
+              </label>
+              <Input
+                type="password"
+                value={passwordForm.password_confirmation}
+                onChange={(e) =>
+                  setPasswordForm((prev) => ({ ...prev, password_confirmation: e.target.value }))
+                }
+                placeholder="Nhập lại mật khẩu mới"
+                icon="verified_user"
+                error={passwordErrors.password_confirmation?.[0]}
+                required
+              />
+            </div>
 
             <div className="pt-2">
-              <Button type="submit" variant="ghost" loading={updatingPassword} className="w-full border border-outline-variant/30 hover:border-primary">
+              <Button
+                type="submit"
+                variant="outline"
+                size="md"
+                leftIcon="shield"
+                loading={updatingPassword}
+              >
                 Cập nhật mật khẩu
               </Button>
             </div>
           </form>
-        </div>
+        </Card>
       </div>
-    </div>
+    </ClientAccountBlueprint>
   )
 }

@@ -18,6 +18,9 @@ describe('API Endpoints Definition', () => {
     expect(EP.ORDER_DETAIL(101)).toBe('/orders/101')
     expect(EP.ORDER_CANCEL(101)).toBe('/orders/101/cancel')
     expect(EP.SHIPPING_METHODS).toBe('/shipping-methods')
+    expect(EP.SHIPPER_ORDERS).toBe('/shipper/orders')
+    expect(EP.SHIPPER_ORDER_DETAIL(55)).toBe('/shipper/orders/55')
+    expect(EP.SHIPPER_ORDER_STATUS(55)).toBe('/shipper/orders/55/status')
   })
 
   it('generates dynamic admin detail endpoints correctly', () => {

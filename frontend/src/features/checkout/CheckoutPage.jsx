@@ -11,8 +11,8 @@ import { useToast } from '../../contexts/ToastContext'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
-import Button from '../../components/common/Button'
-import Input from '../../components/common/Input'
+import { ClientCheckoutBlueprint } from '../../blueprints'
+import { Button, Input, Card, Badge, Icon, Spinner } from '../../design-system'
 import PaymentWaitingPanel from './PaymentWaitingPanel'
 import {
   clearActivePaymentSession,
@@ -440,17 +440,10 @@ export default function CheckoutPage() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 md:px-8 lg:px-16 py-8 space-y-8">
-      {/* Title */}
-      <div className="flex items-center gap-3">
-        <span className="w-1 h-6 bg-primary rounded-full" />
-        <h1 className="text-2xl font-bold text-on-surface">Thanh toán & Đặt hàng</h1>
-      </div>
-
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Form: Shipping & Payment (7 cols) */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Shipping info */}
+    <form onSubmit={handleSubmit}>
+      <ClientCheckoutBlueprint
+        submitting={submitting}
+        addressSlot={
           <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-base font-bold text-on-surface">
@@ -616,12 +609,12 @@ export default function CheckoutPage() {
               </div>
             </div>
           </div>
-
-          {/* Shipping Method Selector */}
-          {shippingMethods.length > 0 && (
+        }
+        shippingMethodSlot={
+          shippingMethods.length > 0 && (
             <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-4">
               <div className="flex items-center gap-2 text-base font-bold text-on-surface">
-                <span className="material-symbols-outlined text-primary text-xl">local_shipping</span>
+                <Icon name="local_shipping" size="md" className="text-primary" />
                 Phương thức vận chuyển
               </div>
               <div className="space-y-2">
@@ -677,13 +670,13 @@ export default function CheckoutPage() {
                 })}
               </div>
             </div>
-          )}
-
-          {/* Payment Method */}
+          )
+        }
+        paymentMethodSlot={
           <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-base font-bold text-on-surface">
-                <span className="material-symbols-outlined text-primary text-xl">payments</span>
+                <Icon name="payments" size="md" className="text-primary" />
                 Phương thức thanh toán
               </div>
               <span className="text-xs text-outline">Bảo mật chuẩn PCI-DSS</span>
@@ -976,10 +969,8 @@ export default function CheckoutPage() {
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Right Order Review (5 cols) */}
-        <div className="lg:col-span-5 space-y-4">
+        }
+        orderReviewSlot={
           <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-6">
             <h2 className="text-lg font-bold text-on-surface">Chi tiết đơn hàng</h2>
 
@@ -1121,8 +1112,8 @@ export default function CheckoutPage() {
               Bằng việc bấm đặt hàng, bạn đồng ý với Điều khoản dịch vụ và Chính sách của MobieX.
             </p>
           </div>
-        </div>
-      </form>
-    </div>
+        }
+      />
+    </form>
   )
 }

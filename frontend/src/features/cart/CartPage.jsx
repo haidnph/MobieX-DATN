@@ -1,6 +1,6 @@
-import VoucherWallet from '../../components/common/VoucherWallet'
 // src/features/cart/CartPage.jsx
-// Full shopping cart page with item quantity management, coupon code input, and order summary.
+// Shopping cart page using ClientCartBlueprint & MobieX Design System.
+// Handles item quantities, product max limits, flash sale prices, coupon code input, and order summary.
 
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -8,9 +8,9 @@ import { useCart } from '../../contexts/CartContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
-import Button from '../../components/common/Button'
-import Spinner from '../../components/common/Spinner'
-import ConfirmDialog from '../../components/feedback/ConfirmDialog'
+import { ClientCartBlueprint } from '../../blueprints'
+import { Button, Input, Card, Badge, Icon, Spinner, Modal } from '../../design-system'
+import VoucherWallet from '../../components/common/VoucherWallet'
 
 export default function CartPage() {
   const {
@@ -108,280 +108,302 @@ export default function CartPage() {
     navigate('/checkout')
   }
 
-  if (loading && cartItems.length === 0) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <Spinner size="lg" />
-      </div>
-    )
-  }
-
-  if (cartItems.length === 0) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 md:px-8 lg:px-16 py-16 flex flex-col items-center justify-center text-center space-y-4">
-        <span className="material-symbols-outlined text-8xl text-outline">remove_shopping_cart</span>
-        <h1 className="text-2xl font-bold text-on-surface">Giỏ hàng của bạn đang trống</h1>
-        <p className="text-on-surface-variant text-sm max-w-sm">
-          Khám phá ngay hàng trăm thiết bị công nghệ và phụ kiện đỉnh cao tại MobieX!
-        </p>
-        <Link
-          to="/products"
-          className="inline-flex items-center gap-2 px-6 py-3 bg-primary-container text-on-primary-container rounded-xl font-semibold hover:bg-primary hover:text-on-primary transition-all mt-2"
-        >
-          Tiếp tục mua sắm
-          <span className="material-symbols-outlined text-lg">arrow_forward</span>
-        </Link>
-      </div>
-    )
-  }
-
   const productQuantities = cartItems.reduce((totals, item) => {
     const productId = item.product_id ?? item.product?.id ?? item.variant?.product_id
     totals[productId] = (totals[productId] ?? 0) + Number(item.quantity || 0)
     return totals
   }, {})
 
-  return (
-    <div className="max-w-7xl mx-auto px-4 md:px-8 lg:px-16 py-8 space-y-8">
-      {/* Title */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="w-1 h-6 bg-primary rounded-full" />
-          <h1 className="text-2xl font-bold text-on-surface">Giỏ hàng ({cartItems.length} sản phẩm)</h1>
+  // ── Slot 1: Cart Items List ──
+  const cartItemsSlot = (
+    <div className="space-y-4">
+      {cartSummary.quantityLimitAdjusted && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-700 flex items-center gap-2">
+          <Icon name="info" size="xs" className="shrink-0 text-amber-600" />
+          <span>Số lượng trong giỏ hàng đã được điều chỉnh theo giới hạn mua tối đa 4 chiếc và tồn kho khả dụng.</span>
         </div>
-        {cartItems.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setClearDialogOpen(true)}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-error hover:bg-error-container/20 active:scale-95 cursor-pointer px-3 py-1.5 rounded-xl border border-error/30 transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-error"
-          >
-            <span className="material-symbols-outlined text-base">delete_sweep</span>
-            Xóa toàn bộ giỏ hàng
-          </button>
-        )}
+      )}
+
+      {/* Clear all header button */}
+      <div className="flex justify-end">
+        <Button
+          variant="outline"
+          size="xs"
+          leftIcon="delete_sweep"
+          className="text-error border-error/30 hover:bg-error/10"
+          onClick={() => setClearDialogOpen(true)}
+        >
+          Xóa toàn bộ giỏ hàng
+        </Button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Cart items list (8 cols) */}
-        <div className="lg:col-span-8 space-y-4">
-          {cartSummary.quantityLimitAdjusted && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700">
-              Một số lượng trong giỏ hàng cũ đã được điều chỉnh theo giới hạn mua tối đa 4 chiếc và tồn kho hiện tại.
-            </div>
-          )}
-          <div className="bg-surface-container rounded-2xl border border-outline-variant/20 overflow-hidden divide-y divide-outline-variant/10">
-            {cartItems.map((item) => {
-              const variant = item.variant || item.product_variant || {}
-              const product = variant.product || item.product || {}
-              const productQuantity = productQuantities[item.product_id ?? product.id ?? variant.product_id] ?? 0
-              const productLimitReached = productQuantity >= 4
-              const maxStock = variant.inventory?.available_quantity ?? variant.available_quantity ?? 99
-              const price = item.price ?? variant.price ?? 0
-              const itemTotal = price * item.quantity
-              const activeFlashSale = item.flash_sale
-              const regularPrice = Number(variant.price ?? price)
+      <div className="space-y-3">
+        {cartItems.map((item) => {
+          const variant = item.variant || item.product_variant || {}
+          const product = variant.product || item.product || {}
+          const productQuantity = productQuantities[item.product_id ?? product.id ?? variant.product_id] ?? 0
+          const productLimitReached = productQuantity >= 4
+          const maxStock = variant.inventory?.available_quantity ?? variant.available_quantity ?? 99
+          const price = item.price ?? variant.price ?? 0
+          const itemTotal = price * item.quantity
+          const activeFlashSale = item.flash_sale
+          const regularPrice = Number(variant.price ?? price)
 
-              return (
-                <div key={item.id} className="p-4 md:p-6 flex flex-col sm:flex-row items-center gap-4">
-                  {/* Thumbnail */}
-                  <div className="w-20 h-20 bg-surface-container-high rounded-xl overflow-hidden shrink-0 flex items-center justify-center p-2">
-                    {variant.image_url || product.thumbnail || product.images?.find((i) => i.is_primary)?.image_url || product.images?.[0]?.image_url ? (
-                      <img
-                        src={variant.image_url || product.thumbnail || product.images?.find((i) => i.is_primary)?.image_url || product.images?.[0]?.image_url}
-                        alt={product.name}
-                        className="w-full h-full object-contain"
-                        onError={(e) => {
-                          e.target.onerror = null
-                          e.target.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI2UyZThmMCIvPjx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1zaXplPSIxMiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iIzk0YTNiOCI+Tm8gSW1hZ2U8L3RleHQ+PC9zdmc+'
-                        }}
-                      />
-                    ) : (
-                      <span className="material-symbols-outlined text-3xl text-outline">smartphone</span>
-                    )}
-                  </div>
+          const thumbnail =
+            variant.image_url ||
+            product.thumbnail ||
+            product.images?.find((i) => i.is_primary)?.image_url ||
+            product.images?.[0]?.image_url
 
-                  {/* Info */}
-                  <div className="flex-1 min-w-0 text-center sm:text-left space-y-1">
-                    <Link
-                      to={`/products/${product.id}${activeFlashSale ? `?variant=${variant.id}` : ''}`}
-                      className="text-base font-semibold text-on-surface hover:text-primary transition-colors line-clamp-1"
-                    >
-                      {product.name || 'Sản phẩm'}
-                    </Link>
-                    <p className="text-xs text-on-surface-variant">
-                      Phiên bản: {variant.name || variant.option_signature || 'Mặc định'}
-                    </p>
-                    <div className="flex items-center justify-center sm:justify-start gap-2">
-                      <p className={`text-sm font-bold ${activeFlashSale ? 'text-error' : 'text-primary'}`}>
-                        {formatCurrencyVND(price)}
-                      </p>
-                      {activeFlashSale && <span className="rounded bg-error/10 px-1.5 py-0.5 text-[10px] font-semibold text-error">Flash Sale</span>}
-                    </div>
-                    {activeFlashSale && regularPrice > price && (
-                      <p className="text-xs text-outline line-through">{formatCurrencyVND(regularPrice)}</p>
-                    )}
-                  </div>
+          return (
+            <Card
+              key={item.id}
+              className="p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 relative"
+            >
+              {/* Product Thumbnail */}
+              <div className="w-20 h-20 rounded-xl bg-surface-container-high border border-outline-variant/20 overflow-hidden shrink-0 flex items-center justify-center p-2">
+                {thumbnail ? (
+                  <img
+                    src={thumbnail}
+                    alt={product.name}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <Icon name="smartphone" size="md" className="text-on-surface-variant" />
+                )}
+              </div>
 
-                  {/* Quantity control */}
-                  <div className="flex items-center border border-outline-variant/40 rounded-xl overflow-hidden bg-surface-container-low shrink-0 select-none">
-                    <button
-                      type="button"
-                      onClick={() => handleQuantity(item.id, item.quantity, -1, maxStock)}
-                      disabled={item.quantity <= 1 || updatingId === item.id}
-                      className="px-2.5 py-1.5 text-on-surface hover:bg-surface-container-high active:scale-90 cursor-pointer transition-all disabled:opacity-30 disabled:cursor-not-allowed disabled:active:scale-100 focus:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                      aria-label="Giảm số lượng"
-                    >
-                      <span className="material-symbols-outlined text-sm">remove</span>
-                    </button>
-                    <span className="px-3 py-1.5 text-sm font-semibold text-on-surface min-w-[2rem] text-center">
-                      {updatingId === item.id ? '...' : item.quantity}
+              {/* Product Info */}
+              <div className="flex-1 min-w-0 text-center sm:text-left space-y-1">
+                <Link
+                  to={`/products/${product.id}${activeFlashSale ? `?variant=${variant.id}` : ''}`}
+                  className="text-sm font-bold text-on-surface hover:text-primary transition-colors line-clamp-1"
+                >
+                  {product.name || 'Sản phẩm MobieX'}
+                </Link>
+
+                <p className="text-xs text-on-surface-variant">
+                  Phiên bản: <strong className="text-on-surface">{variant.name || variant.option_signature || 'Mặc định'}</strong>
+                </p>
+
+                <div className="flex items-center justify-center sm:justify-start gap-2 pt-0.5">
+                  <span className={`text-sm font-extrabold font-mono ${activeFlashSale ? 'text-error' : 'text-primary'}`}>
+                    {formatCurrencyVND(price)}
+                  </span>
+                  {activeFlashSale && (
+                    <Badge variant="error" size="xs">Flash Sale</Badge>
+                  )}
+                  {activeFlashSale && regularPrice > price && (
+                    <span className="text-xs text-outline line-through font-mono">
+                      {formatCurrencyVND(regularPrice)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleQuantity(item.id, item.quantity, 1, maxStock)}
-                      disabled={productLimitReached || item.quantity >= maxStock || updatingId === item.id}
-                      className="px-2.5 py-1.5 text-on-surface hover:bg-surface-container-high active:scale-90 cursor-pointer transition-all disabled:opacity-30 disabled:cursor-not-allowed disabled:active:scale-100 focus:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                      aria-label="Tăng số lượng"
-                    >
-                      <span className="material-symbols-outlined text-sm">add</span>
-                    </button>
-                  </div>
-                  {productLimitReached && <p className="text-[11px] text-amber-600">Đã đạt giới hạn mua tối đa 4 chiếc.</p>}
+                  )}
+                </div>
 
-                  {/* Subtotal */}
-                  <div className="text-right shrink-0 min-w-[100px]">
-                    <p className="text-sm font-extrabold text-on-surface">
-                      {formatCurrencyVND(itemTotal)}
-                    </p>
-                  </div>
+                {productLimitReached && (
+                  <p className="text-[10px] text-amber-500 font-medium">Đã đạt giới hạn mua tối đa 4 chiếc.</p>
+                )}
+              </div>
 
-                  {/* Remove */}
+              {/* Quantity Selector & Item Total */}
+              <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-3 shrink-0">
+                <div className="flex items-center border border-outline-variant/40 rounded-xl overflow-hidden bg-surface-container-low select-none">
+                  <button
+                    type="button"
+                    onClick={() => handleQuantity(item.id, item.quantity, -1, maxStock)}
+                    disabled={item.quantity <= 1 || updatingId === item.id}
+                    className="px-2.5 py-1 text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                    aria-label="Giảm số lượng"
+                  >
+                    <Icon name="remove" size="xs" />
+                  </button>
+                  <span className="px-3 py-1 text-xs font-bold text-on-surface min-w-[2rem] text-center font-mono">
+                    {updatingId === item.id ? '...' : item.quantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleQuantity(item.id, item.quantity, 1, maxStock)}
+                    disabled={productLimitReached || item.quantity >= maxStock || updatingId === item.id}
+                    className="px-2.5 py-1 text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                    aria-label="Tăng số lượng"
+                  >
+                    <Icon name="add" size="xs" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-extrabold text-on-surface font-mono">
+                    {formatCurrencyVND(itemTotal)}
+                  </span>
                   <button
                     type="button"
                     onClick={() => handleRemove(item.id)}
                     disabled={updatingId === item.id}
-                    className="p-2 text-outline hover:text-error active:scale-90 cursor-pointer transition-all rounded-lg hover:bg-surface-container-high shrink-0 disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-1 focus-visible:ring-error"
-                    title="Xóa khỏi giỏ"
-                    aria-label="Xóa khỏi giỏ hàng"
+                    className="p-1 rounded-lg text-outline hover:text-error hover:bg-error/10 transition-colors"
+                    aria-label="Xóa sản phẩm"
                   >
-                    <span className="material-symbols-outlined text-lg">delete</span>
+                    <Icon name="delete" size="xs" />
                   </button>
                 </div>
-              )
-            })}
-          </div>
+              </div>
+            </Card>
+          )
+        })}
+      </div>
+    </div>
+  )
 
-          <div className="flex justify-between items-center pt-2">
-            <Link
-              to="/products"
-              className="inline-flex items-center gap-2 text-sm text-primary hover:underline font-medium"
-            >
-              <span className="material-symbols-outlined text-base">arrow_back</span>
-              Chọn thêm sản phẩm khác
-            </Link>
+  // ── Slot 2: Order Summary Card ──
+  const orderSummarySlot = (
+    <Card className="p-5 sm:p-6 space-y-5 sticky top-24">
+      <h3 className="text-base font-bold text-on-surface pb-3 border-b border-outline-variant/15 flex items-center justify-between">
+        <span>Tóm tắt đơn hàng</span>
+        <span className="text-xs font-normal text-on-surface-variant font-mono">
+          {cartItems.length} sản phẩm
+        </span>
+      </h3>
+
+      {/* Coupon input form */}
+      <form onSubmit={handleApplyCoupon} className="space-y-2">
+        <label className="text-xs font-semibold text-on-surface block">
+          Mã giảm giá / Voucher
+        </label>
+        <div className="flex gap-2">
+          <Input
+            value={couponInput}
+            onChange={(e) => setCouponInput(e.target.value)}
+            placeholder="Nhập mã ưu đãi..."
+            icon="confirmation_number"
+            className="flex-1"
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            loading={applyingCoupon}
+          >
+            Áp dụng
+          </Button>
+        </div>
+      </form>
+
+      {/* Active coupon badge */}
+      {cartSummary.coupon && (
+        <div className="p-3 rounded-xl bg-secondary-container/20 border border-secondary/30 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Icon name="verified" size="xs" className="text-secondary" />
+            <span className="text-xs font-bold text-secondary font-mono">
+              {cartSummary.coupon.code}
+            </span>
           </div>
+          <button
+            type="button"
+            onClick={handleClearCoupon}
+            className="text-xs text-error hover:underline cursor-pointer"
+          >
+            Hủy mã
+          </button>
+        </div>
+      )}
+
+      {/* Financial breakdown */}
+      <div className="space-y-2.5 pt-2 text-xs">
+        <div className="flex justify-between text-on-surface-variant">
+          <span>Tạm tính hàng hóa:</span>
+          <span className="font-semibold text-on-surface font-mono">
+            {formatCurrencyVND(cartSummary.subtotal || 0)}
+          </span>
         </div>
 
-        {/* Right Summary (4 cols) */}
-        <div className="lg:col-span-4 space-y-4">
-          <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-6">
-            <h2 className="text-lg font-bold text-on-surface">Tóm tắt đơn hàng</h2>
+        {cartSummary.discount > 0 && (
+          <div className="flex justify-between text-secondary">
+            <span>Giảm giá khuyến mãi:</span>
+            <span className="font-bold font-mono">
+              -{formatCurrencyVND(cartSummary.discount)}
+            </span>
+          </div>
+        )}
 
-            <VoucherWallet onSelect={setCouponInput} />
-            {/* Coupon input */}
-            <form onSubmit={handleApplyCoupon} className="space-y-2">
-              <label className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider block">
-                Mã giảm giá
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={couponInput}
-                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                  placeholder="Nhập mã voucher..."
-                  className="flex-1 bg-surface-container-low text-on-surface placeholder:text-outline rounded-xl px-3 py-2 text-sm border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary uppercase font-mono"
-                />
-                <Button type="submit" variant="secondary" size="sm" loading={applyingCoupon}>
-                  Áp dụng
-                </Button>
-              </div>
+        <div className="flex justify-between text-on-surface-variant">
+          <span>Phí vận chuyển:</span>
+          <span className="text-secondary font-semibold">Miễn phí toàn quốc</span>
+        </div>
 
-              {cartSummary.couponCode && (
-                <div className="flex items-center justify-between bg-secondary-container/10 border border-secondary/20 rounded-xl px-3 py-2 mt-2">
-                  <div className="flex items-center gap-1.5 text-xs text-secondary font-semibold">
-                    <span className="material-symbols-outlined text-sm">check_circle</span>
-                    Mã: {cartSummary.couponCode}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClearCoupon}
-                    className="text-xs text-outline hover:text-error active:scale-95 cursor-pointer transition-all"
-                  >
-                    Bỏ mã
-                  </button>
-                </div>
-              )}
-
-              {cartSummary.couponInvalidReason && (
-                <div className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2 mt-2">
-                  <span className="material-symbols-outlined text-sm shrink-0 mt-0.5">warning</span>
-                  <span>{cartSummary.couponInvalidReason}</span>
-                </div>
-              )}
-            </form>
-
-            {/* Price lines */}
-            <div className="space-y-3 pt-4 border-t border-outline-variant/10 text-sm">
-              <div className="flex justify-between text-on-surface-variant">
-                <span>Tạm tính</span>
-                <span className="text-on-surface font-medium">
-                  {formatCurrencyVND(cartSummary.subtotal)}
-                </span>
-              </div>
-
-              {cartSummary.discount > 0 && (
-                <div className="flex justify-between text-secondary font-semibold">
-                  <span>Giảm giá ({cartSummary.couponCode})</span>
-                  <span>-{formatCurrencyVND(cartSummary.discount)}</span>
-                </div>
-              )}
-
-              <div className="flex justify-between text-on-surface-variant text-xs">
-                <span>Phí vận chuyển</span>
-                <span className="text-outline">Tính ở bước thanh toán</span>
-              </div>
-
-              <div className="pt-3 border-t border-outline-variant/10 flex justify-between items-baseline">
-                <span className="text-base font-bold text-on-surface">Tổng cộng</span>
-                <span className="text-2xl font-extrabold text-primary">
-                  {formatCurrencyVND(cartSummary.total || Math.max(0, cartSummary.subtotal - cartSummary.discount))}
-                </span>
-              </div>
-            </div>
-
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full mt-4"
-              onClick={handleProceedToCheckout}
-            >
-              Tiến hành thanh toán
-              <span className="material-symbols-outlined text-lg">arrow_forward</span>
-            </Button>
+        <div className="pt-3 border-t border-outline-variant/15 flex justify-between items-baseline">
+          <span className="text-sm font-bold text-on-surface">Tổng thanh toán:</span>
+          <div className="text-right">
+            <span className="text-xl font-extrabold text-primary font-mono block">
+              {formatCurrencyVND(cartSummary.total || 0)}
+            </span>
+            <span className="text-[10px] text-on-surface-variant">(Đã bao gồm VAT)</span>
           </div>
         </div>
       </div>
 
-      {/* Clear Cart Confirmation Dialog */}
-      <ConfirmDialog
-        open={clearDialogOpen}
-        onCancel={() => setClearDialogOpen(false)}
-        onConfirm={handleClearCart}
-        title="Xóa toàn bộ giỏ hàng?"
-        message="Bạn có chắc chắn muốn xóa tất cả sản phẩm khỏi giỏ hàng không? Thao tác này không thể hoàn tác."
-        confirmLabel="Xóa toàn bộ"
-        loading={clearingCart}
+      <Button
+        variant="primary"
+        size="lg"
+        fullWidth
+        rightIcon="arrow_forward"
+        onClick={handleProceedToCheckout}
+      >
+        Tiến hành đặt hàng
+      </Button>
+    </Card>
+  )
+
+  // ── Slot 3: Voucher Wallet Drawer ──
+  const voucherSlot = (
+    <VoucherWallet
+      cart
+      onApplyCoupon={(code) => {
+        applyCoupon(code)
+          .then((res) => showToast(res.message || 'Áp dụng Voucher thành công!', 'success'))
+          .catch((err) => showToast(err.message || 'Mã không hợp lệ', 'error'))
+      }}
+    />
+  )
+
+  return (
+    <>
+      <ClientCartBlueprint
+        itemCount={cartItems.length}
+        cartItemsSlot={cartItemsSlot}
+        orderSummarySlot={orderSummarySlot}
+        voucherSlot={voucherSlot}
+        loading={loading}
       />
-    </div>
+
+      {/* ── Clear Cart Confirmation Modal ── */}
+      <Modal
+        open={clearDialogOpen}
+        onClose={() => setClearDialogOpen(false)}
+        title="Xóa toàn bộ giỏ hàng?"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-on-surface-variant">
+            Bạn có chắc chắn muốn xóa tất cả {cartItems.length} sản phẩm khỏi giỏ hàng? Thao tác này không thể hoàn tác.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setClearDialogOpen(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              loading={clearingCart}
+              onClick={handleClearCart}
+            >
+              Xác nhận xóa
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </>
   )
 }

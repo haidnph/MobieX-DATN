@@ -53,6 +53,7 @@ export default function ShipperDeliveryDetailBlueprint({
   items = [],
   payment,
   backTo = '/shipper/orders',
+  onBack,
   onOpenStatusModal,
   loading = false,
   error,
@@ -77,13 +78,24 @@ export default function ShipperDeliveryDetailBlueprint({
     <div className="space-y-4 pb-20 animate-in fade-in duration-200">
       {/* ── Top Header Bar ── */}
       <div className="flex items-center justify-between">
-        <Link
-          to={backTo}
-          className="p-1.5 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface transition-colors flex items-center gap-1 text-xs font-semibold"
-        >
-          <Icon name="arrow_back" size="xs" />
-          <span>Quay lại</span>
-        </Link>
+        {onBack ? (
+          <button
+            type="button"
+            onClick={onBack}
+            className="p-1.5 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
+          >
+            <Icon name="arrow_back" size="xs" />
+            <span>Quay lại</span>
+          </button>
+        ) : (
+          <Link
+            to={backTo}
+            className="p-1.5 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface transition-colors flex items-center gap-1 text-xs font-semibold"
+          >
+            <Icon name="arrow_back" size="xs" />
+            <span>Quay lại</span>
+          </Link>
+        )}
 
         <Badge variant={statusVariant} size="md">
           {statusLabel || status}
