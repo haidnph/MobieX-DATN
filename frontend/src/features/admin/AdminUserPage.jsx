@@ -58,11 +58,11 @@ export const ROLE_CONFIG = {
   },
   warehouse: {
     label: 'Thủ kho',
-    sublabel: 'Kho & Vận chuyển',
+    sublabel: 'Vận chuyển & Bàn giao',
     variant: 'warning',
     icon: 'warehouse',
     badgeClass: 'text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800/60',
-    description: 'Quản lý tồn kho, nhập/xuất kho và cập nhật vận chuyển.',
+    description: 'Cập nhật vận chuyển và xử lý bàn giao đơn hàng.',
   },
   shipper: {
     label: 'Nhân viên giao hàng',
@@ -108,9 +108,7 @@ const PERMISSION_MODULES = [
   { prefix: 'roles',            label: 'Phân quyền & Vai trò',       icon: 'security' },
   { prefix: 'categories',       label: 'Danh mục Sản phẩm',          icon: 'category' },
   { prefix: 'brands',           label: 'Thương hiệu',                icon: 'branding_watermark' },
-  { prefix: 'attributes',       label: 'Thuộc tính Kỹ thuật',        icon: 'tune' },
   { prefix: 'products',         label: 'Sản phẩm & Biến thể',        icon: 'inventory_2' },
-  { prefix: 'inventory',        label: 'Kho & Tồn kho',              icon: 'warehouse' },
   { prefix: 'orders',           label: 'Đơn hàng & Xử lý đơn',       icon: 'shopping_cart' },
   { prefix: 'payments',         label: 'Thanh toán & Giao dịch',     icon: 'payments' },
   { prefix: 'coupons',          label: 'Mã giảm giá (Coupon)',       icon: 'confirmation_number' },

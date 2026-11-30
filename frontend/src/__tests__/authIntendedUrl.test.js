@@ -53,8 +53,8 @@ describe('getSafeIntendedUrl', () => {
         getSafeIntendedUrl('/admin/orders?status=pending', '/admin', { isAdminPortal: true }),
       ).toBe('/admin/orders?status=pending')
       expect(
-        getSafeIntendedUrl('/admin/inventories', '/admin', { isAdminPortal: true }),
-      ).toBe('/admin/inventories')
+        getSafeIntendedUrl('/admin/products', '/admin', { isAdminPortal: true }),
+      ).toBe('/admin/products')
     })
   })
 
@@ -100,9 +100,9 @@ describe('AuthContext - normalizeUser and ROLE_PERMISSION_MAP', () => {
     const rawUser = { id: 11, name: 'Kho', roles: ['warehouse'] }
     const normalized = normalizeUser(rawUser)
     expect(normalized.roles).toEqual(['warehouse'])
-    expect(normalized.permissions).toContain('inventory.view')
-    expect(normalized.permissions).toContain('inventory.import')
-    expect(normalized.permissions).toContain('inventory.adjust')
+    expect(normalized.permissions).not.toContain('inventory.view')
+    expect(normalized.permissions).not.toContain('inventory.import')
+    expect(normalized.permissions).not.toContain('inventory.adjust')
     expect(normalized.permissions).not.toContain('coupons.manage')
   })
 

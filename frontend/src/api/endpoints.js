@@ -102,7 +102,6 @@ const EP = {
   ADMIN_FLASH_SALE_PAUSE: (id) => `/admin/flash-sales/${id}/pause`,
   ADMIN_FLASH_SALE_END: (id) => `/admin/flash-sales/${id}/end`,
   ADMIN_FLASH_SALE_VARIANTS: '/admin/flash-sales/variant-options',
-  ADMIN_SLOW_MOVING: '/admin/inventory/slow-moving',
 
   // ── Admin: Banners ────────────────────────────────────
   ADMIN_BANNERS: '/admin/banners',
@@ -150,11 +149,6 @@ const EP = {
   ADMIN_VARIANT_DEACTIVATE: (id) => `/admin/variants/${id}/deactivate`,
 
   // ── Admin: Inventories ────────────────────────────────
-  INVENTORIES: '/inventories',
-  INVENTORY_IMPORT: '/inventories/import',
-  INVENTORY_EXPORT: '/inventories/export',
-  INVENTORY_LOW_STOCK: '/inventories/low-stock',
-  INVENTORY_TRANSACTIONS: '/inventories/transactions',
 
   // ── Admin: Users & Roles ──────────────────────────────
   ADMIN_USERS: '/admin/users',
@@ -170,11 +164,8 @@ const EP = {
   ADMIN_PERMISSIONS: '/admin/permissions',
 
   // ── Admin: Spec Definitions ───────────────────────────
-  SPEC_DEFINITIONS: '/admin/spec-definitions',
-  SPEC_DEFINITIONS_BY_ID: (id) => `/admin/spec-definitions/${id}`,
 
   // ── Admin: Product Specifications ─────────────────────
-  ADMIN_PRODUCT_SPECIFICATIONS: (id) => `/admin/products/${id}/specifications`,
 
   // ── Product Images ─────────────────────────────────────
   PRODUCT_IMAGES: '/product-images',

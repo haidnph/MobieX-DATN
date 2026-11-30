@@ -60,7 +60,6 @@ const AdminProductCreatePage = lazy(() => import('../features/admin/AdminProduct
 const AdminProductEditPage   = lazy(() => import('../features/admin/AdminProductEditPage'))
 const AdminCategoryPage    = lazy(() => import('../features/admin/AdminCategoryPage'))
 const AdminBrandPage       = lazy(() => import('../features/admin/AdminBrandPage'))
-const AdminInventoryPage   = lazy(() => import('../features/admin/AdminInventoryPage'))
 const AdminUserPage        = lazy(() => import('../features/admin/AdminUserPage'))
 const AdminCouponPage      = lazy(() => import('../features/admin/AdminCouponPage'))
 const AdminFlashSalesPage  = lazy(() => import('../features/admin/AdminFlashSalesPage'))
@@ -71,7 +70,6 @@ const AdminBannerPage      = lazy(() => import('../features/admin/AdminBannerPag
 const AdminBannerCreatePage = lazy(() => import('../features/admin/AdminBannerCreatePage'))
 const AdminBannerEditPage   = lazy(() => import('../features/admin/AdminBannerEditPage'))
 const AdminHomepagePage     = lazy(() => import('../features/admin/homepage/AdminHomepagePage'))
-const AdminSpecPage        = lazy(() => import('../features/admin/AdminSpecPage'))
 const AdminTrashPage       = lazy(() => import('../features/admin/AdminTrashPage'))
 
 // Product Return
@@ -280,7 +278,6 @@ export default function AppRoutes() {
           <Route path="products/:id/edit" element={<PermissionRoute permission="products.manage"><AdminProductEditPage /></PermissionRoute>} />
           <Route path="categories" element={<PermissionRoute permission="categories.view"><AdminCategoryPage /></PermissionRoute>} />
           <Route path="brands" element={<PermissionRoute permission="brands.view"><AdminBrandPage /></PermissionRoute>} />
-          <Route path="inventories" element={<PermissionRoute permission="inventory.view"><AdminInventoryPage /></PermissionRoute>} />
           <Route path="users" element={<PermissionRoute permission="users.view"><AdminUserPage /></PermissionRoute>} />
           <Route path="coupons" element={<PermissionRoute permission="coupons.view"><AdminCouponPage /></PermissionRoute>} />
           <Route path="flash-sales" element={<PermissionRoute permission="flash_sales.view"><AdminFlashSalesPage /></PermissionRoute>} />
@@ -292,7 +289,6 @@ export default function AppRoutes() {
           <Route path="banners/create" element={<PermissionRoute permission="banners.manage"><AdminBannerCreatePage /></PermissionRoute>} />
           <Route path="banners/:id/edit" element={<PermissionRoute permission="banners.manage"><AdminBannerEditPage /></PermissionRoute>} />
           <Route path="homepage" element={<PermissionRoute permission="banners.view"><AdminHomepagePage /></PermissionRoute>} />
-          <Route path="specs" element={<PermissionRoute permission="products.view"><AdminSpecPage /></PermissionRoute>} />
           <Route path="trash" element={<PermissionRoute permission="products.view"><AdminTrashPage /></PermissionRoute>} />
 
           {/* ── Product Return Management ── */}

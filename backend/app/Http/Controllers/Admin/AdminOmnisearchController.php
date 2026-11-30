@@ -51,15 +51,6 @@ class AdminOmnisearchController extends Controller
             'keywords' => ['thung rac', 'khoi phuc', 'xoa', 'trash', 'recycle', 'restore'],
         ],
         [
-            'id' => 'act_inventory',
-            'title' => 'Quản lý kho hàng & Tồn kho',
-            'subtitle' => 'Cập nhật tồn kho, cảnh báo sắp hết hàng',
-            'icon' => 'warehouse',
-            'url' => '/admin/inventories',
-            'group' => 'Thao tác nhanh',
-            'keywords' => ['kho', 'ton kho', 'nhap kho', 'inventory', 'stock'],
-        ],
-        [
             'id' => 'act_coupons',
             'title' => 'Mã giảm giá & Khuyến mãi',
             'subtitle' => 'Tạo mã voucher, cấu hình chiết khấu',

@@ -57,7 +57,7 @@ export const ADMIN_NAV_CONFIG = [
       },
       {
         key: 'catalog',
-        label: 'Sản phẩm & Kho hàng',
+        label: 'Sản phẩm',
         icon: 'inventory_2',
         permission: 'products.view',
         children: [
@@ -84,18 +84,6 @@ export const ADMIN_NAV_CONFIG = [
             label: 'Thương hiệu',
             to: '/admin/brands',
             permission: 'brands.view',
-          },
-          {
-            key: 'inventories',
-            label: 'Quản lý tồn kho',
-            to: '/admin/inventories',
-            permission: 'inventory.view',
-          },
-          {
-            key: 'specs',
-            label: 'Thông số kỹ thuật',
-            to: '/admin/specs',
-            permission: 'products.view',
           },
         ],
       },
@@ -187,8 +175,6 @@ function getBreadcrumbsForPath(pathname) {
     '/admin/products/create': 'Thêm sản phẩm',
     '/admin/categories': 'Danh mục',
     '/admin/brands': 'Thương hiệu',
-    '/admin/inventories': 'Tồn kho',
-    '/admin/specs': 'Thông số kỹ thuật',
     '/admin/users': 'Người dùng & Phân quyền',
     '/admin/coupons': 'Mã giảm giá',
     '/admin/coupons/create': 'Tạo mã giảm giá',

@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\FlashSale;
 use App\Models\FlashSaleItem;
-use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\HomepageService;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -59,106 +58,6 @@ class AdminFlashSaleController extends Controller
         }
 
         return response()->json($query->paginate(min(max((int) $request->query('per_page', 50), 1), 100)));
-    }
-
-    public function slowMoving(Request $request): JsonResponse
-    {
-        $days = max(1, (int) $request->query('days', 30));
-        $minStock = max(1, (int) $request->query('min_stock', 10));
-        $perPage = min(max((int) $request->query('per_page', 15), 1), 100);
-
-        // D-05:
-        // 1. Sản phẩm active
-        // 2. Đã tạo ít nhất 14 ngày: created_at <= now()->subDays(14)
-        // 3. Tồn khả dụng >= min_stock
-        // 4. Không phát sinh số lượng bán trong days (đơn không hủy: status != 'cancelled')
-        // 5. “Tồn lâu” (stock_age_days) chỉ có khi có ngày nhập kho; nếu không thì null.
-
-        $cutoffDate = now()->subDays($days);
-        $minCreatedDate = now()->subDays(14);
-
-        $query = Product::query()
-            ->where('status', 'active')
-            ->where('created_at', '<=', $minCreatedDate)
-            ->with(['category:id,name', 'brand:id,name', 'variants' => function ($vQuery) {
-                $vQuery->where('is_active', true)->with('inventory');
-            }])
-            ->whereHas('variants', function ($vQuery) use ($minStock) {
-                $vQuery->where('is_active', true)
-                    ->whereHas('inventory', function ($iQuery) use ($minStock) {
-                        $iQuery->whereRaw('(on_hand_quantity - reserved_quantity) >= ?', [$minStock]);
-                    });
-            });
-
-        // Loại bỏ sản phẩm có phát sinh đơn hàng (không hủy) trong $days ngày qua
-        $productsWithSales = DB::table('order_items')
-            ->join('orders', 'orders.id', '=', 'order_items.order_id')
-            ->where('orders.status', '!=', 'cancelled')
-            ->where('orders.created_at', '>=', $cutoffDate)
-            ->pluck('order_items.product_id')
-            ->unique();
-
-        $query->whereNotIn('id', $productsWithSales);
-
-        $paginator = $query->paginate($perPage);
-
-        // Lấy thông tin ngày nhập kho đầu tiên cho các biến thể
-        $variantIds = collect($paginator->items())->flatMap(fn ($p) => $p->variants->pluck('id'))->all();
-
-        $imports = DB::table('inventory_transactions')
-            ->whereIn('product_variant_id', $variantIds)
-            ->whereIn('type', ['import', 'in', 'restock'])
-            ->groupBy('product_variant_id')
-            ->select('product_variant_id', DB::raw('MIN(created_at) as first_import_at'))
-            ->get()
-            ->keyBy('product_variant_id');
-
-        $paginator->getCollection()->transform(function (Product $product) use ($imports, $minStock) {
-            $activeVariants = $product->variants->filter(function ($v) use ($minStock) {
-                $avail = (int) ($v->inventory?->available_quantity ?? 0);
-
-                return $avail >= $minStock;
-            });
-
-            $totalAvailableStock = $product->variants->sum(fn ($v) => (int) ($v->inventory?->available_quantity ?? 0));
-
-            // Xác định stock_age_days
-            $firstImportDate = null;
-            foreach ($product->variants as $variant) {
-                if ($imports->has($variant->id)) {
-                    $importAt = Carbon::parse($imports->get($variant->id)->first_import_at);
-                    if ($firstImportDate === null || $importAt->lt($firstImportDate)) {
-                        $firstImportDate = $importAt;
-                    }
-                }
-            }
-
-            $stockAgeDays = $firstImportDate ? (int) $firstImportDate->diffInDays(now()) : null;
-
-            return [
-                'id' => $product->id,
-                'name' => $product->name,
-                'slug' => $product->slug,
-                'category_name' => $product->category?->name,
-                'brand_name' => $product->brand?->name,
-                'total_stock' => $totalAvailableStock,
-                'available_stock' => $totalAvailableStock,
-                'sold_in_period' => 0,
-                'stock_age_days' => $stockAgeDays,
-                'is_slow_moving' => true,
-                'is_long_inventory' => $stockAgeDays !== null,
-                'created_at' => $product->created_at->toISOString(),
-                'variants' => $activeVariants->values()->map(fn ($v) => [
-                    'id' => $v->id,
-                    'sku' => $v->sku,
-                    'name' => $v->option_signature ?: $v->name,
-                    'price' => (float) $v->price,
-                    'available_stock' => (int) ($v->inventory?->available_quantity ?? 0),
-                ]),
-            ];
-        });
-
-        return response()->json($paginator);
     }
 
     public function store(Request $request): JsonResponse

@@ -32,7 +32,7 @@ class RolePermissionSeeder extends Seeder
         ],
         'warehouse' => [
             'name' => 'Kho',
-            'description' => 'Quản lý tồn kho và bàn giao đơn hàng',
+            'description' => 'Bàn giao và xử lý đơn hàng',
             'is_system' => true,
         ],
         'sales' => [
@@ -66,13 +66,9 @@ class RolePermissionSeeder extends Seeder
         'categories.manage' => ['name' => 'Quản lý danh mục', 'description' => 'Tạo, cập nhật và ẩn danh mục'],
         'brands.view' => ['name' => 'Xem thương hiệu', 'description' => 'Xem thương hiệu'],
         'brands.manage' => ['name' => 'Quản lý thương hiệu', 'description' => 'Tạo, cập nhật và ẩn thương hiệu'],
-        'attributes.manage' => ['name' => 'Quản lý thuộc tính', 'description' => 'Quản lý thuộc tính và giá trị'],
         'products.view' => ['name' => 'Xem sản phẩm', 'description' => 'Xem sản phẩm và biến thể'],
         'products.manage' => ['name' => 'Quản lý sản phẩm', 'description' => 'Tạo và cập nhật sản phẩm, biến thể'],
         'products.publish' => ['name' => 'Xuất bản sản phẩm', 'description' => 'Xuất bản hoặc ẩn sản phẩm'],
-        'inventory.view' => ['name' => 'Xem tồn kho', 'description' => 'Xem số dư tồn kho'],
-        'inventory.import' => ['name' => 'Nhập kho', 'description' => 'Ghi nhận nhập kho'],
-        'inventory.adjust' => ['name' => 'Điều chỉnh kho', 'description' => 'Điều chỉnh tồn kho có lý do'],
         'orders.view' => ['name' => 'Xem đơn hàng', 'description' => 'Xem đơn hàng'],
         'orders.manage' => ['name' => 'Quản lý đơn hàng', 'description' => 'Xử lý và cập nhật đơn hàng'],
         'orders.update-status' => ['name' => 'Cập nhật trạng thái đơn', 'description' => 'Chuyển trạng thái fulfillment'],
@@ -106,8 +102,7 @@ class RolePermissionSeeder extends Seeder
         'super-admin' => [
             'dashboard.view', 'users.view', 'users.manage', 'roles.manage',
             'categories.view', 'categories.manage', 'brands.view', 'brands.manage',
-            'attributes.manage', 'products.view', 'products.manage', 'products.publish',
-            'inventory.view', 'inventory.import', 'inventory.adjust',
+            'products.view', 'products.manage', 'products.publish',
             'orders.view', 'orders.manage', 'orders.update-status',
             'payments.view', 'coupons.view', 'coupons.manage',
             'banners.manage', 'shipping_methods.view', 'shipping_methods.manage',
@@ -119,8 +114,7 @@ class RolePermissionSeeder extends Seeder
         'admin' => [
             'dashboard.view', 'users.view', 'users.manage',
             'categories.view', 'categories.manage', 'brands.view', 'brands.manage',
-            'attributes.manage', 'products.view', 'products.manage', 'products.publish',
-            'inventory.view', 'inventory.import', 'inventory.adjust',
+            'products.view', 'products.manage', 'products.publish',
             'orders.view', 'orders.manage', 'orders.update-status',
             'payments.view', 'coupons.view', 'coupons.manage',
             'banners.manage', 'shipping_methods.view', 'shipping_methods.manage',
@@ -134,8 +128,7 @@ class RolePermissionSeeder extends Seeder
             'coupons.view', 'shipping_methods.view',
         ],
         'warehouse' => [
-            'dashboard.view', 'products.view', 'inventory.view', 'inventory.import',
-            'inventory.adjust', 'orders.view', 'orders.update-status', 'shipping_methods.view',
+            'dashboard.view', 'products.view', 'orders.view', 'orders.update-status', 'shipping_methods.view',
         ],
         'sales' => [
             'dashboard.view', 'users.view', 'categories.view', 'brands.view',

@@ -16,7 +16,6 @@ export default function AdminProductCreatePage() {
 
   const [brands, setBrands] = useState([])
   const [categories, setCategories] = useState([])
-  const [specDefinitions, setSpecDefinitions] = useState([])
   const [loadingMeta, setLoadingMeta] = useState(true)
 
   const [submitting, setSubmitting] = useState(false)
@@ -28,9 +27,8 @@ export default function AdminProductCreatePage() {
     Promise.allSettled([
       axiosClient.get(EP.BRANDS),
       axiosClient.get(EP.CATEGORIES),
-      axiosClient.get(EP.SPEC_DEFINITIONS),
     ])
-      .then(([bRes, cRes, sRes]) => {
+      .then(([bRes, cRes]) => {
         if (bRes.status === 'fulfilled') {
           const bData = bRes.value.data.data ?? bRes.value.data
           setBrands(Array.isArray(bData) ? bData : bData?.data ?? [])
@@ -39,21 +37,6 @@ export default function AdminProductCreatePage() {
           const cData = cRes.value.data.data ?? cRes.value.data
           setCategories(Array.isArray(cData) ? cData : cData?.data ?? [])
         }
-        if (sRes.status === 'fulfilled') {
-  const sData = sRes.value.data.data ?? sRes.value.data
-
-  const hiddenSpecCodes = [
-    'charging_power',
-    'cable_length',
-    'material',
-  ]
-
-  const definitions = Array.isArray(sData) ? sData : []
-
-  setSpecDefinitions(
-    definitions.filter((spec) => !hiddenSpecCodes.includes(spec.code))
-  )
-}
       })
       .catch(() => {
         showToast('Không thể tải danh mục hoặc thông số hệ thống', 'error')
@@ -61,7 +44,7 @@ export default function AdminProductCreatePage() {
       .finally(() => setLoadingMeta(false))
   }, [showToast])
 
-  const handleSubmit = async ({ form, specs, draftGallery,variants,
+  const handleSubmit = async ({ form, specifications, draftGallery, variants,
 }) => {
     setSubmitting(true)
     setErrors({})
@@ -77,6 +60,7 @@ export default function AdminProductCreatePage() {
       compare_price: form.compare_price ? Number(form.compare_price) : null,
       stock_quantity: form.stock_quantity ? Number(form.stock_quantity) : 50,
       image_url: form.image_url.trim() || null,
+      specifications,
       ...(Array.isArray(variants) && variants.length > 0
   ? { variants }
   : {}),
@@ -99,24 +83,6 @@ export default function AdminProductCreatePage() {
           })
         } catch (imgErr) {
           console.warn('Lỗi khi tải ảnh gallery sau khi tạo sản phẩm:', imgErr)
-        }
-      }
-
-      // Save specifications if any were configured
-      const specsPayload = Object.entries(specs)
-        .filter(([_, val]) => val !== '' && val !== null && val !== undefined)
-        .map(([defId, val]) => ({
-          definition_id: Number(defId),
-          value: val,
-        }))
-
-      if (createdProduct?.id && specsPayload.length > 0) {
-        try {
-          await axiosClient.post(EP.ADMIN_PRODUCT_SPECIFICATIONS(createdProduct.id), {
-            specs: specsPayload,
-          })
-        } catch (specErr) {
-          console.warn('Lỗi khi lưu thông số kỹ thuật:', specErr)
         }
       }
 
@@ -182,7 +148,6 @@ export default function AdminProductCreatePage() {
           isEdit={false}
           brands={brands}
           categories={categories}
-          specDefinitions={specDefinitions}
           submitting={submitting}
           errors={errors}
           onSubmit={handleSubmit}

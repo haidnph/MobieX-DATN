@@ -18,7 +18,7 @@ class RolePermissionSeederTest extends TestCase
         $this->seed(RolePermissionSeeder::class);
 
         $this->assertDatabaseCount('roles', 7);
-        $this->assertDatabaseCount('permissions', 37);
+        $this->assertDatabaseCount('permissions', 33);
 
         $this->assertDatabaseHas('roles', [
             'name' => 'Quản trị cấp cao',
@@ -62,7 +62,6 @@ class RolePermissionSeederTest extends TestCase
                 'users.manage',
                 'categories.manage',
                 'brands.manage',
-                'attributes.manage',
                 'orders.view',
             ] as $permissionSlug
         ) {
@@ -79,7 +78,6 @@ class RolePermissionSeederTest extends TestCase
         $expectedMatrix = [
             'super-admin' => [
                 'addresses.manage-own',
-                'attributes.manage',
                 'banners.manage',
                 'banners.view',
                 'brands.manage',
@@ -91,9 +89,6 @@ class RolePermissionSeederTest extends TestCase
                 'dashboard.view',
                 'flash_sales.manage',
                 'flash_sales.view',
-                'inventory.adjust',
-                'inventory.import',
-                'inventory.view',
                 'orders.cancel-own',
                 'orders.manage',
                 'orders.update-status',
@@ -117,7 +112,6 @@ class RolePermissionSeederTest extends TestCase
             ],
             'admin' => [
                 'addresses.manage-own',
-                'attributes.manage',
                 'banners.manage',
                 'banners.view',
                 'brands.manage',
@@ -129,9 +123,6 @@ class RolePermissionSeederTest extends TestCase
                 'dashboard.view',
                 'flash_sales.manage',
                 'flash_sales.view',
-                'inventory.adjust',
-                'inventory.import',
-                'inventory.view',
                 'orders.cancel-own',
                 'orders.manage',
                 'orders.update-status',
@@ -162,9 +153,6 @@ class RolePermissionSeederTest extends TestCase
             ],
             'warehouse' => [
                 'dashboard.view',
-                'inventory.adjust',
-                'inventory.import',
-                'inventory.view',
                 'orders.update-status',
                 'orders.view',
                 'products.view',
@@ -241,8 +229,8 @@ class RolePermissionSeederTest extends TestCase
 
         $this->assertSame([
             'roles' => 7,
-            'permissions' => 37,
-            'permission_role' => 106,
+            'permissions' => 33,
+            'permission_role' => 95,
         ], $secondSnapshot);
     }
 
@@ -258,7 +246,7 @@ class RolePermissionSeederTest extends TestCase
             Permission::query()->pluck('id')->all()
         );
 
-        $this->assertCount(37, $customer->fresh()->permissions);
+        $this->assertCount(33, $customer->fresh()->permissions);
 
         $this->seed(RolePermissionSeeder::class);
 

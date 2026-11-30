@@ -6,8 +6,6 @@ use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Permission;
 use App\Models\Product;
-use App\Models\ProductSpecification;
-use App\Models\ProductSpecificationDefinition;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,15 +17,7 @@ class ProductSpecificationSyncTest extends TestCase
 
     private User $adminUser;
 
-    private User $regularUser;
-
     private Product $product;
-
-    private ProductSpecificationDefinition $defCpu;
-
-    private ProductSpecificationDefinition $defRam;
-
-    private ProductSpecificationDefinition $defNfc;
 
     protected function setUp(): void
     {
@@ -37,7 +27,6 @@ class ProductSpecificationSyncTest extends TestCase
             ['slug' => 'admin'],
             ['name' => 'Quản trị viên', 'description' => 'Admin role', 'is_system' => true]
         );
-
         $manageProducts = Permission::firstOrCreate(
             ['slug' => 'products.manage'],
             ['name' => 'Manage products']
@@ -47,14 +36,11 @@ class ProductSpecificationSyncTest extends TestCase
         $this->adminUser = User::factory()->create(['is_active' => true]);
         $this->adminUser->roles()->attach($adminRole->id);
 
-        $this->regularUser = User::factory()->create(['is_active' => true]);
-
         $category = Category::create([
             'name' => 'Điện thoại',
             'slug' => 'dien-thoai',
             'status' => true,
         ]);
-
         $brand = Brand::create([
             'name' => 'Apple',
             'slug' => 'apple',
@@ -68,182 +54,62 @@ class ProductSpecificationSyncTest extends TestCase
             'brand_id' => $brand->id,
             'product_type' => 'phone',
             'status' => 'active',
-            'base_price' => 34990000,
         ]);
+    }
 
-        $this->defCpu = ProductSpecificationDefinition::create([
-            'code' => 'cpu',
-            'name' => 'Vi xử lý',
-            'value_type' => 'text',
-            'applies_to' => 'phone',
+    public function test_guest_cannot_update_product_specifications(): void
+    {
+        $this->putJson("/api/admin/products/{$this->product->id}", [
+            'specifications' => [['name' => 'RAM', 'value' => '8GB']],
+        ])->assertUnauthorized();
+    }
+
+    public function test_admin_saves_and_replaces_flexible_specifications_with_the_product(): void
+    {
+        $this->actingAs($this->adminUser, 'sanctum')
+            ->putJson("/api/admin/products/{$this->product->id}", [
+                'specifications' => [
+                    ['name' => 'Màn hình', 'value' => '6.7 inch', 'sort_order' => 0],
+                    ['name' => 'RAM', 'value' => '8GB', 'sort_order' => 1],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.specifications.0.definition.name', 'Màn hình')
+            ->assertJsonPath('data.specifications.0.value_text', '6.7 inch');
+
+        $this->assertDatabaseHas('product_specifications', [
+            'product_id' => $this->product->id,
+            'value_text' => '8GB',
             'sort_order' => 1,
-            'is_active' => true,
         ]);
 
-        $this->defRam = ProductSpecificationDefinition::create([
-            'code' => 'ram',
-            'name' => 'RAM',
-            'unit' => 'GB',
-            'value_type' => 'number',
-            'applies_to' => 'phone',
-            'sort_order' => 2,
-            'is_active' => true,
-        ]);
-
-        $this->defNfc = ProductSpecificationDefinition::create([
-            'code' => 'nfc',
-            'name' => 'NFC',
-            'value_type' => 'boolean',
-            'applies_to' => 'phone',
-            'sort_order' => 3,
-            'is_active' => true,
-        ]);
-    }
-
-    public function test_guest_cannot_sync_specifications(): void
-    {
-        $response = $this->postJson("/api/admin/products/{$this->product->id}/specifications", [
-            'specs' => [
-                ['definition_id' => $this->defCpu->id, 'value' => 'Apple A18 Pro'],
-            ],
-        ]);
-
-        $response->assertStatus(401);
-    }
-
-    public function test_admin_can_sync_specifications(): void
-    {
-        $response = $this->actingAs($this->adminUser, 'sanctum')
-            ->postJson("/api/admin/products/{$this->product->id}/specifications", [
-                'specs' => [
-                    ['definition_id' => $this->defCpu->id, 'value' => 'Apple A18 Pro'],
-                    ['definition_id' => $this->defRam->id, 'value' => 8],
-                    ['definition_id' => $this->defNfc->id, 'value' => true],
-                ],
-            ]);
-
-        $response->assertStatus(200)
-            ->assertJson([
-                'message' => 'Specifications synced',
-                'count' => 3,
-            ]);
-
-        $this->assertDatabaseHas('product_specifications', [
-            'product_id' => $this->product->id,
-            'specification_definition_id' => $this->defCpu->id,
-            'value_text' => 'Apple A18 Pro',
-        ]);
-
-        $this->assertDatabaseHas('product_specifications', [
-            'product_id' => $this->product->id,
-            'specification_definition_id' => $this->defRam->id,
-            'numeric_value' => 8.0000,
-        ]);
-
-        $this->assertDatabaseHas('product_specifications', [
-            'product_id' => $this->product->id,
-            'specification_definition_id' => $this->defNfc->id,
-            'value_boolean' => true,
-        ]);
-    }
-
-    public function test_sync_updates_existing_specifications(): void
-    {
-        // First sync
-        ProductSpecification::create([
-            'product_id' => $this->product->id,
-            'specification_definition_id' => $this->defCpu->id,
-            'value_text' => 'Apple A17 Pro',
-        ]);
-
-        // Second sync updates it
         $this->actingAs($this->adminUser, 'sanctum')
-            ->postJson("/api/admin/products/{$this->product->id}/specifications", [
-                'specs' => [
-                    ['definition_id' => $this->defCpu->id, 'value' => 'Apple A18 Pro'],
-                ],
+            ->putJson("/api/admin/products/{$this->product->id}", [
+                'specifications' => [['name' => 'Pin', 'value' => '4,685mAh']],
             ])
-            ->assertStatus(200);
+            ->assertOk()
+            ->assertJsonCount(1, 'data.specifications')
+            ->assertJsonPath('data.specifications.0.definition.name', 'Pin');
 
-        $this->assertDatabaseCount('product_specifications', 1);
-        $this->assertDatabaseHas('product_specifications', [
+        $this->assertDatabaseMissing('product_specifications', [
             'product_id' => $this->product->id,
-            'specification_definition_id' => $this->defCpu->id,
-            'value_text' => 'Apple A18 Pro',
+            'value_text' => '8GB',
         ]);
     }
 
-    public function test_admin_can_manage_spec_definitions(): void
+    public function test_admin_can_clear_all_product_specifications(): void
     {
-        // List definitions
         $this->actingAs($this->adminUser, 'sanctum')
-            ->getJson('/api/admin/spec-definitions')
-            ->assertStatus(200)
-            ->assertJsonCount(3);
-
-        // Create new definition
-        $createRes = $this->actingAs($this->adminUser, 'sanctum')
-            ->postJson('/api/admin/spec-definitions', [
-                'name' => 'Pin',
-                'unit' => 'mAh',
-                'value_type' => 'number',
-                'applies_to' => 'phone',
-                'sort_order' => 4,
+            ->putJson("/api/admin/products/{$this->product->id}", [
+                'specifications' => [['name' => 'RAM', 'value' => '8GB']],
             ])
-            ->assertStatus(201)
-            ->assertJson([
-                'name' => 'Pin',
-                'unit' => 'mAh',
-                'value_type' => 'number',
-            ]);
+            ->assertOk();
 
-        $newId = $createRes->json('id');
-
-        // Update definition
         $this->actingAs($this->adminUser, 'sanctum')
-            ->putJson("/api/admin/spec-definitions/{$newId}", [
-                'name' => 'Dung lượng pin',
+            ->putJson("/api/admin/products/{$this->product->id}", [
+                'specifications' => [],
             ])
-            ->assertStatus(200)
-            ->assertJson([
-                'name' => 'Dung lượng pin',
-            ]);
-
-        // Delete definition
-        $this->actingAs($this->adminUser, 'sanctum')
-            ->deleteJson("/api/admin/spec-definitions/{$newId}")
-            ->assertStatus(200);
-
-        $this->assertDatabaseMissing('product_specification_definitions', [
-            'id' => $newId,
-        ]);
-    }
-
-    public function test_customer_cannot_manage_product_specification_definitions(): void
-    {
-        $this->actingAs($this->regularUser, 'sanctum')
-            ->getJson('/api/admin/spec-definitions')
-            ->assertForbidden();
-
-        $this->actingAs($this->regularUser, 'sanctum')
-            ->postJson('/api/admin/spec-definitions', [
-                'name' => 'Unauthorized spec',
-                'value_type' => 'text',
-                'applies_to' => 'all',
-            ])
-            ->assertForbidden();
-
-        $this->actingAs($this->regularUser, 'sanctum')
-            ->putJson('/api/admin/spec-definitions/'.$this->defCpu->id, ['name' => 'Tampered CPU'])
-            ->assertForbidden();
-
-        $this->actingAs($this->regularUser, 'sanctum')
-            ->deleteJson('/api/admin/spec-definitions/'.$this->defCpu->id)
-            ->assertForbidden();
-
-        $this->assertDatabaseHas('product_specification_definitions', [
-            'id' => $this->defCpu->id,
-            'name' => $this->defCpu->name,
-        ]);
+            ->assertOk()
+            ->assertJsonCount(0, 'data.specifications');
     }
 }

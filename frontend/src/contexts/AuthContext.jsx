@@ -32,9 +32,6 @@ export const ROLE_PERMISSION_MAP = {
   warehouse: [
     'dashboard.view',
     'products.view',
-    'inventory.view',
-    'inventory.import',
-    'inventory.adjust',
     'orders.view',
     'orders.update-status',
     'shipping_methods.view',

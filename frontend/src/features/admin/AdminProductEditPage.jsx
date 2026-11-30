@@ -16,13 +16,10 @@ export default function AdminProductEditPage() {
   const { showToast } = useToast()
 
   const [product, setProduct] = useState(null)
-  const [initialSpecs, setInitialSpecs] = useState({})
   const [brands, setBrands] = useState([])
   const [categories, setCategories] = useState([])
-  const [specDefinitions, setSpecDefinitions] = useState([])
 
   const [loading, setLoading] = useState(true)
-  const [loadingSpecs, setLoadingSpecs] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState({})
   const [notFound, setNotFound] = useState(false)
@@ -37,31 +34,13 @@ export default function AdminProductEditPage() {
       axiosClient.get(EP.ADMIN_PRODUCT_DETAIL(id)),
       axiosClient.get(EP.BRANDS),
       axiosClient.get(EP.CATEGORIES),
-      axiosClient.get(EP.SPEC_DEFINITIONS),
     ])
-      .then(([pRes, bRes, cRes, sRes]) => {
+      .then(([pRes, bRes, cRes]) => {
         // Handle Product detail
         if (pRes.status === 'fulfilled') {
           const prodData = pRes.value.data.data ?? pRes.value.data
           setProduct(prodData)
 
-          // Build specs map from existing product specifications
-          const map = {}
-          if (prodData.specifications && Array.isArray(prodData.specifications)) {
-            prodData.specifications.forEach((s) => {
-              const defId = s.specification_definition_id || s.definition?.id
-              if (defId) {
-                map[defId] =
-                  s.value_text ??
-                  (s.numeric_value != null
-                    ? String(s.numeric_value)
-                    : s.value_boolean != null
-                    ? s.value_boolean
-                    : '')
-              }
-            })
-          }
-          setInitialSpecs(map)
         } else {
           setNotFound(true)
           showToast('Không tìm thấy sản phẩm yêu cầu', 'error')
@@ -76,10 +55,6 @@ export default function AdminProductEditPage() {
           const cData = cRes.value.data.data ?? cRes.value.data
           setCategories(Array.isArray(cData) ? cData : cData?.data ?? [])
         }
-        if (sRes.status === 'fulfilled') {
-          const sData = sRes.value.data.data ?? sRes.value.data
-          setSpecDefinitions(Array.isArray(sData) ? sData : [])
-        }
       })
       .catch((err) => {
         showToast(err.message || 'Lỗi khi tải dữ liệu sản phẩm', 'error')
@@ -87,7 +62,7 @@ export default function AdminProductEditPage() {
       .finally(() => setLoading(false))
   }, [id, showToast])
 
-  const handleSubmit = async ({ form, specs }) => {
+  const handleSubmit = async ({ form, specifications, variantInventories }) => {
     setSubmitting(true)
     setErrors({})
 
@@ -100,30 +75,15 @@ export default function AdminProductEditPage() {
       description: form.description.trim() || null,
       price: form.price ? Number(form.price) : 0,
       compare_price: form.compare_price ? Number(form.compare_price) : null,
-      stock_quantity: form.stock_quantity ? Number(form.stock_quantity) : 50,
       image_url: form.image_url.trim() || null,
+      specifications,
+      ...(variantInventories.length > 0
+        ? { variant_inventories: variantInventories }
+        : { stock_quantity: form.stock_quantity ? Number(form.stock_quantity) : 50 }),
     }
 
     try {
       await axiosClient.put(EP.ADMIN_PRODUCT_DETAIL(id), payload)
-
-      // Sync specifications
-      const specsPayload = Object.entries(specs)
-        .filter(([_, val]) => val !== '' && val !== null && val !== undefined)
-        .map(([defId, val]) => ({
-          definition_id: Number(defId),
-          value: val,
-        }))
-
-      if (specsPayload.length > 0) {
-        try {
-          await axiosClient.post(EP.ADMIN_PRODUCT_SPECIFICATIONS(id), {
-            specs: specsPayload,
-          })
-        } catch (specErr) {
-          console.warn('Lỗi khi cập nhật thông số kỹ thuật:', specErr)
-        }
-      }
 
       showToast(`Cập nhật thông tin sản phẩm #${id} thành công!`, 'success')
       // Refetch latest product details
@@ -225,12 +185,10 @@ export default function AdminProductEditPage() {
       {/* Product Form */}
       <ProductForm
         initialData={product}
-        initialSpecs={initialSpecs}
+        initialSpecifications={product.specifications ?? []}
         isEdit={true}
         brands={brands}
         categories={categories}
-        specDefinitions={specDefinitions}
-        loadingSpecs={loadingSpecs}
         submitting={submitting}
         errors={errors}
         onSubmit={handleSubmit}

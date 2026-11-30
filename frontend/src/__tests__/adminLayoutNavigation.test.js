@@ -32,12 +32,10 @@ describe('AdminLayout Navigation & Structure Suite', () => {
     expect(ordersItem.children.map((c) => c.to)).toContain('/admin/orders')
     expect(ordersItem.children.map((c) => c.to)).toContain('/admin/returns')
 
-    expect(catalogItem.children).toHaveLength(6)
+    expect(catalogItem.children).toHaveLength(4)
     expect(catalogItem.children.map((c) => c.to)).toContain('/admin/products')
     expect(catalogItem.children.map((c) => c.to)).toContain('/admin/categories')
     expect(catalogItem.children.map((c) => c.to)).toContain('/admin/brands')
-    expect(catalogItem.children.map((c) => c.to)).toContain('/admin/inventories')
-    expect(catalogItem.children.map((c) => c.to)).toContain('/admin/specs')
 
     expect(marketingItem.children).toHaveLength(3)
     expect(marketingItem.children.map((c) => c.to)).toContain('/admin/coupons')

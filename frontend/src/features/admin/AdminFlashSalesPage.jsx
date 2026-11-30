@@ -1,6 +1,6 @@
 // src/features/admin/AdminFlashSalesPage.jsx
 // Standardized Admin Flash Sale Management page powered by MobieX Design System.
-// Preserves YC-09 (Slow-moving product suggestions) and YC-10 (Price sync & quota control).
+// Preserves YC-10 (Price sync & quota control).
 
 import { useEffect, useMemo, useState } from 'react'
 import axiosClient from '../../api/axiosClient'
@@ -15,7 +15,6 @@ import {
   Badge,
   Card,
   StatCard,
-  Modal,
   Spinner,
   Icon,
 } from '../../design-system'
@@ -79,48 +78,6 @@ export default function AdminFlashSalesPage() {
   const [editingId, setEditingId] = useState(null)
   const [originalItems, setOriginalItems] = useState('')
   const [variantSearch, setVariantSearch] = useState('')
-  const [showSlowMovingModal, setShowSlowMovingModal] = useState(false)
-  const [slowMovingProducts, setSlowMovingProducts] = useState([])
-  const [slowMovingLoading, setSlowMovingLoading] = useState(false)
-  const [slowDays, setSlowDays] = useState(30)
-  const [slowMinStock, setSlowMinStock] = useState(10)
-
-  const loadSlowMoving = async (days = slowDays, minStock = slowMinStock) => {
-    setSlowMovingLoading(true)
-    try {
-      const { data } = await axiosClient.get(EP.ADMIN_SLOW_MOVING, {
-        params: { days, min_stock: minStock, per_page: 50 },
-      })
-      setSlowMovingProducts(data?.data ?? [])
-    } catch (err) {
-      showToast(err.message || 'Không thể tải danh sách sản phẩm bán chậm.', 'error')
-    } finally {
-      setSlowMovingLoading(false)
-    }
-  }
-
-  const handleOpenSlowMoving = () => {
-    setShowSlowMovingModal(true)
-    loadSlowMoving()
-  }
-
-  const handleAddSlowMovingToCampaign = (product) => {
-    const newItems = (product.variants ?? []).map((v) => ({
-      product_variant_id: String(v.id),
-      sale_price: String(Math.floor(v.price * 0.8)), // Gợi ý giảm 20%
-      quantity_limit: String(Math.min(v.available_stock || 1, 5)),
-      max_per_customer: '1',
-    }))
-
-    setForm((current) => ({
-      ...current,
-      name: current.name || `Flash Sale xả kho ${product.name}`,
-      slug: current.slug || slugify(`flash-sale-xa-kho-${product.name}`),
-      items: [...current.items.filter((itm) => itm.product_variant_id), ...newItems],
-    }))
-    setShowSlowMovingModal(false)
-    showToast(`Đã thêm ${newItems.length} phiên bản của “${product.name}” vào thiết lập.`, 'success')
-  }
 
   const pauseSale = async (sale) => {
     if (!window.confirm(`Tạm dừng chiến dịch “${sale.name}”?`)) return
@@ -270,14 +227,6 @@ export default function AdminFlashSalesPage() {
         </div>
         {canManage && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon="lightbulb"
-              onClick={handleOpenSlowMoving}
-            >
-              Gợi ý xả kho bán chậm
-            </Button>
             <Button
               variant="primary"
               size="sm"
@@ -624,89 +573,6 @@ export default function AdminFlashSalesPage() {
         )}
       </div>
 
-      {/* Slow Moving & Inventory Aging Suggestion Modal (YC-09) */}
-      <Modal
-        open={showSlowMovingModal}
-        onClose={() => setShowSlowMovingModal(false)}
-        title="Gợi ý sản phẩm bán chậm & Tồn lâu (YC-09)"
-        subtitle="Hệ thống tự động phân tích dữ liệu tồn kho để đề xuất các sản phẩm cần xả kho"
-        size="lg"
-      >
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-surface-container-low border border-outline-variant/20">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-on-surface-variant font-medium">Số ngày không bán:</span>
-              <input
-                type="number"
-                min="1"
-                className="w-20 rounded-lg border border-outline-variant/30 bg-surface-container px-2 py-1 text-xs text-on-surface"
-                value={slowDays}
-                onChange={(e) => setSlowDays(Number(e.target.value))}
-              />
-            </div>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-on-surface-variant font-medium">Tồn khả dụng tối thiểu:</span>
-              <input
-                type="number"
-                min="1"
-                className="w-20 rounded-lg border border-outline-variant/30 bg-surface-container px-2 py-1 text-xs text-on-surface"
-                value={slowMinStock}
-                onChange={(e) => setSlowMinStock(Number(e.target.value))}
-              />
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => loadSlowMoving(slowDays, slowMinStock)}
-            >
-              Lọc
-            </Button>
-          </div>
-
-          <div className="max-h-96 overflow-y-auto space-y-2">
-            {slowMovingLoading ? (
-              <div className="py-12 flex justify-center">
-                <Spinner size="lg" />
-              </div>
-            ) : slowMovingProducts.length === 0 ? (
-              <p className="py-12 text-center text-sm text-outline">
-                Không có sản phẩm nào thỏa mãn tiêu chí bán chậm trong khoảng thời gian này.
-              </p>
-            ) : (
-              slowMovingProducts.map((prod) => (
-                <div
-                  key={prod.id}
-                  className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-xl border border-outline-variant/15 hover:bg-surface-container-high/30 transition-colors"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-semibold text-on-surface text-sm">{prod.name}</h4>
-                      <Badge variant="warning" size="sm">Bán chậm</Badge>
-                      {prod.is_long_inventory && (
-                        <Badge variant="error" size="sm">
-                          Tồn lâu ({prod.stock_age_days} ngày)
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="text-xs text-outline mt-1">
-                      {prod.category_name} · Tồn khả dụng:{' '}
-                      <strong className="text-on-surface">{prod.available_stock}</strong> chiếc · Đã bán: 0
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    leftIcon="add"
-                    onClick={() => handleAddSlowMovingToCampaign(prod)}
-                  >
-                    Đưa vào Flash Sale
-                  </Button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </Modal>
     </div>
   )
 }

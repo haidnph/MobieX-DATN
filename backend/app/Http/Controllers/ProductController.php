@@ -163,6 +163,42 @@ class ProductController extends Controller
     }
 
     /**
+     * Replace a product's ad-hoc technical specifications from its product form.
+     *
+     * Specification definitions remain an internal data normalization detail so
+     * existing catalog detail and comparison reads continue to work. They are
+     * created from the entered name rather than managed in a separate module.
+     *
+     * @param  array<int, array{name: string, value: string, sort_order?: int}>  $specifications
+     */
+    private function replaceProductSpecifications(Product $product, array $specifications): void
+    {
+        $product->specifications()->delete();
+
+        foreach ($specifications as $index => $specification) {
+            $name = trim($specification['name']);
+            $code = Str::slug($name);
+
+            $definition = ProductSpecificationDefinition::firstOrCreate(
+                ['code' => $code !== '' ? $code : 'spec_'.Str::random(12)],
+                [
+                    'name' => $name,
+                    'value_type' => 'text',
+                    'applies_to' => 'all',
+                    'is_comparable' => true,
+                    'is_active' => true,
+                ],
+            );
+
+            $product->specifications()->create([
+                'specification_definition_id' => $definition->id,
+                'value_text' => trim($specification['value']),
+                'sort_order' => $specification['sort_order'] ?? $index,
+            ]);
+        }
+    }
+
+    /**
      * Trả về gợi ý đa tầng (sản phẩm, thương hiệu, danh mục, bí danh, sửa lỗi) cho autocomplete.
      */
     private function searchSuggestions(string $rawKeyword)
@@ -912,7 +948,7 @@ class ProductController extends Controller
     public function show(string $id, ProductComparisonService $comparison)
     {
         $cacheVersion = Cache::get('product_cache_version', 1);
-        $cacheKey = "product_detail_{$cacheVersion}_{$id}";
+        $cacheKey = "product_detail_payload_v2_{$cacheVersion}_{$id}";
 
         $product = Cache::remember($cacheKey, 60, function () use ($id, $comparison) {
             $query = Product::whereIn('status', ['active', 'out_of_stock'])->with([
@@ -940,7 +976,7 @@ class ProductController extends Controller
             $comparison->attachGroups([$p]);
             $this->attachFlashSalePricing($p);
 
-            return $p;
+            return $p->toArray();
         });
 
         if (! $product) {
@@ -1063,6 +1099,10 @@ class ProductController extends Controller
 
             'compare_price' => 'nullable|numeric|min:0',
             'stock_quantity' => 'nullable|integer|min:0',
+            'specifications' => 'sometimes|array|max:50',
+            'specifications.*.name' => 'required|string|max:255',
+            'specifications.*.value' => 'required|string|max:1000',
+            'specifications.*.sort_order' => 'nullable|integer|min:0',
 
             'sku' => [
                 'nullable',
@@ -1311,6 +1351,10 @@ class ProductController extends Controller
                 ]);
             }
 
+            if (array_key_exists('specifications', $validated)) {
+                $this->replaceProductSpecifications($product, $validated['specifications']);
+            }
+
             return $product;
         });
 
@@ -1320,6 +1364,7 @@ class ProductController extends Controller
             'images',
             'variants.inventory',
             'variants.attributeValues.attribute',
+            'specifications.definition',
         ]);
 
         return response()->json([
@@ -1363,6 +1408,13 @@ class ProductController extends Controller
             'price' => 'sometimes|nullable|numeric|min:0',
             'compare_price' => 'sometimes|nullable|numeric|min:0',
             'stock_quantity' => 'sometimes|nullable|integer|min:0',
+            'variant_inventories' => 'sometimes|array|min:1',
+            'variant_inventories.*.id' => 'required|integer|distinct|exists:product_variants,id',
+            'variant_inventories.*.quantity' => 'required|integer|min:0',
+            'specifications' => 'sometimes|array|max:50',
+            'specifications.*.name' => 'required|string|max:255',
+            'specifications.*.value' => 'required|string|max:1000',
+            'specifications.*.sort_order' => 'nullable|integer|min:0',
             'image_url' => 'nullable|string|max:1000',
         ]);
 
@@ -1467,6 +1519,63 @@ class ProductController extends Controller
                 }
             }
 
+            if (array_key_exists('variant_inventories', $validated)) {
+                foreach ($validated['variant_inventories'] as $index => $inventoryInput) {
+                    $variant = $product->variants()
+                        ->whereKey($inventoryInput['id'])
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $variant) {
+                        throw ValidationException::withMessages([
+                            "variant_inventories.{$index}.id" => [
+                                'Biến thể không thuộc sản phẩm này.',
+                            ],
+                        ]);
+                    }
+
+                    $inventory = $variant->inventory()
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $inventory) {
+                        $inventory = $variant->inventory()->create([
+                            'on_hand_quantity' => 0,
+                            'reserved_quantity' => 0,
+                            'min_stock' => 5,
+                        ]);
+                    }
+
+                    $newQuantity = (int) $inventoryInput['quantity'];
+                    $oldQuantity = (int) $inventory->on_hand_quantity;
+                    $reservedQuantity = (int) $inventory->reserved_quantity;
+
+                    if ($newQuantity < $reservedQuantity) {
+                        throw ValidationException::withMessages([
+                            "variant_inventories.{$index}.quantity" => [
+                                'Tồn kho không được nhỏ hơn số lượng sản phẩm đang được giữ chỗ.',
+                            ],
+                        ]);
+                    }
+
+                    $difference = $newQuantity - $oldQuantity;
+                    if ($difference === 0) {
+                        continue;
+                    }
+
+                    $inventory->update(['on_hand_quantity' => $newQuantity]);
+                    $this->createInventoryTransaction(
+                        $variant,
+                        abs($difference),
+                        $difference > 0 ? 'import' : 'export',
+                        $product->id,
+                        $difference > 0
+                            ? 'Điều chỉnh tăng tồn kho khi cập nhật sản phẩm'
+                            : 'Điều chỉnh giảm tồn kho khi cập nhật sản phẩm'
+                    );
+                }
+            }
+
             // Cập nhật ảnh đại diện.
             if (! empty($validated['image_url'])) {
                 $primaryImg = $product->images()
@@ -1486,6 +1595,10 @@ class ProductController extends Controller
                     ]);
                 }
             }
+
+            if (array_key_exists('specifications', $validated)) {
+                $this->replaceProductSpecifications($product, $validated['specifications']);
+            }
         });
 
         $product->load([
@@ -1493,6 +1606,7 @@ class ProductController extends Controller
             'category',
             'images',
             'variants.inventory',
+            'specifications.definition',
         ]);
 
         return response()->json([

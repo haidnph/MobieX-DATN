@@ -31,13 +31,14 @@ function formatProductPayload(form) {
   }
 }
 
-// Helper formatting specs payload
-function formatSpecsPayload(productSpecs) {
-  return Object.entries(productSpecs)
-    .filter(([_, val]) => val !== '' && val !== null && val !== undefined)
-    .map(([defId, val]) => ({
-      definition_id: Number(defId),
-      value: val,
+// Helper formatting the flexible product-scoped specifications payload.
+function formatSpecificationsPayload(specifications) {
+  return specifications
+    .filter(({ name, value }) => name.trim() !== '' && value.trim() !== '')
+    .map(({ name, value }, index) => ({
+      name: name.trim(),
+      value: value.trim(),
+      sort_order: index,
     }))
 }
 
@@ -101,23 +102,17 @@ describe('Admin Product Dedicated Form & UX Logic', () => {
     expect(payload.image_url).toBeNull()
   })
 
-  it('formats specifications map into API payload excluding empty and undefined values', () => {
-    const specsMap = {
-      1: '6.7 inch',
-      2: 120,
-      3: true,
-      4: false,
-      5: '',
-      6: null,
-      7: undefined,
-    }
+  it('formats flexible specifications into a product-scoped API payload', () => {
+    const specifications = [
+      { name: 'Màn hình', value: '6.7 inch' },
+      { name: 'Tần số quét', value: '120Hz' },
+      { name: '', value: '' },
+    ]
 
-    const payload = formatSpecsPayload(specsMap)
+    const payload = formatSpecificationsPayload(specifications)
     expect(payload).toEqual([
-      { definition_id: 1, value: '6.7 inch' },
-      { definition_id: 2, value: 120 },
-      { definition_id: 3, value: true },
-      { definition_id: 4, value: false },
+      { name: 'Màn hình', value: '6.7 inch', sort_order: 0 },
+      { name: 'Tần số quét', value: '120Hz', sort_order: 1 },
     ])
   })
 

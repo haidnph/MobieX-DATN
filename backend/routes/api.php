@@ -14,7 +14,6 @@ use App\Http\Controllers\Admin\AdminReviewController;
 use App\Http\Controllers\Admin\AdminTrashController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\RoleController;
-use App\Http\Controllers\Admin\SpecDefinitionController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\UserRoleController;
 use App\Http\Controllers\Admin\UserStatusController;
@@ -23,12 +22,10 @@ use App\Http\Controllers\Api\CartController;
 use App\Http\Controllers\Api\CouponController;
 use App\Http\Controllers\Api\GeoController;
 use App\Http\Controllers\Api\HomepageController;
-use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\ProductCompatibilityController;
 use App\Http\Controllers\Api\ProductImageController;
-use App\Http\Controllers\Api\ProductSpecificationController;
 use App\Http\Controllers\Api\ReturnController;
 use App\Http\Controllers\Api\ReviewController;
 use App\Http\Controllers\Api\ShipperOrderController;
@@ -259,95 +256,6 @@ Route::get('/shipping-methods', function () {
 
 /*
 |--------------------------------------------------------------------------
-| Attribute and Category Attribute Management
-|--------------------------------------------------------------------------
-|
-| All write endpoints in this group require:
-| - Sanctum authentication.
-| - An active user account.
-| - attributes.manage permission.
-|
-*/
-
-Route::middleware([
-    'auth:sanctum',
-    'active',
-    'permission:attributes.manage',
-])->group(function (): void {
-    // Attribute management
-
-    Route::post(
-        '/attributes',
-        [AttributeController::class, 'store'],
-    )->name('api.attributes.store');
-
-    Route::patch(
-        '/attributes/{id}',
-        [AttributeController::class, 'update'],
-    )
-        ->whereNumber('id')
-        ->name('api.attributes.update');
-
-    Route::delete(
-        '/attributes/{id}',
-        [AttributeController::class, 'destroy'],
-    )
-        ->whereNumber('id')
-        ->name('api.attributes.destroy');
-
-    // AttributeValue management
-
-    Route::post(
-        '/attributes/{attribute}/values',
-        [AttributeValueController::class, 'store'],
-    )
-        ->whereNumber('attribute')
-        ->name('api.attributes.values.store');
-
-    Route::patch(
-        '/attributes/{attribute}/values/{value}',
-        [AttributeValueController::class, 'update'],
-    )
-        ->whereNumber('attribute')
-        ->whereNumber('value')
-        ->scopeBindings()
-        ->name('api.attributes.values.update');
-
-    Route::delete(
-        '/attributes/{attribute}/values/{value}',
-        [AttributeValueController::class, 'destroy'],
-    )
-        ->whereNumber('attribute')
-        ->whereNumber('value')
-        ->scopeBindings()
-        ->name('api.attributes.values.destroy');
-
-    Route::match(['put', 'patch'], '/admin/attribute-values/{id}', [AttributeValueController::class, 'updateDirect'])
-        ->whereNumber('id')
-        ->name('api.admin.attribute-values.update');
-
-    Route::delete('/admin/attribute-values/{id}', [AttributeValueController::class, 'destroyDirect'])
-        ->whereNumber('id')
-        ->name('api.admin.attribute-values.destroy');
-
-    Route::match(['put', 'patch'], '/attribute-values/{id}', [AttributeValueController::class, 'updateDirect'])
-        ->whereNumber('id');
-
-    Route::delete('/attribute-values/{id}', [AttributeValueController::class, 'destroyDirect'])
-        ->whereNumber('id');
-
-    // Replace all direct category attribute assignments.
-
-    Route::put(
-        '/categories/{categoryId}/attributes',
-        [CategoryAttributeController::class, 'sync'],
-    )
-        ->whereNumber('categoryId')
-        ->name('api.categories.attributes.sync');
-});
-
-/*
-|--------------------------------------------------------------------------
 | Category Write Endpoints
 |--------------------------------------------------------------------------
 */
@@ -497,12 +405,6 @@ Route::middleware([
     )->middleware(['permission:products.manage', 'permission:products.publish'])->whereNumber('id')
         ->name('api.admin.products.destroy');
 
-    Route::post(
-        '/admin/products/{product}/specifications',
-        [ProductController::class, 'syncSpecifications'],
-    )->middleware('permission:products.manage')->whereNumber('product')
-        ->name('api.admin.products.specifications.sync');
-
     // Product variants
     Route::post(
         '/product-variants',
@@ -614,50 +516,6 @@ Route::middleware([
         [ProductImageController::class, 'destroy'],
     )->middleware('permission:products.manage')->whereNumber('id')->name('api.admin.product-images.destroy');
 
-    // Product specifications
-    Route::get(
-        '/product-specifications',
-        [ProductSpecificationController::class, 'index'],
-    )->name('api.product-specifications.index');
-
-    Route::get(
-        '/product-specifications/{id}',
-        [ProductSpecificationController::class, 'show'],
-    )->whereNumber('id')
-        ->name('api.product-specifications.show');
-
-    Route::post(
-        '/product-specifications',
-        [ProductSpecificationController::class, 'store'],
-    )->middleware('permission:products.manage')->name('api.product-specifications.store');
-
-    Route::put(
-        '/product-specifications/{id}',
-        [ProductSpecificationController::class, 'update'],
-    )->middleware('permission:products.manage')->whereNumber('id')
-        ->name('api.product-specifications.update');
-
-    Route::delete(
-        '/product-specifications/{id}',
-        [ProductSpecificationController::class, 'destroy'],
-    )->middleware('permission:products.manage')->whereNumber('id')
-        ->name('api.product-specifications.destroy');
-
-    // Quản lý tồn kho
-    Route::get('/inventories', [InventoryController::class, 'index'])
-        ->middleware('permission:inventory.view')->name('api.inventories.index');
-
-    Route::post('/inventories/import', [InventoryController::class, 'import'])
-        ->middleware('permission:inventory.import')->name('api.inventories.import');
-
-    Route::post('/inventories/export', [InventoryController::class, 'export'])
-        ->middleware('permission:inventory.adjust')->name('api.inventories.export');
-
-    Route::get('/inventories/transactions', [InventoryController::class, 'transactions'])
-        ->middleware('permission:inventory.view')->name('api.inventories.transactions');
-
-    Route::get('/inventories/low-stock', [InventoryController::class, 'lowStock'])
-        ->middleware('permission:inventory.view')->name('api.inventories.low-stock');
 });
 
 /*
@@ -1176,8 +1034,6 @@ Route::prefix('admin')
         // Admin Flash Sale Management
         Route::middleware('permission:flash_sales.view')->group(function (): void {
             Route::get('/flash-sales', [AdminFlashSaleController::class, 'index'])->name('flash-sales.index');
-            Route::get('/flash-sales/slow-moving', [AdminFlashSaleController::class, 'slowMoving'])->name('flash-sales.slow-moving');
-            Route::get('/inventory/slow-moving', [AdminFlashSaleController::class, 'slowMoving'])->name('inventory.slow-moving');
             Route::get('/flash-sales/{id}', [AdminFlashSaleController::class, 'show'])
                 ->whereNumber('id')->name('flash-sales.show');
         });
@@ -1336,11 +1192,6 @@ Route::prefix('admin')
                 [AdminDashboardController::class, 'orderStatusDistribution'],
             )->name('dashboard.order-status');
         });
-
-        // Admin Spec Definition Management
-        Route::apiResource('spec-definitions', SpecDefinitionController::class)->parameters([
-            'spec-definitions' => 'specDefinition',
-        ])->middleware('permission:products.manage');
 
         // Admin Omnisearch / Command Palette
         Route::get('omnisearch', [AdminOmnisearchController::class, 'search'])

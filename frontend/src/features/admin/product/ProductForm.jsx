@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Input, Spinner, ConfirmModal, Icon } from '../../../design-system'
+import { Button, Input, Spinner, ConfirmModal } from '../../../design-system'
 import ProductImageGallery from '../../../components/admin/ProductImageGallery'
 import VariantImageManager from '../../../components/admin/VariantImageManager'
 import axiosClient from '../../../api/axiosClient'
@@ -27,25 +27,21 @@ function slugify(text) {
 /**
  * @param {Object} props
  * @param {Object|null} props.initialData        - Existing product data for edit mode
- * @param {Object}      props.initialSpecs       - Initial specs map { [defId]: val }
+ * @param {Array}       props.initialSpecifications - Existing product specifications
  * @param {boolean}     props.isEdit             - Whether this is editing an existing product
  * @param {Array}       props.brands             - List of brand objects
  * @param {Array}       props.categories         - List of category objects
- * @param {Array}       props.specDefinitions    - Specification definitions
- * @param {boolean}     props.loadingSpecs       - Whether specifications are loading
  * @param {boolean}     props.submitting         - Submission loading indicator
  * @param {Object}      props.errors             - Field-level validation errors
- * @param {Function}    props.onSubmit           - ({ form, specs, draftGallery }) => Promise<void>
+ * @param {Function}    props.onSubmit           - ({ form, specifications, draftGallery }) => Promise<void>
  * @param {Function}    props.onCancel           - Navigation handler when user cancels
  */
 export default function ProductForm({
   initialData = null,
-  initialSpecs = {},
+  initialSpecifications = [],
   isEdit = false,
   brands = [],
   categories = [],
-  specDefinitions = [],
-  loadingSpecs = false,
   submitting = false,
   errors = {},
   onSubmit,
@@ -65,8 +61,10 @@ export default function ProductForm({
     image_url: '',
   })
 
-  // Specs state { [definition_id]: value }
-  const [productSpecs, setProductSpecs] = useState({})
+  // Free-form specifications, edited only as part of the current product.
+  const [productSpecs, setProductSpecs] = useState([])
+  const [specificationError, setSpecificationError] = useState('')
+  const [variantQuantities, setVariantQuantities] = useState({})
 
   // Draft gallery for create mode { files: File[], primaryIndex: number }
   const [draftGallery, setDraftGallery] = useState({ files: [], primaryIndex: 0 })
@@ -135,6 +133,14 @@ export default function ProductForm({
         image_url: primaryImg?.image_path || initialData.thumbnail || '',
       })
       setAutoSlug(false)
+      setVariantQuantities(
+        Object.fromEntries(
+          (initialData.variants ?? []).map((variant) => [
+            variant.id,
+            String(variant.inventory?.on_hand_quantity ?? 0),
+          ]),
+        ),
+      )
     } else {
     // Không tự động chọn thương hiệu và danh mục
 setForm((prev) => ({
@@ -145,12 +151,24 @@ setForm((prev) => ({
     }
   }, [initialData, brands, categories])
 
-  // Populate initial specs
+  // Populate the flexible specification rows from the product detail response.
   useEffect(() => {
-    if (initialSpecs && Object.keys(initialSpecs).length > 0) {
-      setProductSpecs(initialSpecs)
-    }
-  }, [initialSpecs])
+    setProductSpecs(
+      Array.isArray(initialSpecifications)
+        ? initialSpecifications.map((specification, index) => ({
+            id: specification.id ?? `spec-${index}`,
+            name: specification.definition?.name ?? '',
+            value:
+              specification.value_text ??
+              (specification.numeric_value != null
+                ? String(specification.numeric_value)
+                : specification.value_boolean != null
+                ? String(specification.value_boolean)
+                : ''),
+          }))
+        : [],
+    )
+  }, [initialSpecifications])
 
   // Browser navigation warning on unsaved changes
   useEffect(() => {
@@ -188,18 +206,38 @@ setForm((prev) => ({
     setAutoSlug(true)
   }
 
-  const handleSpecChange = (defId, value) => {
+  const handleSpecChange = (id, field, value) => {
     setIsDirty(true)
-    setProductSpecs((prev) => ({ ...prev, [defId]: value }))
+    setSpecificationError('')
+    setProductSpecs((prev) =>
+      prev.map((specification) =>
+        specification.id === id
+          ? { ...specification, [field]: value }
+          : specification,
+      ),
+    )
   }
 
-  const handleSpecRemove = (defId) => {
+  const handleAddSpec = () => {
     setIsDirty(true)
-    setProductSpecs((prev) => {
-      const next = { ...prev }
-      delete next[defId]
-      return next
-    })
+    setSpecificationError('')
+    setProductSpecs((prev) => [
+      ...prev,
+      { id: `new-spec-${Date.now()}`, name: '', value: '' },
+    ])
+  }
+
+  const handleSpecRemove = (id) => {
+    setIsDirty(true)
+    setSpecificationError('')
+    setProductSpecs((prev) =>
+      prev.filter((specification) => specification.id !== id),
+    )
+  }
+
+  const handleVariantQuantityChange = (variantId, quantity) => {
+    setIsDirty(true)
+    setVariantQuantities((previous) => ({ ...previous, [variantId]: quantity }))
   }
 
   const handleDraftGalleryChange = (draft) => {
@@ -549,6 +587,23 @@ if (categoryAttributes.length === 0) {
       }
     }
 
+    const incompleteSpecification = productSpecs.find(
+      ({ name, value }) => Boolean(name.trim()) !== Boolean(value.trim()),
+    )
+
+    if (incompleteSpecification) {
+      setSpecificationError('Mỗi thông số cần có đầy đủ tên và giá trị.')
+      return
+    }
+
+    const specifications = productSpecs
+      .filter(({ name, value }) => name.trim() !== '' && value.trim() !== '')
+      .map(({ name, value }, index) => ({
+        name: name.trim(),
+        value: value.trim(),
+        sort_order: index,
+      }))
+
     const variantsPayload = variantRows.map((row) => ({
       attribute_value_ids: Object.values(row.attribute_value_ids).map(Number),
       price: Number(row.price),
@@ -561,8 +616,15 @@ if (categoryAttributes.length === 0) {
 
     const success = await onSubmit({
       form,
-      specs: productSpecs,
+      specifications,
       draftGallery,
+      variantInventories:
+        isEdit && (initialData?.variants?.length ?? 0) > 1
+          ? initialData.variants.map((variant) => ({
+              id: variant.id,
+              quantity: Number(variantQuantities[variant.id] ?? 0),
+            }))
+          : [],
       variants: isEdit ? undefined : variantsPayload,
     })
 
@@ -581,10 +643,10 @@ if (categoryAttributes.length === 0) {
     }
   }
 
-  const configuredSpecsCount = useMemo(() => {
-    return Object.values(productSpecs).filter((v) => v !== '' && v !== null && v !== undefined)
-      .length
-  }, [productSpecs])
+  const configuredSpecsCount = useMemo(
+    () => productSpecs.filter(({ name, value }) => name.trim() !== '' && value.trim() !== '').length,
+    [productSpecs],
+  )
 
   const variants = initialData?.variants || []
 
@@ -758,100 +820,52 @@ if (categoryAttributes.length === 0) {
                 </div>
               </div>
               <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">
-                {configuredSpecsCount}/{specDefinitions.length} thông số
+                {configuredSpecsCount} thông số
               </span>
             </div>
 
-            {loadingSpecs ? (
-              <div className="py-8 flex justify-center items-center gap-2 text-on-surface-variant text-sm">
-                <Spinner size="md" />
-                <span>Đang tải danh mục thông số...</span>
-              </div>
-            ) : specDefinitions.length === 0 ? (
-              <div className="text-center py-6 text-on-surface-variant text-sm bg-surface-container-low rounded-xl">
-                Chưa có định nghĩa thông số nào trong hệ thống.{' '}
-                <Link to="/admin/specs" className="text-primary hover:underline font-semibold">
-                  Tới trang quản lý định nghĩa thông số →
-                </Link>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {specDefinitions.map((def) => {
-                  const val = productSpecs[def.id] ?? ''
-                  return (
-                    <div
-                      key={def.id}
-                      className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 space-y-2 hover:border-outline-variant/60 transition-colors"
-                    >
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-on-surface flex items-center gap-1">
-                          {def.name}
-                          {def.unit && (
-                            <span className="text-[11px] font-normal text-on-surface-variant">
-                              ({def.unit})
-                            </span>
-                          )}
-                        </label>
-                        <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant">
-                          {def.value_type}
-                        </span>
-                      </div>
-
-                      {def.value_type === 'boolean' ? (
-                        <div className="flex items-center gap-3 pt-1">
-                          <label className="flex items-center gap-1.5 cursor-pointer text-xs text-on-surface">
-                            <input
-                              type="radio"
-                              name={`spec_${def.id}`}
-                              checked={val === true || val === '1' || val === 1}
-                              onChange={() => handleSpecChange(def.id, true)}
-                              className="accent-primary"
-                            />
-                            <span>Có</span>
-                          </label>
-                          <label className="flex items-center gap-1.5 cursor-pointer text-xs text-on-surface">
-                            <input
-                              type="radio"
-                              name={`spec_${def.id}`}
-                              checked={val === false || val === '0' || val === 0}
-                              onChange={() => handleSpecChange(def.id, false)}
-                              className="accent-primary"
-                            />
-                            <span>Không</span>
-                          </label>
-                          {val !== '' && (
-                            <button
-                              type="button"
-                              onClick={() => handleSpecRemove(def.id)}
-                              className="text-[11px] text-outline hover:text-error ml-auto cursor-pointer"
-                            >
-                              Xóa
-                            </button>
-                          )}
-                        </div>
-                      ) : def.value_type === 'number' ? (
-                        <input
-                          type="number"
-                          step="any"
-                          value={val}
-                          onChange={(e) => handleSpecChange(def.id, e.target.value)}
-                          placeholder={`Nhập ${def.name.toLowerCase()}...`}
-                          className="w-full bg-surface-container text-on-surface rounded-lg px-3 py-1.5 text-xs border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary"
-                        />
-                      ) : (
-                        <input
-                          type="text"
-                          value={val}
-                          onChange={(e) => handleSpecChange(def.id, e.target.value)}
-                          placeholder={`Nhập ${def.name.toLowerCase()}...`}
-                          className="w-full bg-surface-container text-on-surface rounded-lg px-3 py-1.5 text-xs border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary"
-                        />
-                      )}
+            <div className="space-y-3">
+              {productSpecs.length === 0 ? (
+                <p className="rounded-xl bg-surface-container-low px-4 py-3 text-sm text-on-surface-variant">
+                  Chưa có thông số nào. Thêm các cặp tên và giá trị cần hiển thị cho sản phẩm này.
+                </p>
+              ) : (
+                productSpecs.map((specification) => (
+                  <div
+                    key={specification.id}
+                    className="grid grid-cols-1 gap-3 rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                  >
+                    <Input
+                      label="Tên thông số"
+                      value={specification.name}
+                      onChange={(event) => handleSpecChange(specification.id, 'name', event.target.value)}
+                      placeholder="Ví dụ: Màn hình"
+                    />
+                    <Input
+                      label="Giá trị"
+                      value={specification.value}
+                      onChange={(event) => handleSpecChange(specification.id, 'value', event.target.value)}
+                      placeholder="Ví dụ: 6.7 inch"
+                    />
+                    <div className="flex items-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        leftIcon="delete"
+                        onClick={() => handleSpecRemove(specification.id)}
+                      >
+                        Xóa
+                      </Button>
                     </div>
-                  )
-                })}
-              </div>
-            )}
+                  </div>
+                ))
+              )}
+              {specificationError && <p className="text-sm text-error">{specificationError}</p>}
+              <Button type="button" variant="outline" size="sm" leftIcon="add" onClick={handleAddSpec}>
+                Thêm thông số
+              </Button>
+            </div>
           </section>
                       {/* Section: Variant Builder (Create Mode Only) */}
           {!isEdit && (
@@ -1197,13 +1211,6 @@ if (categoryAttributes.length === 0) {
                     </p>
                   </div>
                 </div>
-                <Link
-                  to="/admin/inventories"
-                  className="text-xs text-primary hover:underline flex items-center gap-1 font-medium"
-                >
-                  Quản lý kho chi tiết
-                  <span className="material-symbols-outlined text-xs">arrow_forward</span>
-                </Link>
               </div>
 
               <div className="overflow-x-auto">
@@ -1234,8 +1241,14 @@ if (categoryAttributes.length === 0) {
                             ? `${Number(v.compare_price).toLocaleString('vi-VN')} đ`
                             : '—'}
                         </td>
-                        <td className="px-3 py-2 text-right font-medium">
-                          {v.inventory?.on_hand_quantity ?? '0'}
+                        <td className="min-w-32 px-3 py-2">
+                          <Input
+                            aria-label={`Tồn kho ${v.option_signature || v.sku || v.id}`}
+                            type="number"
+                            min="0"
+                            value={variantQuantities[v.id] ?? String(v.inventory?.on_hand_quantity ?? 0)}
+                            onChange={(event) => handleVariantQuantityChange(v.id, event.target.value)}
+                          />
                         </td>
                         <td className="px-3 py-2 text-center">
                           <span
@@ -1346,7 +1359,7 @@ if (categoryAttributes.length === 0) {
           </div>
 
                     {/* Card 3: Pricing & Inventory - Edit Mode Only */}
-          {isEdit && (
+          {isEdit && variants.length <= 1 && (
             <div className="bg-surface-container-high rounded-2xl p-5 border border-outline-variant/30 shadow-xs space-y-4">
             <h3 className="text-sm font-bold text-on-surface flex items-center gap-1.5 pb-2 border-b border-outline-variant/20">
               <span className="material-symbols-outlined text-primary text-base">payments</span>
