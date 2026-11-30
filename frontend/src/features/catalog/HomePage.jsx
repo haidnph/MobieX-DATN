@@ -10,7 +10,7 @@ import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { resolveImageUrl } from '../../utils/resolveImageUrl'
 import { ClientHomepageBlueprint } from '../../blueprints'
-import { Spinner, Icon } from '../../design-system'
+import { ErrorState, Icon } from '../../design-system'
 import ProductCard from '../../components/common/ProductCard'
 import { useRecentlyViewed } from '../../hooks/useRecentlyViewed'
 import FlashSaleSection from './FlashSaleSection'
@@ -48,14 +48,24 @@ function PageLoadingSkeleton() {
 function HeroBannerCarousel({ banners = [], autoplayInterval = 4000 }) {
   const [current, setCurrent] = useState(0)
   const [isHovered, setIsHovered] = useState(false)
+  const [imageFailed, setImageFailed] = useState(false)
 
   const bannerList = Array.isArray(banners) ? banners : []
+  const banner = bannerList[current] || bannerList[0]
+  const desktopImg = banner ? resolveImageUrl(banner.image_url || banner.image_path) : null
+  const mobileImg = banner
+    ? resolveImageUrl(banner.mobile_image_url || banner.mobile_image_path || desktopImg)
+    : null
 
   useEffect(() => {
     if (bannerList.length <= 1 || isHovered) return
     const id = setInterval(() => setCurrent((c) => (c + 1) % bannerList.length), autoplayInterval)
     return () => clearInterval(id)
   }, [bannerList.length, isHovered, autoplayInterval])
+
+  useEffect(() => {
+    setImageFailed(false)
+  }, [desktopImg])
 
   if (bannerList.length === 0) {
     return (
@@ -83,11 +93,8 @@ function HeroBannerCarousel({ banners = [], autoplayInterval = 4000 }) {
     )
   }
 
-  const banner = bannerList[current] || bannerList[0]
   if (!banner) return null
 
-  const desktopImg = resolveImageUrl(banner.image_url || banner.image_path)
-  const mobileImg = resolveImageUrl(banner.mobile_image_url || banner.mobile_image_path || desktopImg)
   const ctaLink = banner.target_url || banner.link_url || '/products'
   const ctaText = banner.cta_label || 'Khám phá ngay'
 
@@ -98,16 +105,22 @@ function HeroBannerCarousel({ banners = [], autoplayInterval = 4000 }) {
       onMouseLeave={() => setIsHovered(false)}
     >
       {/* Responsive Picture: Desktop vs Mobile */}
-      <picture className="w-full h-full block">
-        {mobileImg && mobileImg !== desktopImg && (
-          <source media="(max-width: 640px)" srcSet={mobileImg} />
-        )}
-        <img
-          src={desktopImg}
-          alt={banner.alt_text || banner.title || 'Banner'}
-          className="w-full h-full object-cover transition-opacity duration-700"
-        />
-      </picture>
+      {desktopImg && !imageFailed && (
+        <picture className="w-full h-full block">
+          {mobileImg && mobileImg !== desktopImg && (
+            <source media="(max-width: 640px)" srcSet={mobileImg} />
+          )}
+          <img
+            src={desktopImg}
+            alt={banner.alt_text || banner.title || 'Banner'}
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
+            onError={() => setImageFailed(true)}
+            className="w-full h-full object-cover transition-opacity duration-700"
+          />
+        </picture>
+      )}
 
       {/* Dark overlay gradient for contrast */}
       <div className="absolute inset-0 bg-gradient-to-r from-background/90 via-background/40 to-transparent" />
@@ -216,7 +229,14 @@ function CategoryDiscoverySection({ section }) {
             >
               <div className="w-full h-28 rounded-xl bg-white flex items-center justify-center overflow-hidden group-hover:scale-[1.02] transition-transform">
                 {imgUrl ? (
-                  <img src={imgUrl} alt={cat.name} className="w-full h-full object-contain p-2" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
+                  <img
+                    src={imgUrl}
+                    alt={cat.name}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-contain p-2"
+                    onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
+                  />
                 ) : (
                   <span className="text-xs text-on-surface-variant">{cat.name}</span>
                 )}
@@ -384,6 +404,8 @@ function FeaturedBrandsSection({ section }) {
                 <img
                   src={logo}
                   alt={brand.name}
+                  loading="lazy"
+                  decoding="async"
                   className="max-h-10 max-w-full object-contain filter grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all"
                 />
               ) : (
@@ -464,6 +486,8 @@ function RecentlyViewedSection({ section }) {
                 <img
                   src={item.primary_image}
                   alt={item.name}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-contain group-hover:scale-105 transition-transform"
                 />
               ) : (
@@ -489,28 +513,51 @@ function RecentlyViewedSection({ section }) {
 export default function HomePage() {
   const [sections, setSections] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let mounted = true
+    const controller = new AbortController()
     const fetchHomepage = async () => {
       setLoading(true)
+      setLoadError('')
       try {
-        const { data } = await axiosClient.get(EP.HOMEPAGE)
-        if (mounted && data?.data?.sections) {
-          setSections(data.data.sections)
+        const { data } = await axiosClient.get(EP.HOMEPAGE, { signal: controller.signal })
+        const nextSections = data?.data?.sections
+        if (!Array.isArray(nextSections)) {
+          throw new Error('Dữ liệu trang chủ không hợp lệ.')
         }
+        if (mounted) setSections(nextSections)
       } catch (err) {
+        if (!mounted || controller.signal.aborted) return
         console.error('Lỗi tải homepage dynamic data:', err)
+        setSections([])
+        setLoadError('Không thể tải nội dung trang chủ. Vui lòng thử lại.')
       } finally {
         if (mounted) setLoading(false)
       }
     }
     fetchHomepage()
-    return () => { mounted = false }
-  }, [])
+    return () => {
+      mounted = false
+      controller.abort()
+    }
+  }, [reloadKey])
 
   if (loading) {
     return <PageLoadingSkeleton />
+  }
+
+  if (loadError) {
+    return (
+      <section className="max-w-3xl mx-auto px-4 py-12">
+        <ErrorState
+          message={loadError}
+          onRetry={() => setReloadKey((current) => current + 1)}
+        />
+      </section>
+    )
   }
 
   const bannerSliderSection = sections.find((s) => s.section_type === 'banner_slider' && s.is_active)
@@ -524,12 +571,10 @@ export default function HomePage() {
     <ClientHomepageBlueprint
       loading={loading}
       heroBanner={
-        bannerSliderSection && (
-          <HeroBannerCarousel
-            banners={bannerSliderSection.items}
-            autoplayInterval={bannerSliderSection.settings?.autoplay_interval || 4000}
-          />
-        )
+        <HeroBannerCarousel
+          banners={bannerSliderSection?.items ?? []}
+          autoplayInterval={bannerSliderSection?.settings?.autoplay_interval || 4000}
+        />
       }
       flashSaleSection={
         flashSaleSection && (

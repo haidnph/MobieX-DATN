@@ -51,6 +51,10 @@ function translateMessage(rawMessage, fallback) {
 axiosClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (axios.isCancel(error) || error?.code === 'ERR_CANCELED') {
+      return Promise.reject(error)
+    }
+
     if (!error.response) {
       // Network error / timeout
       return Promise.reject(new Error('Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng.'))

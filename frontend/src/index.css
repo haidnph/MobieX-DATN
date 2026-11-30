@@ -56,7 +56,7 @@
   --color-on-error-container: #ffdad6;
 
   /* ── Typography ── */
-  --font-family-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
 
   /* ── Spacing ── */
   --spacing-margin: 1rem;
@@ -74,7 +74,7 @@
 /* Base layer resets */
 @layer base {
   html {
-    font-family: var(--font-family-sans);
+    font-family: var(--font-sans);
     color-scheme: dark;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

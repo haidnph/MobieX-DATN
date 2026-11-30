@@ -3,8 +3,8 @@
 // Central routing definition for the MobieX SPA.
 // Public routes, customer-protected routes, and admin-protected routes.
 
-import { lazy, Suspense } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { lazy, Suspense, useEffect } from 'react'
+import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import StorefrontLayout from '../layouts/StorefrontLayout'
 import AdminLayout from '../layouts/AdminLayout'
 import ProtectedRoute from './ProtectedRoute'
@@ -114,6 +114,15 @@ function AdminGuard({ children }) {
 
 // ── Main Routes ────────────────────────────────────────────────────────────────
 export default function AppRoutes() {
+  const { pathname } = useLocation()
+  const navigationType = useNavigationType()
+
+  useEffect(() => {
+    if (navigationType !== 'POP') {
+      window.scrollTo(0, 0)
+    }
+  }, [pathname, navigationType])
+
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes>

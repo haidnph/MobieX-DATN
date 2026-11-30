@@ -17,7 +17,7 @@ const FALLBACK_SVG = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAwIiBoZWlnaHQ9
  * - Wishlist & Compare toggles
  * - Long title line-clamping & image fallback
  */
-function ProductCard({ product }) {
+function ProductCard({ product, imagePriority = false }) {
   const { toggleCompare, isInCompare } = useCompare()
   const { toggleWishlist, isInWishlist } = useWishlist()
 
@@ -97,7 +97,9 @@ function ProductCard({ product }) {
           <img
             src={thumbnail}
             alt={product.name}
-            loading="lazy"
+            loading={imagePriority ? 'eager' : 'lazy'}
+            fetchPriority={imagePriority ? 'high' : undefined}
+            decoding="async"
             className="w-full h-full object-contain p-4 group-hover:scale-105 transition-transform duration-500"
             onError={(e) => {
               e.target.onerror = null

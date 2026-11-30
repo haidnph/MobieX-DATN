@@ -88,40 +88,52 @@ export default function ProductListPage() {
   // Fetch Categories
   useEffect(() => {
     let mounted = true
+    const controller = new AbortController()
     setCatsLoading(true)
     axiosClient
-      .get(EP.CATEGORIES)
+      .get(EP.CATEGORIES, { signal: controller.signal })
       .then(({ data }) => {
         if (!mounted) return
         const list = Array.isArray(data.data) ? data.data : Array.isArray(data) ? data : []
         setCategories(list)
       })
-      .catch((err) => console.error('Lỗi tải danh mục:', err))
+      .catch((err) => {
+        if (err?.code !== 'ERR_CANCELED' && err?.name !== 'CanceledError') {
+          console.error('Lỗi tải danh mục:', err)
+        }
+      })
       .finally(() => {
         if (mounted) setCatsLoading(false)
       })
     return () => {
       mounted = false
+      controller.abort()
     }
   }, [])
 
   // Fetch Brands
   useEffect(() => {
     let mounted = true
+    const controller = new AbortController()
     setBrandsLoading(true)
     axiosClient
-      .get(EP.BRANDS)
+      .get(EP.BRANDS, { signal: controller.signal })
       .then(({ data }) => {
         if (!mounted) return
         const list = Array.isArray(data.data) ? data.data : Array.isArray(data) ? data : []
         setBrands(list)
       })
-      .catch((err) => console.error('Lỗi tải thương hiệu:', err))
+      .catch((err) => {
+        if (err?.code !== 'ERR_CANCELED' && err?.name !== 'CanceledError') {
+          console.error('Lỗi tải thương hiệu:', err)
+        }
+      })
       .finally(() => {
         if (mounted) setBrandsLoading(false)
       })
     return () => {
       mounted = false
+      controller.abort()
     }
   }, [])
 
@@ -160,6 +172,7 @@ export default function ProductListPage() {
   // Fetch Products based on URL query
   useEffect(() => {
     let mounted = true
+    const controller = new AbortController()
     setLoading(true)
     setProductsError('')
 
@@ -182,7 +195,7 @@ export default function ProductListPage() {
     }
 
     axiosClient
-      .get(EP.PRODUCTS, { params })
+      .get(EP.PRODUCTS, { params, signal: controller.signal })
       .then(({ data }) => {
         if (!mounted) return
         const productList = data.data?.data ?? data.data ?? data ?? []
@@ -199,12 +212,11 @@ export default function ProductListPage() {
         setMeta({ total, last_page })
       })
       .catch((err) => {
+        if (!mounted || err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') return
         console.error('Lỗi tải sản phẩm:', err)
-        if (mounted) {
-          setProducts([])
-          setMeta({ total: 0, last_page: 1 })
-          setProductsError(err.message || 'Không thể tải danh sách sản phẩm.')
-        }
+        setProducts([])
+        setMeta({ total: 0, last_page: 1 })
+        setProductsError(err.message || 'Không thể tải danh sách sản phẩm.')
       })
       .finally(() => {
         if (mounted) setLoading(false)
@@ -212,6 +224,7 @@ export default function ProductListPage() {
 
     return () => {
       mounted = false
+      controller.abort()
     }
   }, [categoryIdParam, brandIdParam, sortByParam, priceKeyParam, qParam, pageParam, reloadKey])
 
@@ -553,7 +566,13 @@ export default function ProductListPage() {
       currentSort={selectedSort}
       onSortChange={handleSortChange}
       products={products}
-      renderProductCard={(p) => <ProductCard key={p.id} product={p} />}
+      renderProductCard={(p) => (
+        <ProductCard
+          key={p.id}
+          product={p}
+          imagePriority={products[0]?.id === p.id}
+        />
+      )}
       loading={loading}
       error={productsError}
       onRetry={() => setReloadKey((current) => current + 1)}

@@ -182,6 +182,7 @@ export default function ProductDetailGallery({
             src={activeImage}
             alt={productName}
             fetchPriority="high"
+            decoding="async"
             style={{
               transformOrigin: `${zoomCoords.x}% ${zoomCoords.y}%`,
               transform: isZooming ? 'scale(2.2)' : 'scale(1)',

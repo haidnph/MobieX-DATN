@@ -13,28 +13,37 @@
     <!-- Automatic icon protection from translation -->
     <script>
       (function() {
-        function protectIcons() {
-          document.querySelectorAll('.material-symbols-outlined:not(.notranslate)').forEach(function(el) {
-            el.classList.add('notranslate');
-            el.setAttribute('translate', 'no');
-          });
+        var iconSelector = '.material-symbols-outlined:not(.notranslate)';
+
+        function protectIcon(el) {
+          el.classList.add('notranslate');
+          el.setAttribute('translate', 'no');
         }
+
+        function protectIcons(node) {
+          if (!(node instanceof Element)) return;
+          if (node.matches(iconSelector)) protectIcon(node);
+          node.querySelectorAll(iconSelector).forEach(protectIcon);
+        }
+
         if (typeof MutationObserver !== 'undefined') {
-          new MutationObserver(protectIcons).observe(document.documentElement, { childList: true, subtree: true });
+          new MutationObserver(function(mutations) {
+            mutations.forEach(function(mutation) {
+              mutation.addedNodes.forEach(protectIcons);
+            });
+          }).observe(document.documentElement, { childList: true, subtree: true });
         }
-        document.addEventListener('DOMContentLoaded', protectIcons);
+
+        document.addEventListener('DOMContentLoaded', function() {
+          protectIcons(document.documentElement);
+        }, { once: true });
       })();
     </script>
-    <!-- Google Fonts: Plus Jakarta Sans -->
+    <!-- Google Fonts: Plus Jakarta Sans and Material Symbols -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
-    <!-- Material Symbols Outlined -->
-    <link
-      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap"
       rel="stylesheet"
     />
   </head>

@@ -45,6 +45,7 @@ export default function ProductDetailPage() {
 
   useEffect(() => {
     let active = true
+    const controller = new AbortController()
     setLoading(true)
     setLoadError('')
     setProduct(null)
@@ -57,7 +58,7 @@ export default function ProductDetailPage() {
     const loadProduct = async () => {
       let productData
       try {
-        const { data } = await axiosClient.get(EP.PRODUCT_DETAIL(id))
+        const { data } = await axiosClient.get(EP.PRODUCT_DETAIL(id), { signal: controller.signal })
         productData = data.data ?? data
         if (!productData?.id) {
           throw new Error('Dữ liệu sản phẩm không hợp lệ.')
@@ -89,10 +90,16 @@ export default function ProductDetailPage() {
       setLoading(false)
 
       const [reviewResult, imageResult, relatedResult] = await Promise.allSettled([
-        axiosClient.get(EP.PRODUCT_REVIEWS(id)),
-        axiosClient.get(EP.PRODUCT_IMAGES, { params: { product_id: productData.id } }),
+        axiosClient.get(EP.PRODUCT_REVIEWS(id), { signal: controller.signal }),
+        axiosClient.get(EP.PRODUCT_IMAGES, {
+          params: { product_id: productData.id },
+          signal: controller.signal,
+        }),
         productData.category_id
-          ? axiosClient.get(EP.PRODUCTS, { params: { category_id: productData.category_id, per_page: 5 } })
+          ? axiosClient.get(EP.PRODUCTS, {
+              params: { category_id: productData.category_id, per_page: 5 },
+              signal: controller.signal,
+            })
           : Promise.resolve(null),
       ])
 
@@ -143,6 +150,7 @@ export default function ProductDetailPage() {
     loadProduct()
     return () => {
       active = false
+      controller.abort()
     }
   }, [id, requestedVariantId, addViewed, reloadKey])
 

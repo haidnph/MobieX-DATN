@@ -34,16 +34,29 @@ export default function CheckoutPage() {
   const [quoteError, setQuoteError] = useState('')
   const [quoteLoading, setQuoteLoading] = useState(false)
   const [quoteReloadKey, setQuoteReloadKey] = useState(0)
-  const requestQuote = async (code) => {
-    const {data} = await axiosClient.post('/checkout/buy-now/quote', {variant_id:Number(variantId),quantity,coupon_code:code || null})
+  const requestQuote = async (code, signal) => {
+    const {data} = await axiosClient.post(
+      '/checkout/buy-now/quote',
+      {variant_id:Number(variantId),quantity,coupon_code:code || null},
+      { signal },
+    )
     return data.data
   }
   useEffect(()=>{
     if(!direct) return
     let active=true
+    const controller = new AbortController()
     setQuote(null);setQuoteError('');setQuoteLoading(true)
-    requestQuote().then(q=>{if(active)setQuote(q)}).catch(e=>{if(active)setQuoteError(e.message)}).finally(()=>{if(active)setQuoteLoading(false)})
-    return ()=>{active=false}
+    requestQuote(undefined, controller.signal)
+      .then(q=>{if(active)setQuote(q)})
+      .catch(e=>{
+        if(active && e?.code !== 'ERR_CANCELED' && e?.name !== 'CanceledError') setQuoteError(e.message)
+      })
+      .finally(()=>{if(active)setQuoteLoading(false)})
+    return ()=>{
+      active=false
+      controller.abort()
+    }
   },[variantId,quantity,quoteReloadKey])
   const cartItems = direct ? quote?.items ?? [] : cart.cartItems
   const cartSummary = direct ? quote ?? {subtotal:0,discount:0} : cart.cartSummary
