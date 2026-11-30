@@ -58,6 +58,8 @@ export default function ProductListPage() {
   const [products, setProducts] = useState([])
   const [meta, setMeta] = useState({ total: 0, last_page: 1 })
   const [loading, setLoading] = useState(true)
+  const [productsError, setProductsError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [brandsLoading, setBrandsLoading] = useState(true)
   const [catsLoading, setCatsLoading] = useState(true)
   const [brandSearch, setBrandSearch] = useState('')
@@ -159,6 +161,7 @@ export default function ProductListPage() {
   useEffect(() => {
     let mounted = true
     setLoading(true)
+    setProductsError('')
 
     const params = {
       page: pageParam,
@@ -197,7 +200,11 @@ export default function ProductListPage() {
       })
       .catch((err) => {
         console.error('Lỗi tải sản phẩm:', err)
-        if (mounted) setProducts([])
+        if (mounted) {
+          setProducts([])
+          setMeta({ total: 0, last_page: 1 })
+          setProductsError(err.message || 'Không thể tải danh sách sản phẩm.')
+        }
       })
       .finally(() => {
         if (mounted) setLoading(false)
@@ -206,7 +213,7 @@ export default function ProductListPage() {
     return () => {
       mounted = false
     }
-  }, [categoryIdParam, brandIdParam, sortByParam, priceKeyParam, qParam, pageParam])
+  }, [categoryIdParam, brandIdParam, sortByParam, priceKeyParam, qParam, pageParam, reloadKey])
 
   // Filter Handlers
   const handleCategorySelect = (catId) => {
@@ -548,6 +555,8 @@ export default function ProductListPage() {
       products={products}
       renderProductCard={(p) => <ProductCard key={p.id} product={p} />}
       loading={loading}
+      error={productsError}
+      onRetry={() => setReloadKey((current) => current + 1)}
       currentPage={pageParam}
       lastPage={meta.last_page}
       onPageChange={(p) => updateUrl({ page: p })}

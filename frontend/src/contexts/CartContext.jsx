@@ -24,15 +24,18 @@ export function CartProvider({ children }) {
     quantityLimitAdjusted: false,
   })
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   // ── Fetch cart from backend ────────────────────────────────────────────
   const fetchCart = useCallback(async (forcedCouponCode) => {
     if (!user) {
       setCartItems([])
+      setError('')
       setCartSummary({ subtotal: 0, discount: 0, total: 0, couponCode: null, couponInvalidReason: null, quantityLimitAdjusted: false })
       return
     }
     setLoading(true)
+    setError('')
     try {
       const activeCoupon =
         forcedCouponCode !== undefined
@@ -67,8 +70,9 @@ export function CartProvider({ children }) {
           quantityLimitAdjusted: Boolean(payload.quantity_limit_adjusted),
         })
       }
-    } catch {
-      // Non-critical — keep existing state
+    } catch (requestError) {
+      const message = requestError.message || 'Không thể tải giỏ hàng.'
+      setError(message)
     } finally {
       setLoading(false)
     }
@@ -76,7 +80,7 @@ export function CartProvider({ children }) {
 
   // Refresh cart whenever the logged-in user changes
   useEffect(() => {
-    fetchCart()
+    fetchCart().catch(() => {})
   }, [fetchCart])
 
   // ── Add item ───────────────────────────────────────────────────────────
@@ -152,6 +156,7 @@ export function CartProvider({ children }) {
         itemCount,
         cartBadgeCount,
         loading,
+        error,
         fetchCart,
         addToCart,
         updateQuantity,

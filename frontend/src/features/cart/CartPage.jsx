@@ -22,6 +22,8 @@ export default function CartPage() {
     applyCoupon,
     clearCoupon,
     loading,
+    error,
+    fetchCart,
   } = useCart()
   const { user } = useAuth()
   const { showToast } = useToast()
@@ -372,6 +374,8 @@ export default function CartPage() {
         orderSummarySlot={orderSummarySlot}
         voucherSlot={voucherSlot}
         loading={loading}
+        error={error}
+        onRetry={() => fetchCart().catch(() => {})}
       />
 
       {/* ── Clear Cart Confirmation Modal ── */}

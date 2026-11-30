@@ -7,6 +7,7 @@ import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useCart } from '../../contexts/CartContext'
+import { useAuth } from '../../contexts/AuthContext'
 import { useCompare } from '../../contexts/CompareContext'
 import { useWishlist } from '../../contexts/WishlistContext'
 import { useToast } from '../../contexts/ToastContext'
@@ -23,6 +24,7 @@ export default function ProductDetailPage() {
   const [searchParams] = useSearchParams()
   const requestedVariantId = searchParams.get('variant')
   const { addToCart, cartItems } = useCart()
+  const { user } = useAuth()
   const { toggleCompare, isInCompare } = useCompare()
   const { toggleWishlist, isInWishlist } = useWishlist()
   const { showToast } = useToast()
@@ -35,80 +37,114 @@ export default function ProductDetailPage() {
   const [quantity, setQuantity] = useState(1)
   const [reviews, setReviews] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [addingToCart, setAddingToCart] = useState(false)
   const [relatedProducts, setRelatedProducts] = useState([])
   const [activeTab, setActiveTab] = useState('specs') // 'specs' | 'desc' | 'reviews'
 
   useEffect(() => {
+    let active = true
     setLoading(true)
-    Promise.allSettled([
-      axiosClient.get(EP.PRODUCT_DETAIL(id)),
-      axiosClient.get(EP.PRODUCT_REVIEWS(id)),
-    ])
-      .then(([prodRes, revRes]) => {
-        let productData = null
+    setLoadError('')
+    setProduct(null)
+    setSelectedVariant(null)
+    setActiveImage(null)
+    setProductImages([])
+    setRelatedProducts([])
+    setReviews([])
 
-        if (prodRes.status === 'fulfilled') {
-          productData = prodRes.value.data.data ?? prodRes.value.data
-          setProduct(productData)
-          addViewed(productData)
-
-          // Default to first available or active variant
-          const requestedVariant = productData.variants?.find((variant) => String(variant.id) === requestedVariantId)
-          const firstVariant = requestedVariant ||
-            productData.variants?.find((v) => (v.is_active ?? true) && ((v.inventory?.available_quantity ?? v.available_quantity ?? 0) > 0)) ||
-            productData.variants?.[0] ||
-            null
-          setSelectedVariant(firstVariant)
+    const loadProduct = async () => {
+      let productData
+      try {
+        const { data } = await axiosClient.get(EP.PRODUCT_DETAIL(id))
+        productData = data.data ?? data
+        if (!productData?.id) {
+          throw new Error('Dữ liệu sản phẩm không hợp lệ.')
         }
-
-        if (revRes.status === 'fulfilled') {
-          const revData = revRes.value.data.data ?? revRes.value.data
-          setReviews(Array.isArray(revData) ? revData : (revData?.data ?? []))
+      } catch (error) {
+        if (active) {
+          setLoadError(error.message || 'Không thể tải thông tin sản phẩm.')
+          setLoading(false)
         }
+        return
+      }
 
-        const numericId = productData?.id
-        const imagePromise = numericId
-          ? axiosClient.get(EP.PRODUCT_IMAGES, { params: { product_id: numericId } })
-          : Promise.reject(new Error('no product id'))
+      if (!active) return
 
-        return Promise.allSettled([
-          imagePromise,
-          productData?.category_id
-            ? axiosClient.get(EP.PRODUCTS, { params: { category_id: productData.category_id, per_page: 5 } })
-            : Promise.reject(new Error('no category')),
-        ]).then(([imgRes, relRes]) => {
-          let imgs = []
-          if (imgRes.status === 'fulfilled') {
-            const raw = imgRes.value.data?.data ?? imgRes.value.data
-            if (Array.isArray(raw)) {
-              imgs = [...raw].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-            }
-          }
-          if (imgs.length === 0 && productData?.images?.length > 0) {
-            imgs = [...productData.images].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-          }
-          setProductImages(imgs)
+      setProduct(productData)
+      addViewed(productData)
 
-          const primaryImg =
-            imgs.find((img) => img.is_primary)?.image_url ||
-            imgs.find((img) => img.is_primary)?.image_path ||
-            imgs[0]?.image_url ||
-            imgs[0]?.image_path ||
-            productData?.thumbnail ||
-            productData?.variants?.[0]?.image_url ||
-            null
-          setActiveImage(primaryImg)
+      const requestedVariant = productData.variants?.find(
+        (variant) => String(variant.id) === requestedVariantId,
+      )
+      const firstVariant = requestedVariant ||
+        productData.variants?.find((variant) =>
+          (variant.is_active ?? true) &&
+          ((variant.inventory?.available_quantity ?? variant.available_quantity ?? 0) > 0),
+        ) ||
+        productData.variants?.[0] ||
+        null
+      setSelectedVariant(firstVariant)
+      setLoading(false)
 
-          if (relRes.status === 'fulfilled') {
-            const list = relRes.value.data.data?.data ?? relRes.value.data.data ?? relRes.value.data ?? []
-            const items = Array.isArray(list) ? list : []
-            setRelatedProducts(items.filter((p) => p.id !== productData?.id).slice(0, 4))
-          }
-        })
-      })
-      .finally(() => setLoading(false))
-  }, [id, requestedVariantId, addViewed])
+      const [reviewResult, imageResult, relatedResult] = await Promise.allSettled([
+        axiosClient.get(EP.PRODUCT_REVIEWS(id)),
+        axiosClient.get(EP.PRODUCT_IMAGES, { params: { product_id: productData.id } }),
+        productData.category_id
+          ? axiosClient.get(EP.PRODUCTS, { params: { category_id: productData.category_id, per_page: 5 } })
+          : Promise.resolve(null),
+      ])
+
+      if (!active) return
+
+      if (reviewResult.status === 'fulfilled') {
+        const reviewData = reviewResult.value.data.data ?? reviewResult.value.data
+        setReviews(Array.isArray(reviewData) ? reviewData : (reviewData?.data ?? []))
+      } else {
+        console.error('Lỗi tải đánh giá sản phẩm:', reviewResult.reason)
+      }
+
+      let images = []
+      if (imageResult.status === 'fulfilled') {
+        const rawImages = imageResult.value.data?.data ?? imageResult.value.data
+        if (Array.isArray(rawImages)) {
+          images = [...rawImages].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        }
+      } else {
+        console.error('Lỗi tải thư viện ảnh sản phẩm:', imageResult.reason)
+      }
+
+      if (images.length === 0 && productData.images?.length > 0) {
+        images = [...productData.images].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      }
+      setProductImages(images)
+
+      const primaryImage =
+        images.find((image) => image.is_primary)?.image_url ||
+        images.find((image) => image.is_primary)?.image_path ||
+        images[0]?.image_url ||
+        images[0]?.image_path ||
+        productData.thumbnail ||
+        productData.variants?.[0]?.image_url ||
+        null
+      setActiveImage(primaryImage)
+
+      if (relatedResult.status === 'fulfilled' && relatedResult.value) {
+        const responseData = relatedResult.value.data
+        const list = responseData.data?.data ?? responseData.data ?? responseData ?? []
+        const items = Array.isArray(list) ? list : []
+        setRelatedProducts(items.filter((item) => item.id !== productData.id).slice(0, 4))
+      } else if (relatedResult.status === 'rejected') {
+        console.error('Lỗi tải sản phẩm liên quan:', relatedResult.reason)
+      }
+    }
+
+    loadProduct()
+    return () => {
+      active = false
+    }
+  }, [id, requestedVariantId, addViewed, reloadKey])
 
   if (loading) {
     return (
@@ -120,13 +156,10 @@ export default function ProductDetailPage() {
 
   if (!product) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-        <Icon name="search_off" size="xl" className="text-outline" />
-        <h2 className="text-xl font-bold text-on-surface">Không tìm thấy sản phẩm</h2>
-        <Link to="/products" className="text-primary hover:underline text-sm font-semibold">
-          Quay lại danh sách sản phẩm
-        </Link>
-      </div>
+      <ClientProductDetailBlueprint
+        error={loadError || 'Không tìm thấy sản phẩm.'}
+        onRetry={() => setReloadKey((current) => current + 1)}
+      />
     )
   }
 
@@ -182,6 +215,11 @@ export default function ProductDetailPage() {
     }
     if (availableStock <= 0) {
       showToast('Sản phẩm tạm thời hết hàng', 'error')
+      return
+    }
+    if (!user) {
+      showToast('Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.', 'info')
+      navigate('/login', { state: { from: { pathname: `/products/${id}` } } })
       return
     }
 

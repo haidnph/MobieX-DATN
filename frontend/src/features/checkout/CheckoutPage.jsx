@@ -12,7 +12,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { ClientCheckoutBlueprint } from '../../blueprints'
-import { Button, Input, Card, Badge, Icon, Spinner } from '../../design-system'
+import { Button, Input, Card, Badge, Icon, Spinner, ErrorState } from '../../design-system'
 import PaymentWaitingPanel from './PaymentWaitingPanel'
 import {
   clearActivePaymentSession,
@@ -33,6 +33,7 @@ export default function CheckoutPage() {
   const [quote, setQuote] = useState(null)
   const [quoteError, setQuoteError] = useState('')
   const [quoteLoading, setQuoteLoading] = useState(false)
+  const [quoteReloadKey, setQuoteReloadKey] = useState(0)
   const requestQuote = async (code) => {
     const {data} = await axiosClient.post('/checkout/buy-now/quote', {variant_id:Number(variantId),quantity,coupon_code:code || null})
     return data.data
@@ -43,7 +44,7 @@ export default function CheckoutPage() {
     setQuote(null);setQuoteError('');setQuoteLoading(true)
     requestQuote().then(q=>{if(active)setQuote(q)}).catch(e=>{if(active)setQuoteError(e.message)}).finally(()=>{if(active)setQuoteLoading(false)})
     return ()=>{active=false}
-  },[variantId,quantity])
+  },[variantId,quantity,quoteReloadKey])
   const cartItems = direct ? quote?.items ?? [] : cart.cartItems
   const cartSummary = direct ? quote ?? {subtotal:0,discount:0} : cart.cartSummary
   const applyCoupon = direct ? async code=>{setQuote(await requestQuote(code));return {message:'Áp dụng Voucher thành công'}} : cart.applyCoupon
@@ -424,7 +425,40 @@ export default function CheckoutPage() {
     )
   }
 
-  if (direct && (quoteLoading || !quote)) return <div className="p-8 text-center">{quoteError || "Đang tải sản phẩm mua ngay..."}</div>
+  if (direct && quoteLoading) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <Spinner size="lg" />
+      </div>
+    )
+  }
+
+  if (direct && quoteError && !quote) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16">
+        <ErrorState
+          message={quoteError}
+          onRetry={() => setQuoteReloadKey((current) => current + 1)}
+        />
+      </div>
+    )
+  }
+
+  if (!direct && cart.loading) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <Spinner size="lg" />
+      </div>
+    )
+  }
+
+  if (!direct && cart.error) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16">
+        <ErrorState message={cart.error} onRetry={() => cart.fetchCart().catch(() => {})} />
+      </div>
+    )
+  }
 
   if (cartItems.length === 0) {
     return (
