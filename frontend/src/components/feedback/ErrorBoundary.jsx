@@ -13,6 +13,12 @@ export default class ErrorBoundary extends Component {
     return { hasError: true, error }
   }
 
+  componentDidUpdate(prevProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null })
+    }
+  }
+
   componentDidCatch(error, info) {
     // In production, send to error monitoring (e.g. Sentry)
     console.error('[ErrorBoundary]', error, info)
@@ -27,12 +33,22 @@ export default class ErrorBoundary extends Component {
           <p className="text-on-surface-variant text-sm max-w-sm">
             {this.state.error?.message ?? 'Vui lòng tải lại trang hoặc liên hệ hỗ trợ.'}
           </p>
-          <button
-            onClick={() => window.location.reload()}
-            className="px-5 py-2.5 bg-primary-container text-on-primary-container rounded-lg text-sm font-semibold hover:bg-primary hover:text-on-primary transition-colors"
-          >
-            Tải lại trang
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, error: null })}
+              className="px-4 py-2.5 border border-outline-variant/40 text-on-surface rounded-lg text-sm font-semibold hover:bg-surface-container transition-colors cursor-pointer"
+            >
+              Thử lại
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-5 py-2.5 bg-primary-container text-on-primary-container rounded-lg text-sm font-semibold hover:bg-primary hover:text-on-primary transition-colors cursor-pointer"
+            >
+              Tải lại trang
+            </button>
+          </div>
         </div>
       )
     }

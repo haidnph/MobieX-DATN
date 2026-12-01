@@ -23,12 +23,15 @@ export default function AdminProductCreatePage() {
 
   // Fetch metadata on mount
   useEffect(() => {
+    let active = true
+    const controller = new AbortController()
     setLoadingMeta(true)
     Promise.allSettled([
-      axiosClient.get(EP.BRANDS),
-      axiosClient.get(EP.CATEGORIES),
+      axiosClient.get(EP.BRANDS, { signal: controller.signal }),
+      axiosClient.get(EP.CATEGORIES, { signal: controller.signal }),
     ])
       .then(([bRes, cRes]) => {
+        if (!active) return
         if (bRes.status === 'fulfilled') {
           const bData = bRes.value.data.data ?? bRes.value.data
           setBrands(Array.isArray(bData) ? bData : bData?.data ?? [])
@@ -39,9 +42,15 @@ export default function AdminProductCreatePage() {
         }
       })
       .catch(() => {
-        showToast('Không thể tải danh mục hoặc thông số hệ thống', 'error')
+        if (active) showToast('Không thể tải danh mục hoặc thông số hệ thống', 'error')
       })
-      .finally(() => setLoadingMeta(false))
+      .finally(() => {
+        if (active) setLoadingMeta(false)
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [showToast])
 
   const handleSubmit = async ({ form, specifications, draftGallery, variants,

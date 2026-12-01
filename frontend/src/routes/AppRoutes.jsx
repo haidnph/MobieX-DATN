@@ -301,7 +301,7 @@ export default function AppRoutes() {
           <Route path="trash" element={<PermissionRoute permission="products.view"><AdminTrashPage /></PermissionRoute>} />
 
           {/* ── Product Return Management ── */}
-          <Route path="returns" element={<AdminReturnPage />} />
+          <Route path="returns" element={<PermissionRoute permission="orders.view"><AdminReturnPage /></PermissionRoute>} />
 
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Route>

@@ -24,6 +24,9 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
+const EMPTY_ARRAY = []
+const EMPTY_OBJECT = {}
+
 /**
  * @param {Object} props
  * @param {Object|null} props.initialData        - Existing product data for edit mode
@@ -38,12 +41,12 @@ function slugify(text) {
  */
 export default function ProductForm({
   initialData = null,
-  initialSpecifications = [],
+  initialSpecifications = EMPTY_ARRAY,
   isEdit = false,
-  brands = [],
-  categories = [],
+  brands = EMPTY_ARRAY,
+  categories = EMPTY_ARRAY,
   submitting = false,
-  errors = {},
+  errors = EMPTY_OBJECT,
   onSubmit,
   onCancel,
 }) {
@@ -141,15 +144,8 @@ export default function ProductForm({
           ]),
         ),
       )
-    } else {
-    // Không tự động chọn thương hiệu và danh mục
-setForm((prev) => ({
-  ...prev,
-  brand_id: prev.brand_id,
-  category_id: prev.category_id,
-}))
     }
-  }, [initialData, brands, categories])
+  }, [initialData])
 
   // Populate the flexible specification rows from the product detail response.
   useEffect(() => {
