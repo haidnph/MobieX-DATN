@@ -42,7 +42,7 @@ export default function Badge({
   return (
     <span
       className={[
-        'inline-flex items-center font-semibold rounded-full border transition-colors select-none tracking-wide',
+        'inline-flex items-center font-semibold rounded-full border transition-colors select-none tracking-wide whitespace-nowrap shrink-0',
         BADGE_VARIANTS[variant] ?? BADGE_VARIANTS.neutral,
         BADGE_SIZES[size] ?? BADGE_SIZES.md,
         className,

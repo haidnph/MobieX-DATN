@@ -129,7 +129,7 @@ export default function ClientProductListBlueprint({
         </aside>
 
         {/* Right Products Stream */}
-        <main className="lg:col-span-3 space-y-5">
+        <section className="lg:col-span-3 space-y-5">
           {/* Top Sort & Mobile Filter Toggle Bar */}
           <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-3 sm:px-4 sm:py-3 flex items-center justify-between gap-3">
             {/* Mobile Filter Button */}
@@ -245,7 +245,7 @@ export default function ClientProductListBlueprint({
               />
             </div>
           )}
-        </main>
+        </section>
       </div>
 
       {/* ── Mobile Filter Drawer ── */}

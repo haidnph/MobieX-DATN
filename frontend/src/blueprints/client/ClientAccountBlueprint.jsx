@@ -85,7 +85,7 @@ export default function ClientAccountBlueprint({
         </aside>
 
         {/* ── Right Content Area ── */}
-        <main className="lg:col-span-3 space-y-6">
+        <section className="lg:col-span-3 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-outline-variant/15 pb-4">
             <div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-on-surface tracking-tight">
@@ -106,7 +106,7 @@ export default function ClientAccountBlueprint({
           </div>
 
           <div>{children}</div>
-        </main>
+        </section>
       </div>
     </div>
   )

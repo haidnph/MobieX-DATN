@@ -144,28 +144,28 @@ export function StatCard({
   const isNegative = changeType ? changeType === 'decrease' : (typeof change === 'number' && change < 0)
 
   return (
-    <Card className={['p-6 flex flex-col justify-between', className].join(' ')}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">
+    <Card className={['p-5 flex flex-col justify-between overflow-hidden', className].join(' ')}>
+      <div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider leading-tight">
             {title}
           </span>
-          <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-on-surface tabular-nums">
-            {loading ? (
-              <div className="h-8 w-24 bg-surface-container-high rounded-lg animate-pulse" />
-            ) : (
-              value
-            )}
+          <div
+            className={[
+              'p-2 rounded-xl flex items-center justify-center shrink-0',
+              iconColorMap[iconColor] || iconColorMap.primary,
+            ].join(' ')}
+          >
+            <Icon name={icon} size="sm" />
           </div>
         </div>
 
-        <div
-          className={[
-            'p-3 rounded-2xl flex items-center justify-center shrink-0',
-            iconColorMap[iconColor] || iconColorMap.primary,
-          ].join(' ')}
-        >
-          <Icon name={icon} size="lg" />
+        <div className="mt-2.5 text-xl xl:text-[22px] font-extrabold text-on-surface tabular-nums whitespace-nowrap">
+          {loading ? (
+            <div className="h-7 w-24 bg-surface-container-high rounded-lg animate-pulse" />
+          ) : (
+            value
+          )}
         </div>
       </div>
 

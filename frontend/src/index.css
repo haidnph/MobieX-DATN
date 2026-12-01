@@ -105,6 +105,18 @@
     cursor: pointer;
   }
 
+  select.appearance-none {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    background-image: none;
+  }
+
+  select.appearance-none::-ms-expand,
+  select.appearance-none::picker-icon {
+    display: none;
+  }
+
   button:disabled,
   [role="button"][aria-disabled="true"],
   [type="button"]:disabled,

@@ -19,6 +19,7 @@ import Icon from './Icon'
  * }} props
  */
 export default function Button({
+  as: Component = 'button',
   variant = 'primary',
   size = 'md',
   loading = false,
@@ -26,13 +27,16 @@ export default function Button({
   leftIcon,
   rightIcon,
   block = false,
+  fullWidth = false,
   className = '',
   children,
   type = 'button',
   ...rest
 }) {
+  const isButton = Component === 'button'
+  const isBlock = block || fullWidth
   const base =
-    'inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-all duration-200 cursor-pointer select-none active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:pointer-events-none'
+    'inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-all duration-200 cursor-pointer select-none whitespace-nowrap active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:pointer-events-none'
 
   const variants = {
     primary:
@@ -64,14 +68,13 @@ export default function Button({
   }
 
   return (
-    <button
-      type={type}
-      disabled={disabled || loading}
+    <Component
+      {...(isButton ? { type, disabled: disabled || loading } : {})}
       className={[
         base,
         variants[variant] ?? variants.primary,
         sizes[size] ?? sizes.md,
-        block ? 'w-full' : '',
+        isBlock ? 'w-full' : '',
         className,
       ].join(' ')}
       {...rest}
@@ -87,6 +90,6 @@ export default function Button({
       {!loading && rightIcon && (
         <Icon name={rightIcon} size={iconSizes[size] || 'sm'} />
       )}
-    </button>
+    </Component>
   )
 }

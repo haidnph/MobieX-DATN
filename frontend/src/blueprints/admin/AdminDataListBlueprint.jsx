@@ -110,7 +110,7 @@ export default function AdminDataListBlueprint({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           {breadcrumbItems.length > 0 && (
-            <div className="mb-1.5">
+            <div className="mb-1.5 md:hidden">
               <Breadcrumb items={breadcrumbItems} />
             </div>
           )}

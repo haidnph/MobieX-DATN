@@ -31,6 +31,7 @@ export default function Select({
   children,
   id,
   disabled = false,
+  style,
   ...rest
 }) {
   const selectId = id || (label ? `select-${label.toLowerCase().replace(/\s+/g, '-')}` : undefined)
@@ -58,9 +59,17 @@ export default function Select({
           id={selectId}
           disabled={disabled}
           aria-invalid={Boolean(error)}
+          style={{
+            WebkitAppearance: 'none',
+            MozAppearance: 'none',
+            appearance: 'none',
+            backgroundImage: 'none',
+            ...style,
+          }}
           className={[
             'w-full appearance-none bg-surface-container-low text-on-surface',
             'rounded-xl px-4 py-2.5 text-sm border transition-all duration-150 cursor-pointer',
+            'whitespace-nowrap overflow-hidden text-ellipsis',
             'border-outline-variant/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20',
             'disabled:opacity-50 disabled:cursor-not-allowed',
             icon ? 'pl-10' : '',
