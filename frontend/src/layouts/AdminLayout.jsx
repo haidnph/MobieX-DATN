@@ -1,10 +1,10 @@
 // src/layouts/AdminLayout.jsx
-// Standardized MobieX Admin Layout (TailAdmin React Free Architecture + Cybernetic Vanguard Tokens).
-// Features: Collapsible multi-level sidebar, dynamic submenus, breadcrumbs, responsive mobile drawer,
-// dark/light mode toggle, omnisearch command palette, and strict RBAC permission preservation.
+// Standardized MobieX Admin Layout with Flat Grouped Navigation & Cybernetic Vanguard Tokens.
+// Features: Flat 3-group sidebar, collapsible icon rail with tooltips, breadcrumbs, responsive mobile drawer,
+// dark/light mode toggle, omnisearch command palette, route-isolated ErrorBoundary & Suspense, and strict RBAC.
 
 import { Suspense, useEffect, useState, useMemo } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useTheme } from '../contexts/ThemeContext'
 import axiosClient from '../api/axiosClient'
@@ -33,87 +33,52 @@ export const ADMIN_NAV_CONFIG = [
       {
         key: 'orders',
         label: 'Quản lý đơn hàng',
+        to: '/admin/orders',
+        matchPrefixes: ['/admin/orders', '/admin/orders-exemplar'],
         icon: 'receipt_long',
         permission: 'orders.view',
-        children: [
-          {
-            key: 'orders-list',
-            label: 'Danh sách đơn hàng',
-            to: '/admin/orders',
-            permission: 'orders.view',
-          },
-          {
-            key: 'orders-exemplar',
-            label: 'Mẫu chuẩn Blueprint',
-            to: '/admin/orders-exemplar',
-            permission: 'orders.view',
-          },
-          {
-            key: 'orders-returns',
-            label: 'Đổi trả & Hoàn tiền',
-            to: '/admin/returns',
-            permission: 'orders.view',
-          },
-        ],
       },
       {
-        key: 'catalog',
+        key: 'returns',
+        label: 'Đổi trả & Hoàn tiền',
+        to: '/admin/returns',
+        icon: 'assignment_return',
+        permission: 'orders.view',
+      },
+      {
+        key: 'products',
         label: 'Sản phẩm',
+        to: '/admin/products',
         icon: 'inventory_2',
         permission: 'products.view',
-        children: [
-          {
-            key: 'products-list',
-            label: 'Danh sách sản phẩm',
-            to: '/admin/products',
-            permission: 'products.view',
-          },
-          {
-            key: 'products-create',
-            label: 'Thêm sản phẩm mới',
-            to: '/admin/products/create',
-            permission: 'products.manage',
-          },
-          {
-            key: 'categories',
-            label: 'Danh mục sản phẩm',
-            to: '/admin/categories',
-            permission: 'categories.view',
-          },
-          {
-            key: 'brands',
-            label: 'Thương hiệu',
-            to: '/admin/brands',
-            permission: 'brands.view',
-          },
-        ],
       },
       {
-        key: 'marketing',
-        label: 'Khuyến mãi & Marketing',
-        icon: 'local_offer',
+        key: 'categories',
+        label: 'Danh mục sản phẩm',
+        to: '/admin/categories',
+        icon: 'category',
+        permission: 'categories.view',
+      },
+      {
+        key: 'brands',
+        label: 'Thương hiệu',
+        to: '/admin/brands',
+        icon: 'verified',
+        permission: 'brands.view',
+      },
+      {
+        key: 'coupons',
+        label: 'Mã giảm giá',
+        to: '/admin/coupons',
+        icon: 'confirmation_number',
         permission: 'coupons.view',
-        children: [
-          {
-            key: 'coupons-list',
-            label: 'Mã giảm giá',
-            to: '/admin/coupons',
-            permission: 'coupons.view',
-          },
-          {
-            key: 'coupons-create',
-            label: 'Tạo mã giảm giá',
-            to: '/admin/coupons/create',
-            aliases: ['/admin/coupons/new'],
-            permission: 'coupons.manage',
-          },
-          {
-            key: 'flash-sales',
-            label: 'Chiến dịch Flash Sale',
-            to: '/admin/flash-sales',
-            permission: 'flash_sales.view',
-          },
-        ],
+      },
+      {
+        key: 'flash-sales',
+        label: 'Chiến dịch Flash Sale',
+        to: '/admin/flash-sales',
+        icon: 'bolt',
+        permission: 'flash_sales.view',
       },
     ],
   },
@@ -128,30 +93,25 @@ export const ADMIN_NAV_CONFIG = [
         permission: 'users.view',
       },
       {
-        key: 'cms',
-        label: 'Quản trị nội dung',
+        key: 'homepage',
+        label: 'Cấu hình Trang chủ',
+        to: '/admin/homepage',
         icon: 'web',
         permission: 'banners.view',
-        children: [
-          {
-            key: 'homepage',
-            label: 'Cấu hình Trang chủ',
-            to: '/admin/homepage',
-            permission: 'banners.view',
-          },
-          {
-            key: 'banners',
-            label: 'Quản lý Banner',
-            to: '/admin/banners',
-            permission: 'banners.view',
-          },
-          {
-            key: 'reviews',
-            label: 'Đánh giá sản phẩm',
-            to: '/admin/reviews',
-            permission: 'reviews.view',
-          },
-        ],
+      },
+      {
+        key: 'banners',
+        label: 'Quản lý Banner',
+        to: '/admin/banners',
+        icon: 'view_carousel',
+        permission: 'banners.view',
+      },
+      {
+        key: 'reviews',
+        label: 'Đánh giá sản phẩm',
+        to: '/admin/reviews',
+        icon: 'reviews',
+        permission: 'reviews.view',
       },
       {
         key: 'trash',
@@ -166,24 +126,16 @@ export const ADMIN_NAV_CONFIG = [
 ]
 
 /**
- * Determines whether a sidebar child link is active for the current pathname,
- * preventing sibling base routes (e.g. /admin/products) from double-highlighting
- * when on a more specific sibling child route (e.g. /admin/products/create).
+ * Determines whether a flat sidebar nav item is active for the current URL,
+ * including nested detail/create/edit sub-routes (e.g. /admin/products/:id/edit).
  */
-export function isChildRouteActive(pathname, child, siblings = []) {
-  if (!child?.to) return false
-  if (pathname === child.to || child.aliases?.includes(pathname)) {
-    return true
+export function isFlatNavItemActive(pathname, item) {
+  if (!item?.to) return false
+  if (item.exact) {
+    return pathname === item.to || pathname === `${item.to}/`
   }
-  if (!pathname.startsWith(`${child.to}/`)) {
-    return false
-  }
-  const hasMoreSpecificSibling = siblings.some((sibling) => {
-    if (!sibling?.to || sibling.to === child.to) return false
-    if (pathname === sibling.to || sibling.aliases?.includes(pathname)) return true
-    return sibling.to.length > child.to.length && pathname.startsWith(`${sibling.to}/`)
-  })
-  return !hasMoreSpecificSibling
+  const prefixes = item.matchPrefixes?.length ? item.matchPrefixes : [item.to]
+  return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
 }
 
 function AdminContentLoader() {
@@ -257,17 +209,6 @@ export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(() => {
     return localStorage.getItem('mobiex_admin_sidebar_collapsed') === 'true'
   })
-  const [expandedMenus, setExpandedMenus] = useState(() => {
-    const initial = {}
-    ADMIN_NAV_CONFIG.forEach((section) => {
-      section.items.forEach((item) => {
-        if (item.children?.some((child) => isChildRouteActive(window.location.pathname, child, item.children))) {
-          initial[item.key] = true
-        }
-      })
-    })
-    return initial
-  })
   const [trashCount, setTrashCount] = useState(0)
   const [omnisearchOpen, setOmnisearchOpen] = useState(false)
   const [userDropdownOpen, setUserDropdownOpen] = useState(false)
@@ -294,28 +235,6 @@ export default function AdminLayout() {
       window.removeEventListener('keydown', onEsc)
     }
   }, [mobileNavOpen])
-
-  // Auto-expand any submenu group whose children include the current pathname
-  useEffect(() => {
-    setExpandedMenus((prev) => {
-      let changed = false
-      const next = { ...prev }
-      ADMIN_NAV_CONFIG.forEach((section) => {
-        section.items.forEach((item) => {
-          if (item.children) {
-            const isChildActive = item.children.some((child) =>
-              isChildRouteActive(location.pathname, child, item.children),
-            )
-            if (isChildActive && !next[item.key]) {
-              next[item.key] = true
-              changed = true
-            }
-          }
-        })
-      })
-      return changed ? next : prev
-    })
-  }, [location.pathname])
 
   // Global Ctrl+K / Cmd+K listener
   useEffect(() => {
@@ -354,13 +273,6 @@ export default function AdminLayout() {
     setSidebarCollapsed(!collapsed)
   }
 
-  const handleToggleMenu = (key) => {
-    setExpandedMenus((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }))
-  }
-
   const handleLogout = async () => {
     await logout()
     navigate('/admin/login', { replace: true })
@@ -371,9 +283,6 @@ export default function AdminLayout() {
   const canAccessItem = (item) => {
     if (loading) return true
     if (isAdmin()) return true
-    if (item.children) {
-      return item.children.some((child) => !child.permission || hasPermission(child.permission))
-    }
     return !item.permission || hasPermission(item.permission)
   }
 
@@ -390,13 +299,13 @@ export default function AdminLayout() {
         />
       )}
 
-      {/* ── TailAdmin Standardized Sidebar ── */}
+      {/* ── Flat Grouped Navigation Sidebar ── */}
       <aside
         aria-label="Thanh điều hướng quản trị"
         className={[
           'fixed top-0 left-0 h-full z-50 flex flex-col bg-white dark:bg-surface-container-low border-r border-slate-200 dark:border-outline-variant/20 transition-all duration-300 ease-in-out',
-          mobileNavOpen ? 'translate-x-0 w-[272px] shadow-2xl' : '-translate-x-full lg:translate-x-0',
-          collapsed && !mobileNavOpen ? 'lg:w-[72px]' : 'lg:w-[268px]',
+          mobileNavOpen ? 'translate-x-0 w-[264px] shadow-2xl' : '-translate-x-full lg:translate-x-0',
+          collapsed && !mobileNavOpen ? 'lg:w-[72px]' : 'lg:w-[260px]',
         ].join(' ')}
       >
         {/* Brand Logo & Title */}
@@ -433,136 +342,33 @@ export default function AdminLayout() {
           </button>
         </div>
 
-        {/* Scrollable Navigation Items */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-3 space-y-4 scrollbar-thin">
+        {/* Independently Scrollable Flat Grouped Navigation */}
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3.5 space-y-4 scrollbar-thin">
           {ADMIN_NAV_CONFIG.map((section) => {
             const accessibleItems = section.items.filter(canAccessItem)
             if (!accessibleItems.length) return null
+            const isCollapsedDesktop = collapsed && !mobileNavOpen
 
             return (
               <div key={section.group} className="space-y-1">
-                {(!collapsed || mobileNavOpen) ? (
-                  <p className="px-3 pb-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-on-surface-variant/65 select-none">
+                {!isCollapsedDesktop ? (
+                  <p className="px-3 pb-1 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-slate-400 dark:text-on-surface-variant/65 select-none">
                     {section.group}
                   </p>
                 ) : (
-                  <div className="mx-3 my-1.5 h-px bg-slate-200/70 dark:bg-outline-variant/20" aria-hidden="true" />
+                  <div className="mx-3 my-1.5 h-px bg-slate-200/80 dark:bg-outline-variant/20" aria-hidden="true" />
                 )}
 
                 <div className="space-y-0.5">
                   {accessibleItems.map((item) => {
-                    const hasChildren = Boolean(item.children && item.children.length > 0)
-                    const isGroupExpanded = Boolean(expandedMenus[item.key])
-                    const isCollapsedDesktop = collapsed && !mobileNavOpen
+                    const isActive = isFlatNavItemActive(location.pathname, item)
 
-                    // Check if current page is within this item or any of its children
-                    const isParentActive = hasChildren
-                      ? item.children.some((child) => isChildRouteActive(location.pathname, child, item.children))
-                      : location.pathname === item.to || (item.exact ? false : location.pathname.startsWith(`${item.to}/`))
-
-                    // Multi-level parent group
-                    if (hasChildren) {
-                      const visibleChildren = item.children.filter(canAccessItem)
-                      if (!visibleChildren.length) return null
-
-                      return (
-                        <div key={item.key} className="space-y-0.5">
-                          <button
-                            type="button"
-                            aria-expanded={isGroupExpanded}
-                            onMouseEnter={(e) => {
-                              if (isCollapsedDesktop) {
-                                const rect = e.currentTarget.getBoundingClientRect()
-                                setHoveredNavItem({ label: item.label, top: rect.top + rect.height / 2 })
-                              }
-                            }}
-                            onMouseLeave={() => setHoveredNavItem(null)}
-                            onClick={() => {
-                              if (isCollapsedDesktop) {
-                                setSidebarCollapsed(false)
-                                setExpandedMenus((prev) => ({ ...prev, [item.key]: true }))
-                                return
-                              }
-                              handleToggleMenu(item.key)
-                            }}
-                            className={[
-                              'relative w-full flex items-center gap-3 rounded-xl text-[13px] font-medium transition-all duration-150 select-none cursor-pointer',
-                              isCollapsedDesktop ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2',
-                              isParentActive
-                                ? 'bg-primary/10 text-primary dark:bg-primary-container/20 font-semibold'
-                                : isGroupExpanded && !isCollapsedDesktop
-                                  ? 'bg-slate-100/80 text-slate-900 dark:bg-surface-container-high/55 dark:text-on-surface'
-                                  : 'text-slate-600 dark:text-on-surface-variant hover:bg-slate-100 dark:hover:bg-surface-container-high hover:text-slate-950 dark:hover:text-on-surface',
-                            ].join(' ')}
-                            aria-label={item.label}
-                          >
-                            {isParentActive && !isCollapsedDesktop && (
-                              <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-primary" aria-hidden="true" />
-                            )}
-                            <div className="flex items-center gap-3 min-w-0">
-                              <Icon
-                                name={item.icon}
-                                size="sm"
-                                className={isParentActive ? 'text-primary shrink-0' : 'text-slate-500 dark:text-on-surface-variant shrink-0'}
-                              />
-                              {!isCollapsedDesktop && (
-                                <span className="truncate">{item.label}</span>
-                              )}
-                            </div>
-
-                            {!isCollapsedDesktop && (
-                              <Icon
-                                name="expand_more"
-                                size="xs"
-                                className={[
-                                  'text-slate-400 dark:text-on-surface-variant transition-transform duration-200 shrink-0',
-                                  isGroupExpanded ? 'rotate-180 text-primary' : '',
-                                ].join(' ')}
-                              />
-                            )}
-                          </button>
-
-                          {/* Submenu Children Links with hierarchy tree guide */}
-                          {!isCollapsedDesktop && isGroupExpanded && (
-                            <div className="ml-[22px] pl-3 border-l border-slate-200 dark:border-outline-variant/25 space-y-0.5 py-0.5">
-                              {visibleChildren.map((child) => {
-                                const childActive = isChildRouteActive(location.pathname, child, visibleChildren)
-                                return (
-                                  <Link
-                                    key={child.key}
-                                    to={child.to}
-                                    aria-current={childActive ? 'page' : undefined}
-                                    className={[
-                                      'relative flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors select-none',
-                                      childActive
-                                        ? 'text-primary bg-primary/10 dark:bg-primary/15 font-semibold'
-                                        : 'text-slate-500 font-medium hover:text-slate-900 dark:text-on-surface-variant hover:bg-slate-50 dark:hover:bg-surface-container-high dark:hover:text-on-surface',
-                                    ].join(' ')}
-                                  >
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <span
-                                        className={[
-                                          'h-1.5 w-1.5 rounded-full shrink-0 transition-transform',
-                                          childActive ? 'bg-primary scale-125' : 'bg-slate-300 dark:bg-outline-variant',
-                                        ].join(' ')}
-                                      />
-                                      <span className="truncate">{child.label}</span>
-                                    </div>
-                                  </Link>
-                                )
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )
-                    }
-
-                    // Single level navigation link
                     return (
-                      <NavLink
+                      <Link
                         key={item.key}
                         to={item.to}
-                        end={item.exact}
+                        aria-current={isActive ? 'page' : undefined}
+                        aria-label={item.label}
                         onMouseEnter={(e) => {
                           if (isCollapsedDesktop) {
                             const rect = e.currentTarget.getBoundingClientRect()
@@ -574,47 +380,50 @@ export default function AdminLayout() {
                           }
                         }}
                         onMouseLeave={() => setHoveredNavItem(null)}
-                        className={({ isActive }) => [
-                          'relative group flex items-center gap-3 rounded-xl text-[13px] font-medium transition-all duration-150 select-none cursor-pointer',
-                          isCollapsedDesktop ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2',
+                        className={[
+                          'relative group flex items-center rounded-xl text-[13px] transition-all duration-150 select-none cursor-pointer',
+                          isCollapsedDesktop ? 'justify-center px-0 py-2.5' : 'justify-between gap-3 px-3 py-2',
                           isActive
-                            ? 'bg-primary/10 text-primary dark:bg-primary-container/20 font-semibold'
-                            : 'text-slate-600 dark:text-on-surface-variant hover:bg-slate-100 dark:hover:bg-surface-container-high hover:text-slate-950 dark:hover:text-on-surface',
+                            ? 'bg-blue-50 text-blue-700 dark:bg-primary/15 dark:text-primary font-semibold'
+                            : 'text-slate-600 dark:text-on-surface-variant font-medium hover:bg-slate-100/80 hover:text-slate-900 dark:hover:bg-surface-container-high/70 dark:hover:text-on-surface',
                         ].join(' ')}
-                        aria-label={item.label}
                       >
-                        {({ isActive }) => (
-                          <>
-                            {isActive && !isCollapsedDesktop && (
-                              <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-primary" aria-hidden="true" />
-                            )}
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span className="relative inline-flex shrink-0">
-                                <Icon
-                                  name={item.icon}
-                                  size="sm"
-                                  className={isActive ? 'text-primary' : 'text-slate-500 dark:text-on-surface-variant'}
-                                />
-                                {isCollapsedDesktop && item.badge === 'trash' && trashCount > 0 && (
-                                  <span
-                                    className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-error ring-2 ring-white dark:ring-surface-container-low"
-                                    aria-hidden="true"
-                                  />
-                                )}
-                              </span>
-                              {!isCollapsedDesktop && (
-                                <span className="truncate">{item.label}</span>
-                              )}
-                            </div>
-
-                            {!isCollapsedDesktop && item.badge === 'trash' && trashCount > 0 && (
-                              <Badge variant="error" size="xs">
-                                {trashCount}
-                              </Badge>
-                            )}
-                          </>
+                        {isActive && !isCollapsedDesktop && (
+                          <span
+                            className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-blue-600 dark:bg-primary"
+                            aria-hidden="true"
+                          />
                         )}
-                      </NavLink>
+
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="relative inline-flex shrink-0">
+                            <Icon
+                              name={item.icon}
+                              size="sm"
+                              className={
+                                isActive
+                                  ? 'text-blue-600 dark:text-primary'
+                                  : 'text-slate-400 dark:text-on-surface-variant/80 group-hover:text-slate-700 dark:group-hover:text-on-surface'
+                              }
+                            />
+                            {isCollapsedDesktop && item.badge === 'trash' && trashCount > 0 && (
+                              <span
+                                className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-error ring-2 ring-white dark:ring-surface-container-low"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </span>
+                          {!isCollapsedDesktop && (
+                            <span className="truncate leading-snug">{item.label}</span>
+                          )}
+                        </div>
+
+                        {!isCollapsedDesktop && item.badge === 'trash' && trashCount > 0 && (
+                          <Badge variant="error" size="xs">
+                            {trashCount}
+                          </Badge>
+                        )}
+                      </Link>
                     )
                   })}
                 </div>
@@ -662,7 +471,7 @@ export default function AdminLayout() {
       <div
         className={[
           'ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 ease-in-out',
-          collapsed ? 'lg:ml-[72px]' : 'lg:ml-[268px]',
+          collapsed ? 'lg:ml-[72px]' : 'lg:ml-[260px]',
         ].join(' ')}
       >
         {/* ── Standardized Header Bar ── */}
