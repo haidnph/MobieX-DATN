@@ -11,7 +11,7 @@ export default function Footer() {
           {/* Brand */}
           <div className="md:col-span-1">
             <span className="text-xl font-bold text-on-surface">
-              Mobile<span className="text-primary">X</span>
+              Mobie<span className="text-primary">X</span>
             </span>
             <p className="mt-3 text-sm text-on-surface-variant leading-relaxed">
               Cửa hàng công nghệ uy tín hàng đầu Việt Nam. Chính hãng, giá tốt, bảo hành chính thức.
@@ -62,7 +62,7 @@ export default function Footer() {
               </li>
               <li className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-base text-primary">email</span>
-                support@mobilex.vn
+                support@mobiex.vn
               </li>
               <li className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-base text-primary">phone</span>

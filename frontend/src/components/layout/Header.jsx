@@ -660,29 +660,29 @@ export default function Header() {
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-surface/90 backdrop-blur-xl border-b border-outline-variant/20 shadow-sm transition-colors duration-200">
       {/* ── DESKTOP & TABLET HEADER (Single Row, Height 80px) ── */}
-      <div className="hidden lg:flex h-20 w-full px-4 sm:px-6 lg:px-10 xl:px-12 items-center justify-between gap-4">
+      <div className="hidden lg:flex h-20 w-full px-4 sm:px-6 lg:px-8 xl:px-10 items-center justify-between gap-3 xl:gap-4">
         {/* ── GROUP A: LOGO, SEARCH & NAVIGATION ── */}
-        <div className="flex items-center gap-3 xl:gap-5 flex-1 min-w-0">
-          {/* 1. MobileX Logo (Navigates to Home; Home menu item is removed) */}
+        <div className="flex items-center gap-2.5 xl:gap-4 flex-1 min-w-0">
+          {/* 1. MobieX Logo (Navigates to Home; Home menu item is removed) */}
           <Link
             to="/"
             translate="no"
             className="flex items-center gap-2 shrink-0 group focus-visible:outline-2 focus-visible:outline-primary rounded-xl notranslate"
-            aria-label="MobileX — Trang chủ"
+            aria-label="MobieX — Trang chủ"
           >
             <span translate="no" className="text-2xl font-extrabold tracking-tight text-on-surface group-hover:text-primary transition-colors notranslate">
-              Mobile<span className="text-primary font-black">X</span>
+              Mobie<span className="text-primary font-black">X</span>
             </span>
           </Link>
 
           {/* 2. Flexible Search Bar with Autocomplete, History & Voice Search */}
           <div
             ref={searchRef}
-            className="relative flex-1 max-w-md xl:max-w-xl mx-1"
+            className="relative flex-1 min-w-0 max-w-md xl:max-w-lg mx-1"
           >
-            <form onSubmit={handleSearch}>
-              <div className="relative flex items-center w-full bg-surface-container-low/90 hover:bg-surface-container border border-outline-variant/30 rounded-2xl px-3.5 py-2 transition-all duration-200 focus-within:ring-2 focus-within:ring-primary/40 focus-within:border-primary/50 focus-within:bg-surface-container">
-                <span className="material-symbols-outlined text-outline mr-2 text-lg select-none">
+            <form onSubmit={handleSearch} className="min-w-0">
+              <div className="relative flex items-center w-full min-w-0 bg-surface-container-low/90 hover:bg-surface-container border border-outline-variant/30 rounded-2xl px-3 py-2 transition-all duration-200 focus-within:ring-2 focus-within:ring-primary/40 focus-within:border-primary/50 focus-within:bg-surface-container">
+                <span className="material-symbols-outlined text-outline mr-2 text-lg select-none shrink-0">
                   search
                 </span>
                 <input
@@ -699,11 +699,11 @@ export default function Header() {
                     setSelectedIndex(-1)
                   }}
                   onKeyDown={handleSearchKeyDown}
-                  className="w-full bg-transparent text-sm text-on-surface placeholder:text-outline/80 focus:outline-none"
+                  className="w-full min-w-0 bg-transparent text-sm text-on-surface placeholder:text-outline/80 focus:outline-none"
                   placeholder={lang === 'zh-CN' ? '搜索商品... (按 / 聚焦)' : lang === 'en' ? 'Search products... (Press /)' : 'Tìm kiếm sản phẩm...'}
                   aria-label={lang === 'zh-CN' ? '搜索商品' : lang === 'en' ? 'Search products' : 'Tìm kiếm sản phẩm'}
                 />
-                <kbd className="hidden xl:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold text-outline bg-surface-container rounded border border-outline-variant/30 mr-1 select-none">
+                <kbd className="hidden xl:inline-block shrink-0 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-outline bg-surface-container rounded border border-outline-variant/30 mx-1 select-none">
                   /
                 </kbd>
                 {searchQuery && (
@@ -794,18 +794,25 @@ export default function Header() {
           {/* 4. Products Navigation Link */}
           <Link
             to="/products"
-            className="px-3 py-2 rounded-xl text-xs xl:text-sm font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container active:scale-95 cursor-pointer transition-all shrink-0 whitespace-nowrap inline-flex items-center gap-1.5"
+            className="px-2.5 xl:px-3 py-2 rounded-xl text-xs xl:text-sm font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container active:scale-95 cursor-pointer transition-all shrink-0 whitespace-nowrap inline-flex items-center gap-1.5"
           >
             <span className="material-symbols-outlined text-lg">storefront</span>
-            {ui.categoryTitle ? (lang === 'zh-CN' ? '全部商品' : lang === 'en' ? 'Products' : 'Sản phẩm') : 'Sản phẩm'}
+            <span className="hidden sm:inline">{ui.categoryTitle ? (lang === 'zh-CN' ? '全部商品' : lang === 'en' ? 'Products' : 'Sản phẩm') : 'Sản phẩm'}</span>
           </Link>
 
         </div>
 
         {/* ── GROUP B: UTILITIES (Exact Order: Language -> Theme -> Compare -> Wishlist -> Cart -> Account) ── */}
-        <div className="flex flex-nowrap items-center gap-1 xl:gap-1.5 shrink-0">
-          <Link to="/tracking" className="px-2 py-2 rounded-xl text-xs xl:text-sm font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container whitespace-nowrap inline-flex items-center gap-1.5"><span className="material-symbols-outlined text-lg">local_shipping</span>Tra cứu đơn hàng</Link>
-          {/* 1. Language Selector (GTranslate Official Integration) */}
+        <div className="flex flex-nowrap items-center gap-1 2xl:gap-1.5 shrink-0">
+          <Link
+            to="/tracking"
+            aria-label="Tra cứu đơn hàng"
+            className="h-9 px-2 rounded-xl text-xs 2xl:text-sm font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0"
+            title="Tra cứu đơn hàng"
+          >
+            <span className="material-symbols-outlined text-lg">local_shipping</span>
+            <span className="hidden 2xl:inline">Tra cứu đơn hàng</span>
+          </Link>
 
           {/* 3. Product Compare with count badge */}
           <Link
@@ -814,7 +821,10 @@ export default function Header() {
             title="So sánh sản phẩm"
             className="relative h-9 px-2 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-primary active:scale-95 cursor-pointer transition-all flex items-center justify-center shrink-0 focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <span className="inline-flex items-center gap-1.5 text-xs xl:text-sm font-semibold"><span className="material-symbols-outlined text-lg">compare_arrows</span>So sánh</span>
+            <span className="inline-flex items-center gap-1.5 text-xs 2xl:text-sm font-semibold">
+              <span className="material-symbols-outlined text-lg">compare_arrows</span>
+              <span className="hidden 2xl:inline">So sánh</span>
+            </span>
             {compareCount > 0 && (
               <span translate="no" className="absolute -top-1 -right-1 flex min-w-[1.125rem] h-[1.125rem] px-1 items-center justify-center rounded-full bg-primary text-on-primary text-[10px] font-bold shadow-sm notranslate select-none">
                 {compareCount}
@@ -829,7 +839,10 @@ export default function Header() {
             title="Danh sách yêu thích"
             className="relative h-9 px-2 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-primary active:scale-95 cursor-pointer transition-all flex items-center justify-center shrink-0 focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <span className="inline-flex items-center gap-1.5 text-xs xl:text-sm font-semibold"><span className="material-symbols-outlined text-lg">favorite_border</span>Yêu thích</span>
+            <span className="inline-flex items-center gap-1.5 text-xs 2xl:text-sm font-semibold">
+              <span className="material-symbols-outlined text-lg">favorite_border</span>
+              <span className="hidden 2xl:inline">Yêu thích</span>
+            </span>
             {wishlistCount > 0 && (
               <span translate="no" className="absolute -top-1 -right-1 flex min-w-[1.125rem] h-[1.125rem] px-1 items-center justify-center rounded-full bg-[#ef4444] text-white text-[10px] font-bold shadow-sm animate-in zoom-in-75 notranslate select-none">
                 {wishlistCount}
@@ -844,7 +857,10 @@ export default function Header() {
             title="Giỏ hàng"
             className="relative h-9 px-2 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-primary active:scale-95 cursor-pointer transition-all flex items-center justify-center shrink-0 focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <span className="inline-flex items-center gap-1.5 text-xs xl:text-sm font-semibold"><span className="material-symbols-outlined text-lg">shopping_bag</span>Giỏ hàng</span>
+            <span className="inline-flex items-center gap-1.5 text-xs 2xl:text-sm font-semibold">
+              <span className="material-symbols-outlined text-lg">shopping_bag</span>
+              <span className="hidden 2xl:inline">Giỏ hàng</span>
+            </span>
             {itemCount > 0 && (
               <span translate="no" className="absolute -top-1 -right-1 flex min-w-[1.125rem] h-[1.125rem] px-1 items-center justify-center rounded-full bg-[#ef4444] text-white text-[10px] font-bold shadow-sm animate-in zoom-in-75 notranslate">
                 {cartBadgeCount}
@@ -860,7 +876,10 @@ export default function Header() {
             title={isDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
             className="h-9 px-2 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-primary active:scale-95 cursor-pointer transition-all flex items-center justify-center shrink-0 focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <span className="inline-flex items-center gap-1.5 text-xs xl:text-sm font-semibold whitespace-nowrap"><span className="material-symbols-outlined text-lg">{isDark ? 'light_mode' : 'dark_mode'}</span>{isDark ? 'Giao diện sáng' : 'Giao diện tối'}</span>
+            <span className="inline-flex items-center gap-1.5 text-xs 2xl:text-sm font-semibold whitespace-nowrap">
+              <span className="material-symbols-outlined text-lg">{isDark ? 'light_mode' : 'dark_mode'}</span>
+              <span className="hidden 2xl:inline">{isDark ? 'Sáng' : 'Tối'}</span>
+            </span>
           </button>
 
           {/* 6. User Account Menu or Login Button */}
@@ -977,10 +996,10 @@ export default function Header() {
             to="/"
             translate="no"
             className="flex items-center gap-1.5 shrink-0 py-1 notranslate"
-            aria-label="MobileX — Trang chủ"
+            aria-label="MobieX — Trang chủ"
           >
             <span translate="no" className="text-xl font-extrabold tracking-tight text-on-surface notranslate">
-              Mobile<span className="text-primary font-black">X</span>
+              Mobie<span className="text-primary font-black">X</span>
             </span>
           </Link>
 

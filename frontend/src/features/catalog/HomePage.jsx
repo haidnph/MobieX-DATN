@@ -76,7 +76,7 @@ function HeroBannerCarousel({ banners = [], autoplayInterval = 4000 }) {
             <span className="text-secondary text-xs font-bold tracking-widest uppercase">Flagship Store</span>
           </div>
           <h1 className="text-4xl md:text-5xl font-extrabold text-on-surface leading-none tracking-tight mb-4">
-            Mobile<span className="text-primary">X</span>
+            Mobie<span className="text-primary">X</span>
           </h1>
           <p className="text-on-surface-variant text-base mb-6">
             Hệ sinh thái điện thoại và phụ kiện công nghệ chính hãng hàng đầu
@@ -105,7 +105,7 @@ function HeroBannerCarousel({ banners = [], autoplayInterval = 4000 }) {
       onMouseLeave={() => setIsHovered(false)}
     >
       {/* Responsive Picture: Desktop vs Mobile */}
-      {desktopImg && !imageFailed && (
+      {desktopImg && !imageFailed ? (
         <picture className="w-full h-full block">
           {mobileImg && mobileImg !== desktopImg && (
             <source media="(max-width: 640px)" srcSet={mobileImg} />
@@ -120,6 +120,13 @@ function HeroBannerCarousel({ banners = [], autoplayInterval = 4000 }) {
             className="w-full h-full object-cover transition-opacity duration-700"
           />
         </picture>
+      ) : (
+        <div className="w-full h-full bg-gradient-to-br from-surface-container via-surface-container-high to-primary-container/25 relative">
+          <div className="absolute -right-16 -top-16 w-72 h-72 rounded-full bg-primary/15 blur-3xl pointer-events-none" />
+          <div className="absolute right-16 bottom-10 opacity-10 pointer-events-none">
+            <Icon name="smartphone" size="xl" className="text-primary !text-[160px]" />
+          </div>
+        </div>
       )}
 
       {/* Dark overlay gradient for contrast */}
@@ -196,6 +203,39 @@ function HeroBannerCarousel({ banners = [], autoplayInterval = 4000 }) {
 }
 
 // ── 2. Category Discovery Section ────────────────────────────────────
+function CategoryTile({ cat, imageOverride }) {
+  const [imgFailed, setImgFailed] = useState(false)
+  const imgUrl = imageOverride || resolveImageUrl(cat.image_path || cat.image)
+
+  return (
+    <Link
+      to={`/products?category_id=${cat.id}`}
+      className="flex flex-col items-center gap-2 p-4 bg-surface-container rounded-2xl border border-outline-variant/15 hover:border-primary/40 hover:bg-surface-container-high transition-all group shadow-xs"
+    >
+      <div className="w-full h-28 rounded-xl bg-white flex items-center justify-center overflow-hidden group-hover:scale-[1.02] transition-transform">
+        {imgUrl && !imgFailed ? (
+          <img
+            src={imgUrl}
+            alt={cat.name}
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-contain p-2"
+            onError={() => setImgFailed(true)}
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-1 text-slate-400">
+            <Icon name="devices" size="lg" />
+            <span className="text-[11px] font-semibold">{cat.name}</span>
+          </div>
+        )}
+      </div>
+      <span className="text-xs font-semibold text-on-surface text-center leading-tight line-clamp-1 group-hover:text-primary transition-colors">
+        {cat.name}
+      </span>
+    </Link>
+  )
+}
+
 function CategoryDiscoverySection({ section }) {
   const categories = section.items || []
   if (categories.length === 0) return null
@@ -220,32 +260,7 @@ function CategoryDiscoverySection({ section }) {
         {categories.map((cat) => {
           const categoryName = (cat.name || '').toLocaleLowerCase('vi')
           const imageOverride = categoryImageOverrides.find(({ match }) => categoryName.includes(match))?.image
-          const imgUrl = imageOverride || resolveImageUrl(cat.image_path || cat.image)
-          return (
-            <Link
-              key={cat.id}
-              to={`/products?category_id=${cat.id}`}
-              className="flex flex-col items-center gap-2 p-4 bg-surface-container rounded-2xl border border-outline-variant/15 hover:border-primary/40 hover:bg-surface-container-high transition-all group shadow-xs"
-            >
-              <div className="w-full h-28 rounded-xl bg-white flex items-center justify-center overflow-hidden group-hover:scale-[1.02] transition-transform">
-                {imgUrl ? (
-                  <img
-                    src={imgUrl}
-                    alt={cat.name}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-contain p-2"
-                    onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
-                  />
-                ) : (
-                  <span className="text-xs text-on-surface-variant">{cat.name}</span>
-                )}
-              </div>
-              <span className="text-xs font-semibold text-on-surface text-center leading-tight line-clamp-1 group-hover:text-primary transition-colors">
-                {cat.name}
-              </span>
-            </Link>
-          )
+          return <CategoryTile key={cat.id} cat={cat} imageOverride={imageOverride} />
         })}
       </div>
     </section>
@@ -378,6 +393,33 @@ function PromotionalBannerSection({ section }) {
 }
 
 // ── 5. Featured Brands Section ───────────────────────────────────────
+function BrandTile({ brand }) {
+  const [logoFailed, setLogoFailed] = useState(false)
+  const logo = resolveImageUrl(brand.logo_path || brand.logo)
+
+  return (
+    <Link
+      to={`/products?brand_id=${brand.id}`}
+      className="flex flex-col items-center justify-center p-4 h-24 bg-surface-container rounded-2xl border border-outline-variant/15 hover:border-primary/40 hover:bg-surface-container-high transition-all group shadow-xs"
+    >
+      {logo && !logoFailed ? (
+        <img
+          src={logo}
+          alt={brand.name}
+          loading="lazy"
+          decoding="async"
+          onError={() => setLogoFailed(true)}
+          className="max-h-10 max-w-full object-contain filter grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all"
+        />
+      ) : (
+        <span className="text-sm font-bold text-on-surface group-hover:text-primary transition-colors">
+          {brand.name}
+        </span>
+      )}
+    </Link>
+  )
+}
+
 function FeaturedBrandsSection({ section }) {
   const brands = section.items || []
   if (brands.length === 0) return null
@@ -392,30 +434,9 @@ function FeaturedBrandsSection({ section }) {
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3">
-        {brands.map((brand) => {
-          const logo = resolveImageUrl(brand.logo_path || brand.logo)
-          return (
-            <Link
-              key={brand.id}
-              to={`/products?brand_id=${brand.id}`}
-              className="flex flex-col items-center justify-center p-4 h-24 bg-surface-container rounded-2xl border border-outline-variant/15 hover:border-primary/40 hover:bg-surface-container-high transition-all group shadow-xs"
-            >
-              {logo ? (
-                <img
-                  src={logo}
-                  alt={brand.name}
-                  loading="lazy"
-                  decoding="async"
-                  className="max-h-10 max-w-full object-contain filter grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all"
-                />
-              ) : (
-                <span className="text-sm font-bold text-on-surface group-hover:text-primary transition-colors">
-                  {brand.name}
-                </span>
-              )}
-            </Link>
-          )
-        })}
+        {brands.map((brand) => (
+          <BrandTile key={brand.id} brand={brand} />
+        ))}
       </div>
     </section>
   )
@@ -562,6 +583,12 @@ export default function HomePage() {
 
   const bannerSliderSection = sections.find((s) => s.section_type === 'banner_slider' && s.is_active)
   const flashSaleSection = sections.find((s) => s.section_type === 'flash_sale' && s.is_active)
+  const hasActiveFlashSales = Array.isArray(flashSaleSection?.items) && flashSaleSection.items.some((product) => {
+    const sale = product?.flash_sale
+    if (!sale || !sale.id || Number(sale.sale_price) <= 0 || Number(sale.original_price) <= Number(sale.sale_price)) return false
+    const endMs = new Date(sale.end_at).getTime()
+    return Number.isFinite(endMs) && endMs > Date.now()
+  })
   const categorySection = sections.find((s) => s.section_type === 'categories' && s.is_active)
   const productsSections = sections.filter((s) => s.section_type === 'products' && s.is_active)
   const bannerPromoSection = sections.find((s) => s.section_type === 'banner_promo' && s.is_active)
@@ -577,9 +604,9 @@ export default function HomePage() {
         />
       }
       flashSaleSection={
-        flashSaleSection && (
+        hasActiveFlashSales ? (
           <FlashSaleSection products={flashSaleSection.items} />
-        )
+        ) : null
       }
       categorySection={
         categorySection && (

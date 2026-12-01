@@ -93,7 +93,7 @@ export default function AdminLoginPage() {
             <span className="material-symbols-outlined text-3xl">admin_panel_settings</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Mobile<span className="text-primary">X</span> Management
+            Mobie<span className="text-primary">X</span> Management
           </h1>
           <p className="text-xs text-slate-400 mt-1 uppercase tracking-widest font-semibold">
             Cổng Điều Hành & Quản Trị Hệ Thống
