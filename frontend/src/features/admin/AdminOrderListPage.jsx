@@ -8,9 +8,11 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDateTime } from '../../utils/formatDate'
+import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import { AdminDataListBlueprint } from '../../blueprints'
 import { Badge, Button, Select, Input, Icon } from '../../design-system'
+import OrderBulkOperationModal from '../../components/admin/orders/OrderBulkOperationModal'
 
 const STATUS_CONFIG = {
   pending:    { label: 'Chờ xác nhận',  variant: 'pending', icon: 'pending_actions' },
@@ -40,24 +42,48 @@ export default function AdminOrderListPage() {
   const searchParam        = searchParams.get('q') || searchParams.get('search') || ''
   const paymentStatusParam = searchParams.get('payment_status') || ''
   const shipperParam       = searchParams.get('shipper') || ''
+  const attentionFlagParam = searchParams.get('attention_flag') || ''
   const fromDateParam      = searchParams.get('from_date') || ''
   const toDateParam        = searchParams.get('to_date') || ''
   const pageParam          = Number(searchParams.get('page')) || 1
 
+  const { hasPermission, isAdmin } = useAuth()
+  const canManageOrders = isAdmin() || hasPermission('orders.manage')
   const { showToast } = useToast()
 
   const [orders, setOrders] = useState([])
   const [shippers, setShippers] = useState([])
   const [selectedOrderIds, setSelectedOrderIds] = useState([])
+  const [selectedOrdersMap, setSelectedOrdersMap] = useState({})
+  const [selectAllFiltered, setSelectAllFiltered] = useState(false)
+  const [bulkModalAction, setBulkModalAction] = useState(null)
+  const [exporting, setExporting] = useState(false)
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [keyword, setKeyword] = useState(searchParam)
 
+  const currentFilters = useMemo(() => {
+    const f = {}
+    if (statusParam) f.status = statusParam
+    if (searchParam) f.q = searchParam
+    if (paymentStatusParam) f.payment_status = paymentStatusParam
+    if (shipperParam) f.shipper = shipperParam
+    if (attentionFlagParam) f.attention_flag = attentionFlagParam
+    if (fromDateParam) f.from_date = fromDateParam
+    if (toDateParam) f.to_date = toDateParam
+    return f
+  }, [statusParam, searchParam, paymentStatusParam, shipperParam, attentionFlagParam, fromDateParam, toDateParam])
+
   // Keep search keyword in sync if URL param changes externally
   useEffect(() => {
     setKeyword(searchParam)
   }, [searchParam])
+
+  // Clear cross-page filtered selection whenever active filters change
+  useEffect(() => {
+    setSelectAllFiltered(false)
+  }, [statusParam, searchParam, paymentStatusParam, shipperParam, attentionFlagParam, fromDateParam, toDateParam])
 
   // Fetch shippers for filter dropdown
   useEffect(() => {
@@ -81,6 +107,7 @@ export default function AdminOrderListPage() {
     if (searchParam) params.search = searchParam
     if (paymentStatusParam) params.payment_status = paymentStatusParam
     if (shipperParam) params.shipper = shipperParam
+    if (attentionFlagParam) params.attention_flag = attentionFlagParam
     if (fromDateParam) params.from_date = fromDateParam
     if (toDateParam) params.to_date = toDateParam
 
@@ -119,7 +146,7 @@ export default function AdminOrderListPage() {
 
   useEffect(() => {
     fetchOrders()
-  }, [statusParam, searchParam, paymentStatusParam, shipperParam, fromDateParam, toDateParam, pageParam])
+  }, [statusParam, searchParam, paymentStatusParam, shipperParam, attentionFlagParam, fromDateParam, toDateParam, pageParam])
 
   // Query param helper
   const updateQueryParam = (key, value) => {
@@ -141,27 +168,42 @@ export default function AdminOrderListPage() {
     setSearchParams(new URLSearchParams())
   }
 
-  // Cross-page selection logic (TC-04.01, TC-04.02, TC-04.03)
+  // Cross-page + Filtered Selection Logic
   const currentPageIds = useMemo(() => orders.map((o) => o.id), [orders])
   const isAllCurrentSelected =
     currentPageIds.length > 0 && currentPageIds.every((id) => selectedOrderIds.includes(id))
 
+  const effectiveSelectedCount = selectAllFiltered ? meta.total : selectedOrderIds.length
+
   const handleToggleOrder = (orderId) => {
+    setSelectAllFiltered(false)
+    const found = orders.find((o) => o.id === orderId)
+    if (found) {
+      setSelectedOrdersMap((prev) => ({ ...prev, [orderId]: found }))
+    }
     setSelectedOrderIds((prev) =>
       prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]
     )
   }
 
   const handleToggleAllCurrent = () => {
+    setSelectAllFiltered(false)
     if (isAllCurrentSelected) {
       setSelectedOrderIds((prev) => prev.filter((id) => !currentPageIds.includes(id)))
     } else {
+      const additions = {}
+      orders.forEach((o) => {
+        additions[o.id] = o
+      })
+      setSelectedOrdersMap((prev) => ({ ...prev, ...additions }))
       setSelectedOrderIds((prev) => Array.from(new Set([...prev, ...currentPageIds])))
     }
   }
 
   const handleClearSelected = () => {
+    setSelectAllFiltered(false)
     setSelectedOrderIds([])
+    setSelectedOrdersMap({})
   }
 
   // Batch print action (YC-04, D-08, TC-04.06, TC-04.07)
@@ -170,50 +212,41 @@ export default function AdminOrderListPage() {
       showToast('Vui lòng chọn ít nhất 1 đơn hàng để in (TC-04.06)', 'warning')
       return
     }
-    if (selectedOrderIds.length > 50) {
-      showToast('Tối đa 50 đơn hàng mỗi lần in theo quy tắc D-08. Vui lòng chia đợt in.', 'error')
+    if (selectedOrderIds.length > 50 || selectAllFiltered) {
+      showToast('Tối đa 50 đơn hàng mỗi lần in theo quy tắc D-08. Vui lòng chọn tối đa 50 đơn hoặc chia đợt in.', 'error')
       return
     }
     window.open(`/api/admin/orders/batch-print?order_ids=${selectedOrderIds.join(',')}&format=html`, '_blank')
   }
 
-  // CSV Export action with UTF-8 BOM
-  const handleExportCSV = () => {
-    if (orders.length === 0) return
+  // Server-side streamed CSV export (supports selected IDs or full filtered query)
+  const handleExportCSV = async (forceFiltered = false) => {
+    if (meta.total === 0) return
+    setExporting(true)
+    try {
+      const useFiltered = forceFiltered || selectAllFiltered || selectedOrderIds.length === 0
+      const payload = useFiltered
+        ? { selection_mode: 'filtered', filters: currentFilters }
+        : { selection_mode: 'ids', order_ids: selectedOrderIds }
 
-    const BOM = '\uFEFF'
-    const headers = [
-      'Mã đơn hàng',
-      'Khách hàng',
-      'SĐT',
-      'Địa chỉ',
-      'Ngày tạo',
-      'Tổng tiền (VNĐ)',
-      'Trạng thái đơn',
-      'Thanh toán',
-    ]
-
-    const rows = orders.map((o) => [
-      `"${o.order_code || o.id}"`,
-      `"${o.recipient_name || o.shipping_name || o.user?.name || 'Khách lẻ'}"`,
-      `"${o.recipient_phone || o.shipping_phone || o.user?.phone || ''}"`,
-      `"${(o.shipping_address_line || o.shipping_address || '').replace(/"/g, '""')}"`,
-      `"${formatDateTime(o.created_at)}"`,
-      `"${o.total_amount || 0}"`,
-      `"${STATUS_CONFIG[o.status]?.label || o.status}"`,
-      `"${o.payment_status === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}"`,
-    ])
-
-    const csvContent = BOM + [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n')
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.setAttribute('download', `MobieX_DonHang_${new Date().toISOString().slice(0, 10)}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
+      const response = await axiosClient.post(EP.ADMIN_ORDERS_BULK_EXPORT, payload, {
+        responseType: 'blob',
+      })
+      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.setAttribute('download', `MobieX_DonHang_${new Date().toISOString().slice(0, 10)}.csv`)
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+      showToast('Xuất file CSV đơn hàng thành công.', 'success')
+    } catch (err) {
+      showToast(err.response?.data?.message || err.message || 'Không thể xuất file CSV.', 'error')
+    } finally {
+      setExporting(false)
+    }
   }
 
   // Active filters list
@@ -252,6 +285,13 @@ export default function AdminOrderListPage() {
         onRemove: () => updateQueryParam('shipper', ''),
       })
     }
+    if (attentionFlagParam) {
+      list.push({
+        key: 'attention_flag',
+        label: 'Cảnh báo: Đơn cần can thiệp',
+        onRemove: () => updateQueryParam('attention_flag', ''),
+      })
+    }
     if (fromDateParam) {
       list.push({
         key: 'from_date',
@@ -267,7 +307,7 @@ export default function AdminOrderListPage() {
       })
     }
     return list
-  }, [statusParam, searchParam, paymentStatusParam, shipperParam, shippers, fromDateParam, toDateParam])
+  }, [statusParam, searchParam, paymentStatusParam, shipperParam, attentionFlagParam, shippers, fromDateParam, toDateParam])
 
   // Table Columns Definition
   const columns = [
@@ -275,13 +315,22 @@ export default function AdminOrderListPage() {
       key: 'order_code',
       header: 'Mã đơn',
       render: (order) => (
-        <Link
-          to={`/admin/orders/${order.id}`}
-          className="font-mono font-bold text-primary hover:underline inline-flex items-center gap-1.5 whitespace-nowrap"
-        >
-          <Icon name="receipt" size="xs" />
-          <span>{order.order_code || `#${order.id}`}</span>
-        </Link>
+        <div className="space-y-1">
+          <Link
+            to={`/admin/orders/${order.id}`}
+            className="font-mono font-bold text-primary hover:underline inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Icon name="receipt" size="xs" />
+            <span>{order.order_code || `#${order.id}`}</span>
+          </Link>
+          {order.attention_flag && (
+            <div>
+              <Badge variant="warning" size="xs" icon="warning">
+                {order.attention_flag === 'stale_pending' ? 'Chờ quá hạn' : order.attention_flag}
+              </Badge>
+            </div>
+          )}
+        </div>
       ),
     },
     {
@@ -427,6 +476,17 @@ export default function AdminOrderListPage() {
         />
       </div>
 
+      <div className="w-full md:w-44">
+        <Select
+          value={attentionFlagParam}
+          onChange={(e) => updateQueryParam('attention_flag', e.target.value)}
+          options={[
+            { value: '', label: 'Tất cả ưu tiên' },
+            { value: 'any', label: 'Cần can thiệp' },
+          ]}
+        />
+      </div>
+
       <div className="w-full md:w-36">
         <Input
           type="date"
@@ -448,74 +508,193 @@ export default function AdminOrderListPage() {
   )
 
   return (
-    <AdminDataListBlueprint
-      title="Quản lý đơn hàng"
-      subtitle={loading ? 'Đang tải danh sách đơn hàng...' : `Tổng số: ${meta.total} đơn hàng trên hệ thống`}
-      breadcrumbItems={[
-        { label: 'Admin', to: '/admin' },
-        { label: 'Đơn hàng' },
-      ]}
-      primaryAction={
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon="file_download"
-            onClick={handleExportCSV}
-            disabled={orders.length === 0}
-          >
-            Xuất CSV
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon="print"
-            onClick={handleBatchPrint}
-          >
-            In hàng loạt {selectedOrderIds.length > 0 ? `(${selectedOrderIds.length})` : ''}
-          </Button>
-        </div>
-      }
-      tabs={STATUS_TABS}
-      activeTab={statusParam}
-      onTabChange={(key) => updateQueryParam('status', key)}
-      searchValue={keyword}
-      onSearchChange={setKeyword}
-      onSearchSubmit={() => updateQueryParam('q', keyword.trim())}
-      searchPlaceholder="Tìm mã đơn, tên hoặc số điện thoại khách hàng..."
-      filterControls={filterControls}
-      activeFilters={activeFilters}
-      onClearFilters={handleResetFilters}
-      // Selection & Bulk Actions
-      selectable
-      selectedKeys={selectedOrderIds}
-      selectedCount={selectedOrderIds.length}
-      onSelectRow={handleToggleOrder}
-      onSelectAll={handleToggleAllCurrent}
-      onClearSelection={handleClearSelected}
-      bulkActions={
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon="print"
-          className="bg-white/10 text-white border-white/20 hover:bg-white/20"
-          onClick={handleBatchPrint}
-        >
-          In {selectedOrderIds.length} phiếu đơn
-        </Button>
-      }
-      // Table Data
-      columns={columns}
-      data={orders}
-      keyField="id"
-      loading={loading}
-      currentPage={meta.current_page}
-      lastPage={meta.last_page}
-      total={meta.total}
-      onPageChange={handlePageChange}
-      error={error}
-      onRetry={fetchOrders}
-      emptyMessage="Không tìm thấy đơn hàng nào phù hợp với bộ lọc."
-    />
+    <>
+      <AdminDataListBlueprint
+        title="Quản lý đơn hàng"
+        subtitle={loading ? 'Đang tải danh sách đơn hàng...' : `Tổng số: ${meta.total} đơn hàng trên hệ thống`}
+        breadcrumbItems={[
+          { label: 'Admin', to: '/admin' },
+          { label: 'Đơn hàng' },
+        ]}
+        primaryAction={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              as={Link}
+              to="/admin/orders/operations"
+              variant="secondary"
+              size="sm"
+              leftIcon="bolt"
+            >
+              Tự động hóa & Lịch sử lô
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon="file_download"
+              loading={exporting}
+              onClick={() => handleExportCSV(false)}
+              disabled={meta.total === 0}
+            >
+              Xuất CSV
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon="print"
+              onClick={handleBatchPrint}
+            >
+              In hàng loạt {selectedOrderIds.length > 0 ? `(${selectedOrderIds.length})` : ''}
+            </Button>
+          </div>
+        }
+        tabs={STATUS_TABS}
+        activeTab={statusParam}
+        onTabChange={(key) => updateQueryParam('status', key)}
+        searchValue={keyword}
+        onSearchChange={setKeyword}
+        onSearchSubmit={() => updateQueryParam('q', keyword.trim())}
+        searchPlaceholder="Tìm mã đơn, tên hoặc số điện thoại khách hàng..."
+        filterControls={filterControls}
+        activeFilters={activeFilters}
+        onClearFilters={handleResetFilters}
+        // Selection & Bulk Actions
+        selectable
+        selectedKeys={selectedOrderIds}
+        selectedCount={effectiveSelectedCount}
+        onSelectRow={handleToggleOrder}
+        onSelectAll={handleToggleAllCurrent}
+        onClearSelection={handleClearSelected}
+        bulkActions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canManageOrders && (
+              <>
+                <Button
+                  variant="primary"
+                  size="xs"
+                  leftIcon="task_alt"
+                  onClick={() => setBulkModalAction('confirm')}
+                >
+                  Xác nhận
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  leftIcon="package_2"
+                  onClick={() => setBulkModalAction('prepare')}
+                >
+                  Chuẩn bị hàng
+                </Button>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  leftIcon="sync_alt"
+                  className="bg-white/10 text-white border-white/25 hover:bg-white/20"
+                  onClick={() => setBulkModalAction('update_status')}
+                >
+                  Đổi trạng thái
+                </Button>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  leftIcon="delivery_dining"
+                  className="bg-white/10 text-white border-white/25 hover:bg-white/20"
+                  onClick={() => setBulkModalAction('assign_shipper')}
+                >
+                  Gán Shipper
+                </Button>
+                <Button
+                  variant="danger"
+                  size="xs"
+                  leftIcon="cancel"
+                  onClick={() => setBulkModalAction('cancel')}
+                >
+                  Hủy đơn
+                </Button>
+              </>
+            )}
+            <Button
+              variant="outline"
+              size="xs"
+              leftIcon="file_download"
+              loading={exporting}
+              className="bg-white/10 text-white border-white/25 hover:bg-white/20"
+              onClick={() => handleExportCSV(false)}
+            >
+              Xuất CSV
+            </Button>
+            <Button
+              variant="outline"
+              size="xs"
+              leftIcon="print"
+              className="bg-white/10 text-white border-white/25 hover:bg-white/20"
+              onClick={handleBatchPrint}
+            >
+              In phiếu
+            </Button>
+          </div>
+        }
+        // Selection Banner (rendered directly above DataTable)
+        selectionBanner={
+          isAllCurrentSelected && meta.total > currentPageIds.length ? (
+            <div className="p-3 rounded-xl bg-primary/10 border border-primary/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+              {selectAllFiltered ? (
+                <>
+                  <span className="font-semibold text-on-surface flex items-center gap-1.5">
+                    <Icon name="done_all" size="xs" className="text-primary" />
+                    Đang chọn toàn bộ <strong className="text-primary">{meta.total}</strong> đơn hàng phù hợp với bộ lọc trên tất cả các trang.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectAllFiltered(false)}
+                    className="text-primary font-bold hover:underline cursor-pointer"
+                  >
+                    Chỉ chọn trang này ({currentPageIds.length} đơn)
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="text-on-surface-variant">
+                    Đã chọn <strong>{selectedOrderIds.length}</strong> đơn hàng. Hệ thống có tổng cộng <strong>{meta.total}</strong> đơn khớp bộ lọc hiện tại.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectAllFiltered(true)}
+                    className="text-primary font-bold hover:underline cursor-pointer"
+                  >
+                    Chọn toàn bộ {meta.total} đơn khớp bộ lọc
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null
+        }
+        // Table Data
+        columns={columns}
+        data={orders}
+        keyField="id"
+        loading={loading}
+        currentPage={meta.current_page}
+        lastPage={meta.last_page}
+        total={meta.total}
+        onPageChange={handlePageChange}
+        error={error}
+        onRetry={fetchOrders}
+        emptyMessage="Không tìm thấy đơn hàng nào phù hợp với bộ lọc."
+      />
+
+      <OrderBulkOperationModal
+        open={Boolean(bulkModalAction)}
+        onClose={() => setBulkModalAction(null)}
+        action={bulkModalAction}
+        selectionMode={selectAllFiltered ? 'filtered' : 'ids'}
+        selectedOrderIds={selectedOrderIds}
+        filters={currentFilters}
+        selectedOrdersMap={selectedOrdersMap}
+        shippers={shippers}
+        onCompleted={() => {
+          fetchOrders()
+        }}
+      />
+    </>
   )
 }

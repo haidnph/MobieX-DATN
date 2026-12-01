@@ -32,6 +32,7 @@ import { ErrorState } from '../../design-system/States'
  *   selectedCount?: number,
  *   bulkActions?: React.ReactNode,
  *   onClearSelection?: () => void,
+ *   selectionBanner?: React.ReactNode,
  *   // Data Table Props
  *   columns: Array<any>,
  *   data: Array<any>,
@@ -74,6 +75,7 @@ export default function AdminDataListBlueprint({
   selectedCount = 0,
   bulkActions,
   onClearSelection,
+  selectionBanner,
   columns = [],
   data = [],
   keyField = 'id',
@@ -241,6 +243,8 @@ export default function AdminDataListBlueprint({
           </div>
         </div>
       )}
+
+      {selectionBanner}
 
       {/* ── Data Table ── */}
       <DataTable

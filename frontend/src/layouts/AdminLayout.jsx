@@ -177,7 +177,10 @@ function getBreadcrumbsForPath(pathname) {
   }
 
   // Dynamic parameterized sub-routes
-  if (pathname.startsWith('/admin/orders/')) {
+  if (pathname === '/admin/orders/operations') {
+    crumbs.push({ label: 'Đơn hàng', to: '/admin/orders' })
+    crumbs.push({ label: 'Vận hành & Tự động hóa' })
+  } else if (pathname.startsWith('/admin/orders/')) {
     crumbs.push({ label: 'Đơn hàng', to: '/admin/orders' })
     crumbs.push({ label: `Chi tiết đơn #${pathname.split('/')[3]}` })
   } else if (pathname.startsWith('/admin/products/') && pathname.endsWith('/edit')) {

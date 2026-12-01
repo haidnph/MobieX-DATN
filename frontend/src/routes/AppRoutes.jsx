@@ -55,6 +55,7 @@ const AdminDashboard       = lazy(() => import('../features/admin/AdminDashboard
 const AdminOrderListPage   = lazy(() => import('../features/admin/AdminOrderListPage'))
 const AdminOrdersExemplarPage = lazy(() => import('../features/admin/exemplar/AdminOrdersExemplarPage'))
 const AdminOrderDetailPage = lazy(() => import('../features/admin/AdminOrderDetailPage'))
+const AdminOrderAutomationPage = lazy(() => import('../features/admin/AdminOrderAutomationPage'))
 const AdminProductPage     = lazy(() => import('../features/admin/AdminProductPage'))
 const AdminProductCreatePage = lazy(() => import('../features/admin/AdminProductCreatePage'))
 const AdminProductEditPage   = lazy(() => import('../features/admin/AdminProductEditPage'))
@@ -280,6 +281,7 @@ export default function AppRoutes() {
         >
           <Route index element={<PermissionRoute permission="dashboard.view"><AdminDashboard /></PermissionRoute>} />
           <Route path="orders" element={<PermissionRoute permission="orders.view"><AdminOrderListPage /></PermissionRoute>} />
+          <Route path="orders/operations" element={<PermissionRoute permission="orders.view"><AdminOrderAutomationPage /></PermissionRoute>} />
           <Route path="orders-exemplar" element={<PermissionRoute permission="orders.view"><AdminOrdersExemplarPage /></PermissionRoute>} />
           <Route path="orders/:id" element={<PermissionRoute permission="orders.view"><AdminOrderDetailPage /></PermissionRoute>} />
           <Route path="products" element={<PermissionRoute permission="products.view"><AdminProductPage /></PermissionRoute>} />
