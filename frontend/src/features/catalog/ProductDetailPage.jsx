@@ -14,9 +14,19 @@ import { useToast } from '../../contexts/ToastContext'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDate } from '../../utils/formatDate'
 import { formatVariantLabel } from '../../utils/formatVariantLabel'
+import {
+  buildVariantAttributeModel,
+  findMatchingVariant,
+  getSelectionFromVariant,
+  getVariantPricing,
+  getVariantStock,
+  isVariantActive,
+  resolveVariantImage,
+} from '../../utils/variantSelector'
 import { ClientProductDetailBlueprint } from '../../blueprints'
 import { Button, Badge, Card, Icon, Spinner } from '../../design-system'
 import ProductDetailGallery from '../../components/product/ProductDetailGallery'
+import VariantAttributeSelector from '../../components/product/VariantAttributeSelector'
 import { useRecentlyViewed } from '../../hooks/useRecentlyViewed'
 
 export default function ProductDetailPage() {
@@ -32,7 +42,7 @@ export default function ProductDetailPage() {
   const { addViewed } = useRecentlyViewed()
 
   const [product, setProduct] = useState(null)
-  const [selectedVariant, setSelectedVariant] = useState(null)
+  const [selectedOptions, setSelectedOptions] = useState({})
   const [activeImage, setActiveImage] = useState(null)
   const [productImages, setProductImages] = useState([])
   const [quantity, setQuantity] = useState(1)
@@ -50,7 +60,7 @@ export default function ProductDetailPage() {
     setLoading(true)
     setLoadError('')
     setProduct(null)
-    setSelectedVariant(null)
+    setSelectedOptions({})
     setActiveImage(null)
     setProductImages([])
     setRelatedProducts([])
@@ -77,6 +87,7 @@ export default function ProductDetailPage() {
       setProduct(productData)
       addViewed(productData)
 
+      const initialModel = buildVariantAttributeModel(productData.variants ?? [], productData.images ?? [])
       const requestedVariant = productData.variants?.find(
         (variant) => String(variant.id) === requestedVariantId,
       )
@@ -87,7 +98,8 @@ export default function ProductDetailPage() {
         ) ||
         productData.variants?.[0] ||
         null
-      setSelectedVariant(firstVariant)
+      setSelectedOptions(getSelectionFromVariant(firstVariant, initialModel.variantAttrLookup))
+      setQuantity(1)
       setLoading(false)
 
       const [reviewResult, imageResult, relatedResult] = await Promise.allSettled([
@@ -155,6 +167,35 @@ export default function ProductDetailPage() {
     }
   }, [id, requestedVariantId, addViewed, reloadKey])
 
+  const variantModel = useMemo(
+    () => buildVariantAttributeModel(product?.variants ?? [], productImages),
+    [product?.variants, productImages],
+  )
+  const { attributeGroups, variantAttrLookup, hasAttributeGroups } = variantModel
+
+  const selectedVariant = useMemo(
+    () =>
+      findMatchingVariant(
+        product?.variants ?? [],
+        variantAttrLookup,
+        attributeGroups,
+        selectedOptions,
+      ),
+    [product?.variants, variantAttrLookup, attributeGroups, selectedOptions],
+  )
+
+  const preferredVariantImage = useMemo(
+    () =>
+      resolveVariantImage(
+        selectedVariant,
+        productImages,
+        attributeGroups,
+        selectedOptions,
+        variantAttrLookup,
+      ),
+    [selectedVariant, productImages, attributeGroups, selectedOptions, variantAttrLookup],
+  )
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
@@ -174,38 +215,55 @@ export default function ProductDetailPage() {
 
   const variants = product.variants ?? []
   const hasNoVariants = variants.length === 0
+  const isInvalidCombination = !hasNoVariants && hasAttributeGroups && !selectedVariant
   const isDiscontinued = product.status !== 'active'
   const allVariantsOutOfStock =
     variants.length > 0 &&
-    variants.every((v) => {
-      const stock = v.inventory?.available_quantity ?? v.available_quantity ?? 0
-      return stock <= 0 || v.is_active === false
-    })
+    variants.every((v) => getVariantStock(v) <= 0 || !isVariantActive(v))
 
-  const availableStock = selectedVariant?.inventory?.available_quantity ?? selectedVariant?.available_quantity ?? 0
+  const availableStock = selectedVariant ? getVariantStock(selectedVariant) : 0
   const quantityInCart = cartItems
     .filter((item) => Number(item.product_id ?? item.product?.id ?? item.variant?.product_id) === Number(product?.id))
     .reduce((total, item) => total + Number(item.quantity || 0), 0)
 
   const remainingPurchasableQuantity = Math.max(0, 4 - quantityInCart)
   const quantityLimit = Math.max(0, Math.min(availableStock, remainingPurchasableQuantity))
-  const isSelectedVariantOutOfStock = availableStock <= 0 || (selectedVariant && selectedVariant.is_active === false)
+  const isSelectedVariantOutOfStock =
+    !selectedVariant || availableStock <= 0 || !isVariantActive(selectedVariant)
 
-  const currentPrice = selectedVariant?.price ?? product.base_price ?? 0
-  const originalPrice = selectedVariant?.compare_price ?? null
-  const discountPercent = originalPrice && originalPrice > currentPrice
-    ? Math.round(((originalPrice - currentPrice) / originalPrice) * 100)
-    : 0
+  const {
+    currentPrice,
+    originalPrice,
+    discountPercent,
+    isFlashSale,
+  } = getVariantPricing(selectedVariant, product, hasAttributeGroups)
 
-  const handleVariantSelect = (v) => {
-    setSelectedVariant(v)
+  const handleSelectAttribute = (groupKey, valueKey) => {
+    setSelectedOptions((prev) => ({
+      ...prev,
+      [groupKey]: valueKey,
+    }))
     setQuantity(1)
-    if (v.image_url) {
-      setActiveImage(v.image_url)
-    }
+  }
+
+  const handleApplyCombination = (nextOptions) => {
+    setSelectedOptions({ ...nextOptions })
+    setQuantity(1)
   }
 
   const handleAddToCart = async () => {
+    if (isDiscontinued) {
+      showToast('Sản phẩm đã ngừng kinh doanh', 'warning')
+      return
+    }
+    if (hasNoVariants) {
+      showToast('Sản phẩm hiện chưa có phiên bản kinh doanh', 'warning')
+      return
+    }
+    if (isInvalidCombination || !selectedVariant) {
+      showToast('Tổ hợp thuộc tính bạn chọn hiện không khả dụng. Vui lòng chọn phiên bản hợp lệ.', 'warning')
+      return
+    }
     if (quantityInCart >= 4) {
       showToast('Bạn đã có tối đa 4 chiếc sản phẩm này trong giỏ hàng.', 'warning')
       return
@@ -214,16 +272,8 @@ export default function ProductDetailPage() {
       showToast('Bạn chỉ có thể mua tối đa 4 chiếc cho mỗi sản phẩm trong một đơn hàng.', 'warning')
       return
     }
-    if (isDiscontinued) {
-      showToast('Sản phẩm đã ngừng kinh doanh', 'warning')
-      return
-    }
-    if (hasNoVariants || !selectedVariant) {
-      showToast('Sản phẩm hiện chưa có phiên bản kinh doanh', 'warning')
-      return
-    }
-    if (availableStock <= 0) {
-      showToast('Sản phẩm tạm thời hết hàng', 'error')
+    if (availableStock <= 0 || !isVariantActive(selectedVariant)) {
+      showToast('Phiên bản này tạm thời hết hàng', 'error')
       return
     }
     if (!user) {
@@ -244,7 +294,15 @@ export default function ProductDetailPage() {
   }
 
   const handleBuyNow = () => {
-    if (isDiscontinued || hasNoVariants || !selectedVariant || availableStock <= 0) {
+    if (isDiscontinued || hasNoVariants) {
+      showToast('Sản phẩm hiện chưa sẵn sàng để đặt mua', 'error')
+      return
+    }
+    if (isInvalidCombination || !selectedVariant) {
+      showToast('Vui lòng chọn tổ hợp phiên bản khả dụng để mua ngay', 'warning')
+      return
+    }
+    if (availableStock <= 0 || !isVariantActive(selectedVariant)) {
       showToast('Vui lòng chọn phiên bản còn hàng để mua ngay', 'error')
       return
     }
@@ -260,6 +318,7 @@ export default function ProductDetailPage() {
     <ProductDetailGallery
       images={productImages}
       fallbackThumbnail={product.thumbnail || activeImage}
+      preferredImage={preferredVariantImage}
       productName={product.name}
       isDiscontinued={isDiscontinued}
       isOutOfStock={allVariantsOutOfStock}
@@ -269,29 +328,44 @@ export default function ProductDetailPage() {
   // ── Price Display Slot ──
   const priceDisplay = (
     <div className="p-4 rounded-2xl bg-surface-container border border-outline-variant/15 flex flex-wrap items-baseline gap-3">
-      <span className="text-3xl font-extrabold text-primary font-mono">
-        {formatCurrencyVND(currentPrice)}
-      </span>
-      {originalPrice && originalPrice > currentPrice && (
-        <span className="text-sm text-outline line-through font-mono">
-          {formatCurrencyVND(originalPrice)}
+      {isInvalidCombination || currentPrice == null ? (
+        <span className="text-lg sm:text-xl font-bold text-on-surface-variant">
+          Chọn tổ hợp khả dụng để xem giá
         </span>
-      )}
-      {discountPercent > 0 && (
-        <Badge variant="error" size="sm">
-          Tiết kiệm {discountPercent}%
-        </Badge>
+      ) : (
+        <>
+          <span className="text-3xl font-extrabold text-primary font-mono">
+            {formatCurrencyVND(currentPrice)}
+          </span>
+          {originalPrice && originalPrice > currentPrice && (
+            <span className="text-sm text-outline line-through font-mono">
+              {formatCurrencyVND(originalPrice)}
+            </span>
+          )}
+          {isFlashSale && (
+            <Badge variant="error" size="sm">
+              Flash Sale
+            </Badge>
+          )}
+          {discountPercent > 0 && (
+            <Badge variant="error" size="sm">
+              Tiết kiệm {discountPercent}%
+            </Badge>
+          )}
+        </>
       )}
     </div>
   )
 
   // ── Stock Status Slot ──
   const stockStatusSlot = (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
       {isDiscontinued ? (
         <Badge variant="neutral" size="sm">Ngừng kinh doanh</Badge>
       ) : hasNoVariants ? (
         <Badge variant="warning" size="sm">Đang cập nhật phiên bản</Badge>
+      ) : isInvalidCombination ? (
+        <Badge variant="error" size="sm">Tổ hợp không khả dụng</Badge>
       ) : isSelectedVariantOutOfStock ? (
         <Badge variant="error" size="sm">Phiên bản tạm hết hàng</Badge>
       ) : availableStock <= 3 ? (
@@ -301,49 +375,28 @@ export default function ProductDetailPage() {
       )}
       <span className="text-outline">•</span>
       <span className="text-on-surface-variant font-mono">
-        SKU: {selectedVariant?.sku || product.sku || '—'}
+        SKU: {isInvalidCombination ? '—' : (selectedVariant?.sku || product.sku || '—')}
       </span>
     </div>
   )
 
   // ── Variant Selectors Slot ──
-  const variantSelectorsSlot = variants.length > 0 ? (
-    <div className="space-y-3">
-      <label className="text-xs font-bold text-on-surface uppercase tracking-wider block">
-        Chọn phiên bản thiết bị:
-      </label>
-      <div className="flex flex-wrap gap-2.5">
-        {variants.map((v) => {
-          const isSelected = selectedVariant?.id === v.id
-          const vStock = v.inventory?.available_quantity ?? v.available_quantity ?? 0
-          return (
-            <button
-              key={v.id}
-              type="button"
-              onClick={() => handleVariantSelect(v)}
-              className={[
-                'px-4 py-2.5 rounded-xl text-xs font-medium border transition-all text-left flex flex-col gap-0.5 cursor-pointer active:scale-[0.98]',
-                isSelected
-                  ? 'border-primary bg-primary/10 text-primary shadow-xs ring-1 ring-primary'
-                  : 'border-outline-variant/30 bg-surface-container text-on-surface-variant hover:border-outline hover:text-on-surface',
-                vStock <= 0 ? 'opacity-50' : '',
-              ].join(' ')}
-            >
-              <div className="font-bold flex items-center gap-2">
-                <span>
-                  {formatVariantLabel(v)}
-                </span>
-                {vStock <= 0 ? (
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-error/20 text-error">Hết</span>
-                ) : (
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-secondary/20 text-secondary">Còn {vStock}</span>
-                )}
-              </div>
-              <div className="text-[11px] font-mono text-outline">{formatCurrencyVND(v.price)}</div>
-            </button>
-          )
-        })}
-      </div>
+  const variantSelectorsSlot = variants.length > 0 && hasAttributeGroups ? (
+    <VariantAttributeSelector
+      variants={variants}
+      attributeGroups={attributeGroups}
+      variantAttrLookup={variantAttrLookup}
+      selectedOptions={selectedOptions}
+      matchedVariant={selectedVariant}
+      onSelectAttribute={handleSelectAttribute}
+      onApplyCombination={handleApplyCombination}
+    />
+  ) : variants.length > 0 ? (
+    <div className="flex items-center gap-2 text-xs text-on-surface-variant">
+      <span className="font-bold uppercase tracking-wider">Phiên bản:</span>
+      <Badge variant="neutral" size="sm">
+        {formatVariantLabel(selectedVariant, 'Tiêu chuẩn')}
+      </Badge>
     </div>
   ) : null
 
@@ -411,7 +464,7 @@ export default function ProductDetailPage() {
           variant="primary"
           size="lg"
           className="flex-1"
-          disabled={isSelectedVariantOutOfStock || addingToCart || quantity > quantityLimit}
+          disabled={isDiscontinued || hasNoVariants || isInvalidCombination || isSelectedVariantOutOfStock || addingToCart || quantity > quantityLimit}
           loading={addingToCart}
           onClick={handleAddToCart}
           leftIcon="shopping_cart"
@@ -420,9 +473,11 @@ export default function ProductDetailPage() {
             ? 'Ngừng kinh doanh'
             : hasNoVariants
               ? 'Chưa có phiên bản'
-              : isSelectedVariantOutOfStock
-                ? 'Phiên bản tạm hết hàng'
-                : 'Thêm vào giỏ hàng'}
+              : isInvalidCombination
+                ? 'Phiên bản không khả dụng'
+                : isSelectedVariantOutOfStock
+                  ? 'Phiên bản tạm hết hàng'
+                  : 'Thêm vào giỏ hàng'}
         </Button>
 
         <Button
@@ -430,7 +485,7 @@ export default function ProductDetailPage() {
           variant="secondary"
           size="lg"
           className="flex-1"
-          disabled={isSelectedVariantOutOfStock || hasNoVariants || isDiscontinued || quantity > quantityLimit}
+          disabled={isInvalidCombination || isSelectedVariantOutOfStock || hasNoVariants || isDiscontinued || quantity > quantityLimit}
           onClick={handleBuyNow}
           leftIcon="bolt"
         >
@@ -631,10 +686,12 @@ export default function ProductDetailPage() {
     <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-container/95 backdrop-blur-md border-t border-outline-variant/30 px-4 py-2.5 flex items-center justify-between gap-3 shadow-lg">
       <div className="min-w-0">
         <span className="text-[10px] text-on-surface-variant truncate block">
-          {selectedVariant?.name || 'Giá niêm yết'}
+          {isInvalidCombination
+            ? 'Tổ hợp chưa khả dụng'
+            : formatVariantLabel(selectedVariant, 'Giá niêm yết')}
         </span>
         <span className="text-base font-extrabold text-primary font-mono">
-          {formatCurrencyVND(currentPrice)}
+          {isInvalidCombination || currentPrice == null ? '—' : formatCurrencyVND(currentPrice)}
         </span>
       </div>
 
@@ -643,16 +700,16 @@ export default function ProductDetailPage() {
           variant="primary"
           size="sm"
           loading={addingToCart}
-          disabled={isSelectedVariantOutOfStock || addingToCart}
+          disabled={isDiscontinued || hasNoVariants || isInvalidCombination || isSelectedVariantOutOfStock || addingToCart}
           onClick={handleAddToCart}
           leftIcon="shopping_cart"
         >
-          {isSelectedVariantOutOfStock ? 'Hết hàng' : 'Thêm giỏ'}
+          {isInvalidCombination ? 'Không khả dụng' : isSelectedVariantOutOfStock ? 'Hết hàng' : 'Thêm giỏ'}
         </Button>
         <Button
           variant="secondary"
           size="sm"
-          disabled={isSelectedVariantOutOfStock || hasNoVariants || isDiscontinued}
+          disabled={isInvalidCombination || isSelectedVariantOutOfStock || hasNoVariants || isDiscontinued}
           onClick={handleBuyNow}
         >
           Mua ngay

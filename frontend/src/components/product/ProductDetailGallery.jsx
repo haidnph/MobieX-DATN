@@ -18,6 +18,7 @@ const PLACEHOLDER_SVG =
 export default function ProductDetailGallery({
   images = [],
   fallbackThumbnail = null,
+  preferredImage = null,
   productName = 'Sản phẩm',
   isDiscontinued = false,
   isOutOfStock = false,
@@ -33,15 +34,35 @@ export default function ProductDetailGallery({
         .filter(Boolean)
     }
 
+    if (preferredImage && !list.includes(preferredImage)) {
+      list = [preferredImage, ...list]
+    }
+
     if (list.length === 0 && fallbackThumbnail) {
       list = [fallbackThumbnail]
     }
 
     return [...new Set(list)]
-  }, [images, fallbackThumbnail])
+  }, [images, fallbackThumbnail, preferredImage])
 
   // Active index
   const [currentIndex, setCurrentIndex] = useState(0)
+  const lastPreferredRef = useRef(null)
+
+  // Jump to preferredImage whenever variant/color image changes
+  useEffect(() => {
+    if (!preferredImage) {
+      lastPreferredRef.current = null
+      return
+    }
+    if (lastPreferredRef.current !== preferredImage) {
+      const idx = galleryList.indexOf(preferredImage)
+      if (idx !== -1) {
+        setCurrentIndex(idx)
+        lastPreferredRef.current = preferredImage
+      }
+    }
+  }, [preferredImage, galleryList])
 
   // Sync index if active image is not found or list changes
   useEffect(() => {
@@ -50,7 +71,7 @@ export default function ProductDetailGallery({
     }
   }, [galleryList, currentIndex])
 
-  const activeImage = galleryList[currentIndex] || fallbackThumbnail || null
+  const activeImage = galleryList[currentIndex] || preferredImage || fallbackThumbnail || null
 
   // ── Desktop Hover Zoom Lens ───────────────────────────────────────────────
   const [isZooming, setIsZooming] = useState(false)
