@@ -3,14 +3,15 @@
 // Features: Collapsible multi-level sidebar, dynamic submenus, breadcrumbs, responsive mobile drawer,
 // dark/light mode toggle, omnisearch command palette, and strict RBAC permission preservation.
 
-import { useEffect, useState, useMemo } from 'react'
+import { Suspense, useEffect, useState, useMemo } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useTheme } from '../contexts/ThemeContext'
 import axiosClient from '../api/axiosClient'
 import EP from '../api/endpoints'
 import AdminOmnisearchModal from '../components/admin/AdminOmnisearchModal'
-import { Icon, Breadcrumb, Badge } from '../design-system'
+import ErrorBoundary from '../components/feedback/ErrorBoundary'
+import { Icon, Breadcrumb, Badge, Spinner } from '../design-system'
 
 export const ADMIN_NAV_CONFIG = [
   {
@@ -103,6 +104,7 @@ export const ADMIN_NAV_CONFIG = [
             key: 'coupons-create',
             label: 'Tạo mã giảm giá',
             to: '/admin/coupons/create',
+            aliases: ['/admin/coupons/new'],
             permission: 'coupons.manage',
           },
           {
@@ -162,6 +164,36 @@ export const ADMIN_NAV_CONFIG = [
     ],
   },
 ]
+
+/**
+ * Determines whether a sidebar child link is active for the current pathname,
+ * preventing sibling base routes (e.g. /admin/products) from double-highlighting
+ * when on a more specific sibling child route (e.g. /admin/products/create).
+ */
+export function isChildRouteActive(pathname, child, siblings = []) {
+  if (!child?.to) return false
+  if (pathname === child.to || child.aliases?.includes(pathname)) {
+    return true
+  }
+  if (!pathname.startsWith(`${child.to}/`)) {
+    return false
+  }
+  const hasMoreSpecificSibling = siblings.some((sibling) => {
+    if (!sibling?.to || sibling.to === child.to) return false
+    if (pathname === sibling.to || sibling.aliases?.includes(pathname)) return true
+    return sibling.to.length > child.to.length && pathname.startsWith(`${sibling.to}/`)
+  })
+  return !hasMoreSpecificSibling
+}
+
+function AdminContentLoader() {
+  return (
+    <div className="flex flex-col items-center justify-center min-h-[55vh] gap-3">
+      <Spinner size="lg" />
+      <p className="text-xs font-medium text-on-surface-variant">Đang tải nội dung trang...</p>
+    </div>
+  )
+}
 
 function getBreadcrumbsForPath(pathname) {
   const crumbs = [{ label: 'Admin', to: '/admin', icon: 'dashboard' }]
@@ -225,30 +257,63 @@ export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(() => {
     return localStorage.getItem('mobiex_admin_sidebar_collapsed') === 'true'
   })
-  const [expandedMenus, setExpandedMenus] = useState({})
+  const [expandedMenus, setExpandedMenus] = useState(() => {
+    const initial = {}
+    ADMIN_NAV_CONFIG.forEach((section) => {
+      section.items.forEach((item) => {
+        if (item.children?.some((child) => isChildRouteActive(window.location.pathname, child, item.children))) {
+          initial[item.key] = true
+        }
+      })
+    })
+    return initial
+  })
   const [trashCount, setTrashCount] = useState(0)
   const [omnisearchOpen, setOmnisearchOpen] = useState(false)
   const [userDropdownOpen, setUserDropdownOpen] = useState(false)
+  const [hoveredNavItem, setHoveredNavItem] = useState(null)
 
-  // Auto-close mobile drawer on route navigation
+  // Auto-close mobile drawer & tooltips on route navigation
   useEffect(() => {
     setMobileNavOpen(false)
     setUserDropdownOpen(false)
+    setHoveredNavItem(null)
   }, [location.pathname])
+
+  // Lock body scroll & handle Escape when mobile navigation drawer is open
+  useEffect(() => {
+    if (!mobileNavOpen) return undefined
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onEsc = (e) => {
+      if (e.key === 'Escape') setMobileNavOpen(false)
+    }
+    window.addEventListener('keydown', onEsc)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onEsc)
+    }
+  }, [mobileNavOpen])
 
   // Auto-expand any submenu group whose children include the current pathname
   useEffect(() => {
-    ADMIN_NAV_CONFIG.forEach((section) => {
-      section.items.forEach((item) => {
-        if (item.children) {
-          const isChildActive = item.children.some((child) =>
-            location.pathname === child.to || location.pathname.startsWith(`${child.to}/`)
-          )
-          if (isChildActive) {
-            setExpandedMenus((prev) => ({ ...prev, [item.key]: true }))
+    setExpandedMenus((prev) => {
+      let changed = false
+      const next = { ...prev }
+      ADMIN_NAV_CONFIG.forEach((section) => {
+        section.items.forEach((item) => {
+          if (item.children) {
+            const isChildActive = item.children.some((child) =>
+              isChildRouteActive(location.pathname, child, item.children),
+            )
+            if (isChildActive && !next[item.key]) {
+              next[item.key] = true
+              changed = true
+            }
           }
-        }
+        })
       })
+      return changed ? next : prev
     })
   }, [location.pathname])
 
@@ -279,12 +344,14 @@ export default function AdminLayout() {
     return () => { mounted = false }
   }, [])
 
+  const setSidebarCollapsed = (next) => {
+    setCollapsed(next)
+    localStorage.setItem('mobiex_admin_sidebar_collapsed', String(next))
+    setHoveredNavItem(null)
+  }
+
   const handleToggleCollapse = () => {
-    setCollapsed((prev) => {
-      const next = !prev
-      localStorage.setItem('mobiex_admin_sidebar_collapsed', String(next))
-      return next
-    })
+    setSidebarCollapsed(!collapsed)
   }
 
   const handleToggleMenu = (key) => {
@@ -325,22 +392,28 @@ export default function AdminLayout() {
 
       {/* ── TailAdmin Standardized Sidebar ── */}
       <aside
+        aria-label="Thanh điều hướng quản trị"
         className={[
           'fixed top-0 left-0 h-full z-50 flex flex-col bg-white dark:bg-surface-container-low border-r border-slate-200 dark:border-outline-variant/20 transition-all duration-300 ease-in-out',
-          mobileNavOpen ? 'translate-x-0 w-[280px] shadow-2xl' : '-translate-x-full lg:translate-x-0',
-          collapsed && !mobileNavOpen ? 'lg:w-[80px]' : 'lg:w-[272px]',
+          mobileNavOpen ? 'translate-x-0 w-[272px] shadow-2xl' : '-translate-x-full lg:translate-x-0',
+          collapsed && !mobileNavOpen ? 'lg:w-[72px]' : 'lg:w-[268px]',
         ].join(' ')}
       >
         {/* Brand Logo & Title */}
-        <div className="h-[76px] flex items-center justify-between px-4 sm:px-5 border-b border-slate-100 dark:border-outline-variant/20 shrink-0">
+        <div
+          className={[
+            'h-[68px] flex items-center border-b border-slate-100 dark:border-outline-variant/20 shrink-0 transition-all',
+            collapsed && !mobileNavOpen ? 'justify-center px-2' : 'justify-between px-4 sm:px-5',
+          ].join(' ')}
+        >
           <Link to="/admin" className="flex items-center gap-3 overflow-hidden group">
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-tr from-primary to-primary-container text-sm font-extrabold text-on-primary shadow-sm group-hover:scale-105 transition-transform">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-tr from-primary to-primary-container text-xs font-extrabold text-on-primary shadow-sm group-hover:scale-105 transition-transform">
               MX
             </div>
             {(!collapsed || mobileNavOpen) && (
               <div className="min-w-0 flex flex-col transition-opacity duration-200">
-                <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-on-surface">
-                  MobieX<span className="text-primary text-xs ml-1 font-semibold">ADMIN</span>
+                <span className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-on-surface leading-tight">
+                  MobieX<span className="text-primary text-[11px] ml-1 font-semibold">ADMIN</span>
                 </span>
                 <span className="text-[10px] font-bold tracking-wider text-slate-500 dark:text-on-surface-variant uppercase truncate">
                   Quản trị hệ thống
@@ -353,7 +426,7 @@ export default function AdminLayout() {
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
-            className="lg:hidden p-1.5 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-on-surface-variant dark:hover:text-on-surface dark:hover:bg-surface-container-high transition-colors"
+            className="lg:hidden p-1.5 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-on-surface-variant dark:hover:text-on-surface dark:hover:bg-surface-container-high transition-colors cursor-pointer"
             aria-label="Đóng thanh điều hướng"
           >
             <Icon name="close" size="sm" />
@@ -361,65 +434,83 @@ export default function AdminLayout() {
         </div>
 
         {/* Scrollable Navigation Items */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6 scrollbar-thin">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-3 space-y-4 scrollbar-thin">
           {ADMIN_NAV_CONFIG.map((section) => {
             const accessibleItems = section.items.filter(canAccessItem)
             if (!accessibleItems.length) return null
 
             return (
-              <div key={section.group} className="space-y-1.5">
-                {(!collapsed || mobileNavOpen) && (
-                  <p className="px-3 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-on-surface-variant/70">
+              <div key={section.group} className="space-y-1">
+                {(!collapsed || mobileNavOpen) ? (
+                  <p className="px-3 pb-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-on-surface-variant/65 select-none">
                     {section.group}
                   </p>
+                ) : (
+                  <div className="mx-3 my-1.5 h-px bg-slate-200/70 dark:bg-outline-variant/20" aria-hidden="true" />
                 )}
 
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   {accessibleItems.map((item) => {
                     const hasChildren = Boolean(item.children && item.children.length > 0)
                     const isGroupExpanded = Boolean(expandedMenus[item.key])
+                    const isCollapsedDesktop = collapsed && !mobileNavOpen
 
                     // Check if current page is within this item or any of its children
                     const isParentActive = hasChildren
-                      ? item.children.some((child) => location.pathname === child.to || location.pathname.startsWith(`${child.to}/`))
+                      ? item.children.some((child) => isChildRouteActive(location.pathname, child, item.children))
                       : location.pathname === item.to || (item.exact ? false : location.pathname.startsWith(`${item.to}/`))
 
-                    // If item is multi-level parent
+                    // Multi-level parent group
                     if (hasChildren) {
                       const visibleChildren = item.children.filter(canAccessItem)
                       if (!visibleChildren.length) return null
 
                       return (
-                        <div key={item.key} className="space-y-1">
+                        <div key={item.key} className="space-y-0.5">
                           <button
                             type="button"
+                            aria-expanded={isGroupExpanded}
+                            onMouseEnter={(e) => {
+                              if (isCollapsedDesktop) {
+                                const rect = e.currentTarget.getBoundingClientRect()
+                                setHoveredNavItem({ label: item.label, top: rect.top + rect.height / 2 })
+                              }
+                            }}
+                            onMouseLeave={() => setHoveredNavItem(null)}
                             onClick={() => {
-                              if (collapsed && !mobileNavOpen) {
-                                setCollapsed(false)
+                              if (isCollapsedDesktop) {
+                                setSidebarCollapsed(false)
+                                setExpandedMenus((prev) => ({ ...prev, [item.key]: true }))
+                                return
                               }
                               handleToggleMenu(item.key)
                             }}
                             className={[
-                              'w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-150 select-none cursor-pointer',
+                              'relative w-full flex items-center gap-3 rounded-xl text-[13px] font-medium transition-all duration-150 select-none cursor-pointer',
+                              isCollapsedDesktop ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2',
                               isParentActive
                                 ? 'bg-primary/10 text-primary dark:bg-primary-container/20 font-semibold'
-                                : 'text-slate-600 dark:text-on-surface-variant hover:bg-slate-100 dark:hover:bg-surface-container-high hover:text-slate-950 dark:hover:text-on-surface',
-                              collapsed && !mobileNavOpen ? 'justify-center px-0' : '',
+                                : isGroupExpanded && !isCollapsedDesktop
+                                  ? 'bg-slate-100/80 text-slate-900 dark:bg-surface-container-high/55 dark:text-on-surface'
+                                  : 'text-slate-600 dark:text-on-surface-variant hover:bg-slate-100 dark:hover:bg-surface-container-high hover:text-slate-950 dark:hover:text-on-surface',
                             ].join(' ')}
-                            title={collapsed && !mobileNavOpen ? item.label : undefined}
+                            aria-label={item.label}
                           >
+                            {isParentActive && !isCollapsedDesktop && (
+                              <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-primary" aria-hidden="true" />
+                            )}
                             <div className="flex items-center gap-3 min-w-0">
                               <Icon
                                 name={item.icon}
                                 size="sm"
-                                className={isParentActive ? 'text-primary' : 'text-slate-500 dark:text-on-surface-variant'}
+                                className={isParentActive ? 'text-primary shrink-0' : 'text-slate-500 dark:text-on-surface-variant shrink-0'}
                               />
-                              {(!collapsed || mobileNavOpen) && (
+                              {!isCollapsedDesktop && (
                                 <span className="truncate">{item.label}</span>
                               )}
                             </div>
 
-                            {(!collapsed || mobileNavOpen) && (
+                            {!isCollapsedDesktop && (
                               <Icon
                                 name="expand_more"
                                 size="xs"
@@ -431,35 +522,35 @@ export default function AdminLayout() {
                             )}
                           </button>
 
-                          {/* Submenu Children Links */}
-                          {(!collapsed || mobileNavOpen) && isGroupExpanded && (
-                            <div className="pl-9 pr-2 space-y-1 pt-0.5">
-                              {visibleChildren.map((child) => (
-                                <NavLink
-                                  key={child.key}
-                                  to={child.to}
-                                  className={({ isActive }) => [
-                                    'flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors select-none',
-                                    isActive
-                                      ? 'text-primary bg-primary/5 dark:bg-primary/15 font-semibold'
-                                      : 'text-slate-500 hover:text-slate-900 dark:text-on-surface-variant hover:bg-slate-50 dark:hover:bg-surface-container-high',
-                                  ].join(' ')}
-                                >
-                                  {({ isActive }) => (
-                                    <>
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <span
-                                          className={[
-                                            'h-1.5 w-1.5 rounded-full shrink-0',
-                                            isActive ? 'bg-primary' : 'bg-slate-300 dark:bg-outline-variant',
-                                          ].join(' ')}
-                                        />
-                                        <span className="truncate">{child.label}</span>
-                                      </div>
-                                    </>
-                                  )}
-                                </NavLink>
-                              ))}
+                          {/* Submenu Children Links with hierarchy tree guide */}
+                          {!isCollapsedDesktop && isGroupExpanded && (
+                            <div className="ml-[22px] pl-3 border-l border-slate-200 dark:border-outline-variant/25 space-y-0.5 py-0.5">
+                              {visibleChildren.map((child) => {
+                                const childActive = isChildRouteActive(location.pathname, child, visibleChildren)
+                                return (
+                                  <Link
+                                    key={child.key}
+                                    to={child.to}
+                                    aria-current={childActive ? 'page' : undefined}
+                                    className={[
+                                      'relative flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors select-none',
+                                      childActive
+                                        ? 'text-primary bg-primary/10 dark:bg-primary/15 font-semibold'
+                                        : 'text-slate-500 font-medium hover:text-slate-900 dark:text-on-surface-variant hover:bg-slate-50 dark:hover:bg-surface-container-high dark:hover:text-on-surface',
+                                    ].join(' ')}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span
+                                        className={[
+                                          'h-1.5 w-1.5 rounded-full shrink-0 transition-transform',
+                                          childActive ? 'bg-primary scale-125' : 'bg-slate-300 dark:bg-outline-variant',
+                                        ].join(' ')}
+                                      />
+                                      <span className="truncate">{child.label}</span>
+                                    </div>
+                                  </Link>
+                                )
+                              })}
                             </div>
                           )}
                         </div>
@@ -472,29 +563,51 @@ export default function AdminLayout() {
                         key={item.key}
                         to={item.to}
                         end={item.exact}
+                        onMouseEnter={(e) => {
+                          if (isCollapsedDesktop) {
+                            const rect = e.currentTarget.getBoundingClientRect()
+                            setHoveredNavItem({
+                              label: item.label,
+                              top: rect.top + rect.height / 2,
+                              badge: item.badge === 'trash' ? trashCount : 0,
+                            })
+                          }
+                        }}
+                        onMouseLeave={() => setHoveredNavItem(null)}
                         className={({ isActive }) => [
-                          'group flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-150 select-none cursor-pointer',
+                          'relative group flex items-center gap-3 rounded-xl text-[13px] font-medium transition-all duration-150 select-none cursor-pointer',
+                          isCollapsedDesktop ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2',
                           isActive
                             ? 'bg-primary/10 text-primary dark:bg-primary-container/20 font-semibold'
                             : 'text-slate-600 dark:text-on-surface-variant hover:bg-slate-100 dark:hover:bg-surface-container-high hover:text-slate-950 dark:hover:text-on-surface',
-                          collapsed && !mobileNavOpen ? 'justify-center px-0' : '',
                         ].join(' ')}
-                        title={collapsed && !mobileNavOpen ? item.label : undefined}
+                        aria-label={item.label}
                       >
                         {({ isActive }) => (
                           <>
+                            {isActive && !isCollapsedDesktop && (
+                              <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-primary" aria-hidden="true" />
+                            )}
                             <div className="flex items-center gap-3 min-w-0">
-                              <Icon
-                                name={item.icon}
-                                size="sm"
-                                className={isActive ? 'text-primary' : 'text-slate-500 dark:text-on-surface-variant'}
-                              />
-                              {(!collapsed || mobileNavOpen) && (
+                              <span className="relative inline-flex shrink-0">
+                                <Icon
+                                  name={item.icon}
+                                  size="sm"
+                                  className={isActive ? 'text-primary' : 'text-slate-500 dark:text-on-surface-variant'}
+                                />
+                                {isCollapsedDesktop && item.badge === 'trash' && trashCount > 0 && (
+                                  <span
+                                    className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-error ring-2 ring-white dark:ring-surface-container-low"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </span>
+                              {!isCollapsedDesktop && (
                                 <span className="truncate">{item.label}</span>
                               )}
                             </div>
 
-                            {(!collapsed || mobileNavOpen) && item.badge === 'trash' && trashCount > 0 && (
+                            {!isCollapsedDesktop && item.badge === 'trash' && trashCount > 0 && (
                               <Badge variant="error" size="xs">
                                 {trashCount}
                               </Badge>
@@ -511,11 +624,18 @@ export default function AdminLayout() {
         </nav>
 
         {/* Desktop Collapse / Expand Control at bottom */}
-        <div className="hidden lg:block border-t border-slate-100 dark:border-outline-variant/20 p-3 shrink-0">
+        <div className="hidden lg:block border-t border-slate-100 dark:border-outline-variant/20 p-2.5 shrink-0">
           <button
             type="button"
             onClick={handleToggleCollapse}
-            className="w-full flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-slate-500 hover:text-slate-900 dark:text-on-surface-variant dark:hover:text-on-surface hover:bg-slate-100 dark:hover:bg-surface-container-high transition-colors cursor-pointer text-xs font-semibold"
+            onMouseEnter={(e) => {
+              if (collapsed && !mobileNavOpen) {
+                const rect = e.currentTarget.getBoundingClientRect()
+                setHoveredNavItem({ label: 'Mở rộng sidebar', top: rect.top + rect.height / 2 })
+              }
+            }}
+            onMouseLeave={() => setHoveredNavItem(null)}
+            className="w-full flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-slate-500 hover:text-slate-900 dark:text-on-surface-variant dark:hover:text-on-surface hover:bg-slate-100 dark:hover:bg-surface-container-high transition-colors cursor-pointer text-xs font-semibold"
             aria-label={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
           >
             <Icon name={collapsed ? 'chevron_right' : 'chevron_left'} size="sm" />
@@ -524,15 +644,29 @@ export default function AdminLayout() {
         </div>
       </aside>
 
+      {/* Unclipped Floating Tooltip for Collapsed Desktop Sidebar */}
+      {collapsed && !mobileNavOpen && hoveredNavItem && (
+        <div
+          role="tooltip"
+          style={{ top: `${hoveredNavItem.top}px` }}
+          className="hidden lg:flex items-center gap-2 fixed left-[80px] -translate-y-1/2 z-[60] pointer-events-none px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-surface-container-highest text-white dark:text-on-surface text-xs font-semibold shadow-lg border border-white/10 dark:border-outline-variant/30 whitespace-nowrap"
+        >
+          <span>{hoveredNavItem.label}</span>
+          {hoveredNavItem.badge > 0 && (
+            <Badge variant="error" size="xs">{hoveredNavItem.badge}</Badge>
+          )}
+        </div>
+      )}
+
       {/* ── Main Content Area ── */}
       <div
         className={[
           'ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 ease-in-out',
-          collapsed ? 'lg:ml-[80px]' : 'lg:ml-[272px]',
+          collapsed ? 'lg:ml-[72px]' : 'lg:ml-[268px]',
         ].join(' ')}
       >
         {/* ── Standardized Header Bar ── */}
-        <header className="sticky top-0 z-30 flex h-[76px] items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-3 backdrop-blur-md dark:border-outline-variant/20 dark:bg-surface-container-low/90 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-3 backdrop-blur-md dark:border-outline-variant/20 dark:bg-surface-container-low/90 sm:px-6">
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             {/* Hamburger / Toggle Control */}
             <button
@@ -662,7 +796,11 @@ export default function AdminLayout() {
         {/* ── Main Content Viewport ── */}
         <main className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
           <div className="mx-auto w-full max-w-[1440px]">
-            <Outlet />
+            <ErrorBoundary resetKey={location.pathname}>
+              <Suspense fallback={<AdminContentLoader />}>
+                <Outlet />
+              </Suspense>
+            </ErrorBoundary>
           </div>
         </main>
       </div>

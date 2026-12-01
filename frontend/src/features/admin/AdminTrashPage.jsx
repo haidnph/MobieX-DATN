@@ -239,7 +239,7 @@ export default function AdminTrashPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={`Tìm trong thùng rác ${currentTypeConfig.label.toLowerCase()}...`}
-              leftIcon="search"
+              icon="search"
               size="sm"
             />
           </div>

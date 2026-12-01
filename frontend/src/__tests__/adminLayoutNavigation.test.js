@@ -2,7 +2,7 @@
 // Verification of TailAdmin Standardized AdminLayout navigation, submenus, breadcrumbs, and RBAC mapping.
 
 import { describe, it, expect } from 'vitest'
-import { ADMIN_NAV_CONFIG } from '../layouts/AdminLayout'
+import { ADMIN_NAV_CONFIG, isChildRouteActive } from '../layouts/AdminLayout'
 
 describe('AdminLayout Navigation & Structure Suite', () => {
   it('defines the canonical 3 navigation groups', () => {
@@ -70,5 +70,30 @@ describe('AdminLayout Navigation & Structure Suite', () => {
         }
       })
     })
+  })
+
+  it('highlights only the exact matching child route when sibling routes share a prefix', () => {
+    const businessGroup = ADMIN_NAV_CONFIG.find((g) => g.group === 'VẬN HÀNH & KINH DOANH')
+    const catalogChildren = businessGroup.items.find((i) => i.key === 'catalog').children
+    const productsList = catalogChildren.find((c) => c.key === 'products-list')
+    const productsCreate = catalogChildren.find((c) => c.key === 'products-create')
+
+    expect(isChildRouteActive('/admin/products', productsList, catalogChildren)).toBe(true)
+    expect(isChildRouteActive('/admin/products', productsCreate, catalogChildren)).toBe(false)
+
+    // On /admin/products/create, ONLY products-create should be active
+    expect(isChildRouteActive('/admin/products/create', productsList, catalogChildren)).toBe(false)
+    expect(isChildRouteActive('/admin/products/create', productsCreate, catalogChildren)).toBe(true)
+
+    // On parameterized edit sub-route, products-list stays active
+    expect(isChildRouteActive('/admin/products/186/edit', productsList, catalogChildren)).toBe(true)
+    expect(isChildRouteActive('/admin/products/186/edit', productsCreate, catalogChildren)).toBe(false)
+
+    const marketingChildren = businessGroup.items.find((i) => i.key === 'marketing').children
+    const couponsList = marketingChildren.find((c) => c.key === 'coupons-list')
+    const couponsCreate = marketingChildren.find((c) => c.key === 'coupons-create')
+    expect(isChildRouteActive('/admin/coupons/create', couponsList, marketingChildren)).toBe(false)
+    expect(isChildRouteActive('/admin/coupons/create', couponsCreate, marketingChildren)).toBe(true)
+    expect(isChildRouteActive('/admin/coupons/new', couponsCreate, marketingChildren)).toBe(true)
   })
 })
