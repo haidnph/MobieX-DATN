@@ -46,6 +46,8 @@ class Order extends Model
         'status',
         'customer_note',
         'cancel_reason',
+        'attention_flag',
+        'attention_flagged_at',
         'cancelled_at',
         'delivered_at',
         'reservation_expires_at',
@@ -68,6 +70,7 @@ class Order extends Model
             'total_amount' => 'decimal:2',
             'shipping_latitude' => 'decimal:7',
             'shipping_longitude' => 'decimal:7',
+            'attention_flagged_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'delivered_at' => 'datetime',
             'reservation_expires_at' => 'datetime',
@@ -169,6 +172,11 @@ class Order extends Model
     public function returnRequests(): HasMany
     {
         return $this->hasMany(ReturnRequest::class);
+    }
+
+    public function operationAudits(): HasMany
+    {
+        return $this->hasMany(OrderOperationAudit::class)->latest('id');
     }
 
     /**

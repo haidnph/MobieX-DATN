@@ -1,0 +1,21 @@
+<?php
+
+namespace App\Events\Orders;
+
+use App\Models\Order;
+use Illuminate\Foundation\Events\Dispatchable;
+use Illuminate\Queue\SerializesModels;
+
+class OrderDeliveryConfirmed
+{
+    use Dispatchable, SerializesModels;
+
+    public function __construct(
+        public Order $order,
+        public string $confirmedByType = 'shipper',
+        public ?int $actorId = null,
+        public string $eventKey = '',
+    ) {
+        $this->eventKey = $eventKey ?: "order:{$order->id}:delivery_confirmed";
+    }
+}

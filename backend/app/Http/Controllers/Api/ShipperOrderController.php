@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\Orders\OrderStatusChanged;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
@@ -170,6 +171,14 @@ class ShipperOrderController extends Controller
             'note' => $validated['note'] ?? "Cập nhật bởi nhân viên giao hàng {$user->name}",
             'created_at' => now(),
         ]);
+
+        event(new OrderStatusChanged(
+            order: $order->fresh(),
+            fromStatus: $oldStatus,
+            toStatus: $newStatus,
+            actorType: 'shipper',
+            actorId: $user->id,
+        ));
 
         return response()->json([
             'message' => 'Cập nhật trạng thái giao hàng thành công.',

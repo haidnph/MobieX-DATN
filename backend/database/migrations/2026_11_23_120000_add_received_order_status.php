@@ -1,13 +1,23 @@
 <?php
 
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
     public function up(): void
     {
         if (DB::getDriverName() !== 'mysql') {
+            Schema::table('orders', function (Blueprint $table) {
+                $table->enum('status', ['pending', 'confirmed', 'processing', 'shipping', 'received', 'delivered', 'cancelled'])->default('pending')->change();
+            });
+            Schema::table('order_status_histories', function (Blueprint $table) {
+                $table->enum('from_status', ['pending', 'confirmed', 'processing', 'shipping', 'received', 'delivered', 'cancelled'])->nullable()->change();
+                $table->enum('status', ['pending', 'confirmed', 'processing', 'shipping', 'received', 'delivered', 'cancelled'])->change();
+            });
+
             return;
         }
 

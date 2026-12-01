@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\Orders\OrderCancelled;
+use App\Events\Orders\OrderCreated;
+use App\Events\Orders\OrderDeliveryConfirmed;
 use App\Http\Controllers\Controller;
 use App\Models\Cart;
 use App\Models\Coupon;
@@ -237,6 +240,16 @@ class OrderController extends Controller
                     'note' => $reason,
                     'created_at' => now(),
                 ]);
+
+                DB::afterCommit(function () use ($order, $fromStatus, $reason, $userId): void {
+                    event(new OrderCancelled(
+                        order: $order->fresh(),
+                        fromStatus: $fromStatus,
+                        reason: $reason,
+                        actorType: 'customer',
+                        actorId: $userId,
+                    ));
+                });
             });
         } catch (HttpException $e) {
             return response()->json([
@@ -275,6 +288,14 @@ class OrderController extends Controller
                 'note' => 'Khách hàng xác nhận đã nhận hàng',
                 'created_at' => now(),
             ]);
+
+            DB::afterCommit(function () use ($order, $request): void {
+                event(new OrderDeliveryConfirmed(
+                    order: $order->fresh(),
+                    confirmedByType: 'customer',
+                    actorId: $request->user()->id,
+                ));
+            });
 
             return $order;
         });
@@ -870,6 +891,7 @@ class OrderController extends Controller
             $cart?->items()->delete();
 
             DB::afterCommit(function () use ($order) {
+                event(new OrderCreated($order));
                 app(OrderMailService::class)->sendOrderConfirmation($order);
             });
 

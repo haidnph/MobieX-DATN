@@ -24,3 +24,7 @@ Schedule::command('sanctum:prune-expired --hours=24')
 Schedule::command('orders:expire-reservations')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('orders:run-stale-automation')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Events\Orders\OrderCancelled;
 use App\Models\Coupon;
 use App\Models\CouponRedemption;
 use App\Models\Inventory;
@@ -132,6 +133,16 @@ class ExpireOrderReservationsCommand extends Command
                     'note' => 'Đơn hàng tự hủy do hết thời hạn thanh toán; tồn kho và coupon đã được giải phóng.',
                     'created_at' => now(),
                 ]);
+
+                DB::afterCommit(function () use ($order, $fromStatus): void {
+                    event(new OrderCancelled(
+                        order: $order->fresh(),
+                        fromStatus: $fromStatus,
+                        reason: 'Thời hạn thanh toán và giữ hàng đã hết.',
+                        actorType: 'system',
+                        actorId: null,
+                    ));
+                });
 
                 return 'expired';
             });

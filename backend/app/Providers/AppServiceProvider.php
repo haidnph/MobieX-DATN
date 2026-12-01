@@ -2,6 +2,13 @@
 
 namespace App\Providers;
 
+use App\Events\Orders\OrderCancelled;
+use App\Events\Orders\OrderCreated;
+use App\Events\Orders\OrderDeliveryConfirmed;
+use App\Events\Orders\OrderStatusChanged;
+use App\Events\Orders\PaymentFailed;
+use App\Events\Orders\PaymentSucceeded;
+use App\Listeners\Orders\HandleOrderAutomationEvent;
 use App\Models\User;
 use App\Services\MediaStorageService;
 use App\Services\OrderMailService;
@@ -9,6 +16,7 @@ use App\Support\AuthRateLimitKey;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -34,6 +42,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Event::listen([
+            OrderCreated::class,
+            PaymentSucceeded::class,
+            PaymentFailed::class,
+            OrderStatusChanged::class,
+            OrderCancelled::class,
+            OrderDeliveryConfirmed::class,
+        ], HandleOrderAutomationEvent::class);
+
         Gate::define('viewApiDocs', fn (?User $user = null) => true);
 
         ResetPassword::createUrlUsing(

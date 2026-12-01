@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\Orders\PaymentFailed;
+use App\Events\Orders\PaymentSucceeded;
 use App\Http\Controllers\Controller;
 use App\Models\Coupon;
 use App\Models\CouponRedemption;
@@ -555,13 +557,17 @@ class PaymentController extends Controller
                     'created_at' => now(),
                 ]);
 
-                DB::afterCommit(function () use ($order) {
+                DB::afterCommit(function () use ($order, $payment) {
+                    event(new PaymentSucceeded($order->fresh(), $payment));
                     app(OrderMailService::class)->sendOrderConfirmation($order);
                 });
             } else {
                 $order->update([
                     'payment_status' => 'failed',
                 ]);
+                DB::afterCommit(function () use ($order, $payment) {
+                    event(new PaymentFailed($order->fresh(), $payment));
+                });
             }
 
             return 'processed';
@@ -899,7 +905,8 @@ class PaymentController extends Controller
                 'created_at' => now(),
             ]);
 
-            DB::afterCommit(function () use ($order) {
+            DB::afterCommit(function () use ($order, $payment) {
+                event(new PaymentSucceeded($order->fresh(), $payment));
                 app(OrderMailService::class)->sendOrderConfirmation($order);
             });
         });
@@ -1215,7 +1222,8 @@ class PaymentController extends Controller
                     'created_at' => now(),
                 ]);
 
-                DB::afterCommit(function () use ($order) {
+                DB::afterCommit(function () use ($order, $payment) {
+                    event(new PaymentSucceeded($order->fresh(), $payment));
                     app(OrderMailService::class)->sendOrderConfirmation($order);
                 });
             });
@@ -1736,7 +1744,8 @@ class PaymentController extends Controller
                 'created_at' => now(),
             ]);
 
-            DB::afterCommit(function () use ($lockedOrder) {
+            DB::afterCommit(function () use ($lockedOrder, $lockedPayment) {
+                event(new PaymentSucceeded($lockedOrder->fresh(), $lockedPayment));
                 app(OrderMailService::class)->sendOrderConfirmation($lockedOrder);
             });
         });
@@ -2284,7 +2293,8 @@ class PaymentController extends Controller
                     'processed_at' => now(),
                 ]);
 
-                DB::afterCommit(function () use ($order) {
+                DB::afterCommit(function () use ($order, $payment) {
+                    event(new PaymentSucceeded($order->fresh(), $payment));
                     try {
                         app(OrderMailService::class)->sendOrderConfirmation($order);
                     } catch (\Throwable) {
