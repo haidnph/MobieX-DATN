@@ -188,7 +188,7 @@ export default function AdminDashboard() {
             </GlowBadge>
           </div>
           <p className="text-xs text-slate-500 dark:text-on-surface-variant mt-1">
-            Tổng hợp dữ liệu doanh số, sản lượng đơn và cảnh báo vận hành toàn diện (YC-11, YC-12)
+            Tổng hợp dữ liệu doanh số, sản lượng đơn và cảnh báo vận hành toàn diện
           </p>
         </div>
 
@@ -326,33 +326,33 @@ export default function AdminDashboard() {
           value={formatCurrencyVND(stats?.today_revenue ?? 0)}
           icon="trending_up"
           iconColor="secondary"
-          caption="Theo múi giờ Asia/Ho_Chi_Minh"
+          caption="Theo múi giờ Việt Nam (GMT+7)"
         />
 
         {/* Orders Telemetry (TC-11.03) */}
-        <div className="bg-white dark:bg-surface-container rounded-2xl p-6 border border-slate-200 dark:border-outline-variant/20 flex flex-col justify-between shadow-xs hover:border-primary/40 transition-colors">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <span className="text-xs font-semibold text-slate-500 dark:text-on-surface-variant uppercase tracking-wider">
+        <div className="bg-white dark:bg-surface-container rounded-2xl p-5 border border-slate-200 dark:border-outline-variant/20 flex flex-col justify-between shadow-xs hover:border-primary/40 transition-colors overflow-hidden">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-on-surface-variant uppercase tracking-wider leading-tight">
                 Đơn hoàn tất / Tổng tạo
               </span>
-              <div className="mt-2 text-2xl font-black text-slate-900 dark:text-on-surface font-mono tracking-tight">
-                {stats?.completed_orders_count ?? 0}{' '}
-                <span className="text-sm font-normal text-slate-400 dark:text-outline">
-                  / {stats?.total_orders_count ?? stats?.total_orders ?? 0}
-                </span>
+              <div className="p-2 rounded-xl flex items-center justify-center shrink-0 bg-primary/10 text-primary">
+                <Icon name="shopping_bag" size="sm" />
               </div>
             </div>
-            <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 bg-primary/10 text-primary">
-              <Icon name="shopping_bag" size="md" />
+            <div className="mt-2.5 text-xl xl:text-[22px] font-black text-slate-900 dark:text-on-surface font-mono tracking-tight">
+              {stats?.completed_orders_count ?? 0}{' '}
+              <span className="text-sm font-normal text-slate-400 dark:text-outline">
+                / {stats?.total_orders_count ?? stats?.total_orders ?? 0}
+              </span>
             </div>
           </div>
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-outline-variant/20 flex items-center justify-between">
-            <Link to="/admin/orders" className="text-xs text-primary hover:underline font-semibold flex items-center gap-1">
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-outline-variant/20 flex items-center justify-between gap-2">
+            <Link to="/admin/orders" className="text-xs text-primary hover:underline font-semibold flex items-center gap-1 whitespace-nowrap">
               <span>Quản lý đơn hàng</span>
               <Icon name="arrow_forward" size="xs" />
             </Link>
-            <span className="text-[11px] text-slate-400 dark:text-outline">
+            <span className="text-[11px] text-slate-400 dark:text-outline whitespace-nowrap">
               ({stats?.cancelled_orders_count ?? 0} đã hủy)
             </span>
           </div>

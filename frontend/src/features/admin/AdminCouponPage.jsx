@@ -200,11 +200,9 @@ export default function AdminCouponPage() {
           { label: 'Mã giảm giá' },
         ]}
         primaryAction={
-          <Link to="/admin/coupons/create">
-            <Button variant="primary" size="sm" leftIcon="add">
-              Tạo mã mới
-            </Button>
-          </Link>
+          <Button as={Link} to="/admin/coupons/create" variant="primary" size="sm" leftIcon="add">
+            Tạo mã mới
+          </Button>
         }
         searchValue={search}
         onSearchChange={setSearch}

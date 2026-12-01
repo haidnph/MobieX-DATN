@@ -670,7 +670,7 @@ if (categoryAttributes.length === 0) {
 
             <div className="space-y-4">
               <Input
-                label="Tên sản phẩm *"
+                label="Tên sản phẩm"
                 value={form.name}
                 onChange={handleNameChange}
                 placeholder="Ví dụ: iPhone 16 Pro Max 256GB Titan Tự Nhiên"
@@ -1368,7 +1368,7 @@ if (categoryAttributes.length === 0) {
 
             <div className="space-y-3">
               <Input
-                label="Giá bán (VNĐ) *"
+                label="Giá bán (VNĐ)"
                 type="number"
                 min="0"
                 value={form.price}
@@ -1389,7 +1389,7 @@ if (categoryAttributes.length === 0) {
               />
 
               <Input
-                label="Số lượng tồn kho ban đầu *"
+                label="Số lượng tồn kho ban đầu"
                 type="number"
                 min="0"
                 value={form.stock_quantity}

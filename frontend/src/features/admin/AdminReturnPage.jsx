@@ -193,7 +193,7 @@ export default function AdminReturnPage() {
   }
 
   return (
-    <main className="p-4 md:p-7 space-y-6">
+    <div className="p-4 md:p-7 space-y-6">
       {/* Top Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -743,6 +743,6 @@ export default function AdminReturnPage() {
           )}
         </section>
       </div>
-    </main>
+    </div>
   )
 }

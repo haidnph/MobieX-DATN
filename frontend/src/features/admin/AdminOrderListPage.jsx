@@ -87,16 +87,28 @@ export default function AdminOrderListPage() {
     axiosClient
       .get(EP.ADMIN_ORDERS, { params })
       .then(({ data }) => {
-        const payload = data.data ?? data
-        const items = Array.isArray(payload) ? payload : (payload.data ?? [])
-        setOrders(items)
-        if (payload.current_page) {
-          setMeta({
-            current_page: payload.current_page,
-            last_page: payload.last_page,
-            total: payload.total,
-          })
+        let items = []
+        let current_page = 1
+        let last_page = 1
+        let total = 0
+
+        if (Array.isArray(data)) {
+          items = data
+          total = data.length
+        } else if (Array.isArray(data.data)) {
+          items = data.data
+          current_page = data.current_page ?? data.meta?.current_page ?? 1
+          last_page = data.last_page ?? data.meta?.last_page ?? 1
+          total = data.total ?? data.meta?.total ?? items.length
+        } else if (data.data && Array.isArray(data.data.data)) {
+          items = data.data.data
+          current_page = data.data.current_page ?? 1
+          last_page = data.data.last_page ?? 1
+          total = data.data.total ?? items.length
         }
+
+        setOrders(items)
+        setMeta({ current_page, last_page, total })
       })
       .catch((err) => {
         setOrders([])
@@ -265,7 +277,7 @@ export default function AdminOrderListPage() {
       render: (order) => (
         <Link
           to={`/admin/orders/${order.id}`}
-          className="font-mono font-bold text-primary hover:underline inline-flex items-center gap-1.5"
+          className="font-mono font-bold text-primary hover:underline inline-flex items-center gap-1.5 whitespace-nowrap"
         >
           <Icon name="receipt" size="xs" />
           <span>{order.order_code || `#${order.id}`}</span>
@@ -276,7 +288,7 @@ export default function AdminOrderListPage() {
       key: 'customer',
       header: 'Khách hàng / Người nhận',
       render: (order) => (
-        <div className="space-y-0.5">
+        <div className="space-y-0.5 min-w-[130px]">
           <div className="font-semibold text-on-surface">
             {order.recipient_name || order.shipping_name || order.user?.name || 'Khách lẻ'}
           </div>
@@ -296,19 +308,19 @@ export default function AdminOrderListPage() {
       header: 'Shipper',
       render: (order) =>
         order.shipper ? (
-          <div className="flex items-center gap-1.5 text-xs font-medium text-on-surface">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-on-surface whitespace-nowrap">
             <Icon name="delivery_dining" size="xs" className="text-primary" />
             <span>{order.shipper.name}</span>
           </div>
         ) : (
-          <span className="text-xs text-outline italic">Chưa giao</span>
+          <span className="text-xs text-outline italic whitespace-nowrap">Chưa giao</span>
         ),
     },
     {
       key: 'created_at',
       header: 'Ngày đặt',
       render: (order) => (
-        <span className="text-xs text-on-surface-variant tabular-nums">
+        <span className="text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
           {formatDateTime(order.created_at)}
         </span>
       ),
@@ -318,7 +330,7 @@ export default function AdminOrderListPage() {
       header: 'Tổng tiền',
       align: 'right',
       render: (order) => (
-        <span className="font-semibold text-primary tabular-nums">
+        <span className="font-semibold text-primary tabular-nums whitespace-nowrap">
           {formatCurrencyVND(order.total_amount || 0)}
         </span>
       ),
@@ -334,9 +346,11 @@ export default function AdminOrderListPage() {
           icon: 'info',
         }
         return (
-          <Badge variant={cfg.variant} size="sm" icon={cfg.icon}>
-            {cfg.label}
-          </Badge>
+          <div className="inline-flex justify-center whitespace-nowrap">
+            <Badge variant={cfg.variant} size="sm" icon={cfg.icon}>
+              {cfg.label}
+            </Badge>
+          </div>
         )
       },
     },
@@ -347,13 +361,15 @@ export default function AdminOrderListPage() {
       render: (order) => {
         const isPaid = order.payment_status === 'paid'
         return (
-          <Badge
-            variant={isPaid ? 'success' : 'neutral'}
-            size="sm"
-            icon={isPaid ? 'check_circle' : 'schedule'}
-          >
-            {isPaid ? 'Đã thanh toán' : 'Chưa thanh toán'}
-          </Badge>
+          <div className="inline-flex justify-center whitespace-nowrap">
+            <Badge
+              variant={isPaid ? 'success' : 'neutral'}
+              size="sm"
+              icon={isPaid ? 'check_circle' : 'schedule'}
+            >
+              {isPaid ? 'Đã thanh toán' : 'Chưa thanh toán'}
+            </Badge>
+          </div>
         )
       },
     },
@@ -387,7 +403,7 @@ export default function AdminOrderListPage() {
   // Filter controls JSX
   const filterControls = (
     <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
-      <div className="w-full md:w-44">
+      <div className="w-full md:w-48">
         <Select
           value={paymentStatusParam}
           onChange={(e) => updateQueryParam('payment_status', e.target.value)}
@@ -434,7 +450,7 @@ export default function AdminOrderListPage() {
   return (
     <AdminDataListBlueprint
       title="Quản lý đơn hàng"
-      subtitle={`Tổng số: ${meta.total} đơn hàng trên hệ thống`}
+      subtitle={loading ? 'Đang tải danh sách đơn hàng...' : `Tổng số: ${meta.total} đơn hàng trên hệ thống`}
       breadcrumbItems={[
         { label: 'Admin', to: '/admin' },
         { label: 'Đơn hàng' },

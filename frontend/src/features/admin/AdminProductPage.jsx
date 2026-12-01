@@ -98,16 +98,24 @@ export default function AdminProductPage() {
     axiosClient
       .get(EP.PRODUCTS, { params })
       .then(({ data }) => {
+        let items = []
+        let current_page = 1
+        let last_page = 1
+        let total = 0
+
         const payload = data.data ?? data
-        const items = Array.isArray(payload) ? payload : payload.data ?? []
-        setProducts(items)
-        if (payload.current_page) {
-          setMeta({
-            current_page: payload.current_page,
-            last_page: payload.last_page,
-            total: payload.total,
-          })
+        if (Array.isArray(payload)) {
+          items = payload
+          total = payload.length
+        } else if (payload && Array.isArray(payload.data)) {
+          items = payload.data
+          current_page = payload.current_page ?? 1
+          last_page = payload.last_page ?? 1
+          total = payload.total ?? items.length
         }
+
+        setProducts(items)
+        setMeta({ current_page, last_page, total })
       })
       .catch((err) => showToast(err.message || 'Không thể tải danh sách sản phẩm', 'error'))
       .finally(() => setLoading(false))
@@ -367,7 +375,7 @@ export default function AdminProductPage() {
   // Filter controls JSX
   const filterControls = (
     <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
-      <div className="w-full md:w-44">
+      <div className="w-full md:w-48">
         <Select
           value={categoryFilter}
           onChange={(e) => {
@@ -381,7 +389,7 @@ export default function AdminProductPage() {
         />
       </div>
 
-      <div className="w-full md:w-44">
+      <div className="w-full md:w-48">
         <Select
           value={brandFilter}
           onChange={(e) => {
@@ -401,17 +409,15 @@ export default function AdminProductPage() {
     <>
       <AdminDataListBlueprint
         title="Quản lý sản phẩm"
-        subtitle={`Danh mục sản phẩm, biến thể và phân loại thiết bị (${meta.total} sản phẩm)`}
+        subtitle={loading ? 'Đang tải danh sách sản phẩm...' : `Danh mục sản phẩm, biến thể và phân loại thiết bị (${meta.total} sản phẩm)`}
         breadcrumbItems={[
           { label: 'Admin', to: '/admin' },
           { label: 'Sản phẩm' },
         ]}
         primaryAction={
-          <Link to="/admin/products/create">
-            <Button variant="primary" size="sm" leftIcon="add">
-              Thêm sản phẩm
-            </Button>
-          </Link>
+          <Button as={Link} to="/admin/products/create" variant="primary" size="sm" leftIcon="add">
+            Thêm sản phẩm
+          </Button>
         }
         tabs={STATUS_TABS}
         activeTab={statusFilter}

@@ -79,7 +79,7 @@ export default function SectionEditModal({
       >
         <form onSubmit={handleSubmit} className="space-y-5">
           <Input
-            label="Tiêu đề hiển thị *"
+            label="Tiêu đề hiển thị"
             value={form.title}
             onChange={(e) => setForm({ ...form, title: e.target.value })}
             placeholder="Nhập tiêu đề section..."

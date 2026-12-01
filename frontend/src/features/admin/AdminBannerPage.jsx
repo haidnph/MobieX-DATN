@@ -19,6 +19,40 @@ import {
   Icon,
 } from '../../design-system'
 
+function BannerThumbnail({ banner, onPreview }) {
+  const [imgFailed, setImgFailed] = useState(false)
+  const previewUrl = resolveImageUrl(banner.image_path || banner.image_url)
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onPreview(banner)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onPreview(banner)
+        }
+      }}
+      className="w-36 h-20 rounded-xl overflow-hidden bg-surface-container-low border border-outline-variant/30 flex items-center justify-center cursor-pointer relative group/img"
+    >
+      {previewUrl && !imgFailed ? (
+        <img
+          src={previewUrl}
+          alt={banner.title}
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover group-hover/img:scale-105 transition-transform"
+        />
+      ) : (
+        <span className="material-symbols-outlined text-outline text-2xl">image</span>
+      )}
+      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-white">
+        <span className="material-symbols-outlined text-lg">visibility</span>
+      </div>
+    </div>
+  )
+}
+
 export default function AdminBannerPage() {
   const navigate = useNavigate()
   const { showToast } = useToast()
@@ -132,14 +166,12 @@ export default function AdminBannerPage() {
             Điều chỉnh hình ảnh hero slider, banner phụ và các chiến dịch quảng cáo ngoài storefront.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Link to="/admin/homepage">
-            <Button variant="outline">
-              <span className="material-symbols-outlined text-base">view_quilt</span>
-              Quản lý Trang chủ
-            </Button>
-          </Link>
-          <Button variant="primary" onClick={() => navigate('/admin/banners/create')}>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button as={Link} to="/admin/homepage" variant="outline" className="whitespace-nowrap">
+            <span className="material-symbols-outlined text-base">view_quilt</span>
+            Quản lý Trang chủ
+          </Button>
+          <Button variant="primary" onClick={() => navigate('/admin/banners/create')} className="whitespace-nowrap">
             <span className="material-symbols-outlined text-base">add</span>
             Thêm banner mới
           </Button>
@@ -235,9 +267,7 @@ export default function AdminBannerPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/10 text-sm">
-                {banners.map((b) => {
-                  const previewUrl = resolveImageUrl(b.image_path || b.image_url)
-                  return (
+                {banners.map((b) => (
                     <tr
                       key={b.id}
                       className="hover:bg-surface-container-high/40 transition-colors group"
@@ -249,25 +279,7 @@ export default function AdminBannerPage() {
 
                       {/* Thumbnail */}
                       <td className="py-4 px-4">
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setPreviewBanner(b)}
-                          className="w-36 h-20 rounded-xl overflow-hidden bg-surface-container-low border border-outline-variant/30 flex items-center justify-center cursor-pointer relative group/img"
-                        >
-                          {previewUrl ? (
-                            <img
-                              src={previewUrl}
-                              alt={b.title}
-                              className="w-full h-full object-cover group-hover/img:scale-105 transition-transform"
-                            />
-                          ) : (
-                            <span className="material-symbols-outlined text-outline text-2xl">image</span>
-                          )}
-                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-white">
-                            <span className="material-symbols-outlined text-lg">visibility</span>
-                          </div>
-                        </div>
+                        <BannerThumbnail banner={b} onPreview={setPreviewBanner} />
                       </td>
 
                       {/* Title & Campaign Name */}
@@ -290,7 +302,7 @@ export default function AdminBannerPage() {
 
                       {/* Position */}
                       <td className="py-4 px-4">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-high text-xs font-medium text-on-surface">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-high text-xs font-medium text-on-surface whitespace-nowrap">
                           <span className="material-symbols-outlined text-sm text-primary">view_carousel</span>
                           {b.position === 'home' ? 'Trang chủ' : b.position}
                         </span>
@@ -337,7 +349,7 @@ export default function AdminBannerPage() {
                       </td>
                     </tr>
                   )
-                })}
+                )}
               </tbody>
             </table>
           </div>
@@ -392,6 +404,9 @@ export default function AdminBannerPage() {
                       : resolveImageUrl(previewBanner.image_path || previewBanner.image_url)
                   }
                   alt={previewBanner.title}
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none'
+                  }}
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-6 flex flex-col justify-end text-white">

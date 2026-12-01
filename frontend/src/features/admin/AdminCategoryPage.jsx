@@ -167,16 +167,52 @@ export default function AdminCategoryPage() {
     }
   }
 
-  // ── Filtered Categories ───────────────────────────────────────────────────
-  const filteredCategories = useMemo(() => {
-    if (!search.trim()) return categories
-    const q = search.toLowerCase().trim()
-    return categories.filter(
-      (cat) =>
-        cat.name?.toLowerCase().includes(q) ||
-        cat.slug?.toLowerCase().includes(q) ||
-        cat.description?.toLowerCase().includes(q)
-    )
+  // ── Hierarchical Tree Categories ──────────────────────────────────────────
+  const sortedTreeCategories = useMemo(() => {
+    if (search.trim()) {
+      const q = search.toLowerCase().trim()
+      return categories.filter(
+        (cat) =>
+          cat.name?.toLowerCase().includes(q) ||
+          cat.slug?.toLowerCase().includes(q) ||
+          cat.description?.toLowerCase().includes(q)
+      )
+    }
+
+    const parents = categories
+      .filter((c) => !c.parent_id)
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+
+    const childrenMap = {}
+    categories.forEach((c) => {
+      if (c.parent_id) {
+        if (!childrenMap[c.parent_id]) childrenMap[c.parent_id] = []
+        childrenMap[c.parent_id].push(c)
+      }
+    })
+
+    Object.values(childrenMap).forEach((list) => {
+      list.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+    })
+
+    const result = []
+    parents.forEach((parent) => {
+      result.push(parent)
+      const children = childrenMap[parent.id] || []
+      children.forEach((child) => {
+        result.push(child)
+        const grandChildren = childrenMap[child.id] || []
+        grandChildren.forEach((gc) => result.push(gc))
+      })
+    })
+
+    // Fallback: any orphan categories
+    const addedIds = new Set(result.map((c) => c.id))
+    categories.forEach((c) => {
+      if (!addedIds.has(c.id)) result.push(c)
+    })
+
+    return result
   }, [categories, search])
 
   // Get parent map for lookup
@@ -229,7 +265,7 @@ export default function AdminCategoryPage() {
           <div className="flex items-center justify-center py-16">
             <Spinner size="lg" />
           </div>
-        ) : filteredCategories.length === 0 ? (
+        ) : sortedTreeCategories.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-outline gap-2">
             <span className="material-symbols-outlined text-4xl">category</span>
             <p className="text-sm">Không tìm thấy danh mục nào phù hợp</p>
@@ -248,7 +284,7 @@ export default function AdminCategoryPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/10 text-on-surface-variant">
-                {filteredCategories.map((cat) => {
+                {sortedTreeCategories.map((cat) => {
                   const isSub = Boolean(cat.parent_id)
                   const parentName = cat.parent_id ? categoryMap[cat.parent_id] : null
                   const isActive = cat.status ?? cat.is_active ?? true
@@ -332,7 +368,7 @@ export default function AdminCategoryPage() {
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
-            label="Tên danh mục *"
+            label="Tên danh mục"
             value={form.name}
             onChange={(e) => handleNameChange(e.target.value)}
             placeholder="Ví dụ: Điện thoại di động, Phụ kiện..."
@@ -341,7 +377,7 @@ export default function AdminCategoryPage() {
           />
 
           <Input
-            label="Đường dẫn tĩnh (Slug) *"
+            label="Đường dẫn tĩnh (Slug)"
             value={form.slug}
             onChange={(e) => setForm({ ...form, slug: e.target.value })}
             placeholder="dien-thoai-di-dong"

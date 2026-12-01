@@ -309,7 +309,7 @@ export default function AdminBrandPage() {
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
-            label="Tên thương hiệu *"
+            label="Tên thương hiệu"
             value={form.name}
             onChange={(e) => handleNameChange(e.target.value)}
             placeholder="Ví dụ: Apple, Samsung, Xiaomi..."
@@ -318,7 +318,7 @@ export default function AdminBrandPage() {
           />
 
           <Input
-            label="Đường dẫn tĩnh (Slug) *"
+            label="Đường dẫn tĩnh (Slug)"
             value={form.slug}
             onChange={(e) => setForm({ ...form, slug: e.target.value })}
             placeholder="apple, samsung..."

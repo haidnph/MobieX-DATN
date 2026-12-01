@@ -190,7 +190,7 @@ export default function BannerForm({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
-                label="Tiêu đề hiển thị (Storefront) *"
+                label="Tiêu đề hiển thị (Storefront)"
                 value={form.title}
                 onChange={(e) => handleFieldChange('title', e.target.value)}
                 placeholder="Ví dụ: iPhone 16 Pro Max — Titanium Đỉnh Cao"
