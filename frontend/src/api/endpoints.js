@@ -81,7 +81,7 @@ const EP = {
   ADMIN_ORDERS: '/admin/orders',
   ADMIN_ORDER_DETAIL: (id) => `/admin/orders/${id}`,
   ADMIN_ORDER_STATUS: (id) => `/admin/orders/${id}/status`,
-  ADMIN_ORDER_ASSIGN_SHIPPER: (id) => `/admin/orders/${id}/assign-shipper`,
+  ADMIN_ORDER_ASSIGN_SHIPPER: (id) => `/admin/orders/${id}/assign`,
   ADMIN_ORDER_ASSIGNMENT_HISTORY: (id) => `/admin/orders/${id}/assignment-history`,
   ADMIN_ORDER_UPDATE_RECIPIENT: (id) => `/admin/orders/${id}/recipient`,
   ADMIN_ORDER_PRINT: (id) => `/admin/orders/${id}/print`,

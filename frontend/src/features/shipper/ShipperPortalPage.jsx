@@ -65,11 +65,11 @@ export default function ShipperPortalPage() {
   // Duty status (shift toggle)
   const [isOnline, setIsOnline] = useState(true)
 
-  // Check shipper authorization
+  // Check shipper authorization (must hold shipper role or shipper.orders permission)
   const isAuthorizedShipper = useMemo(() => {
     if (!user) return false
-    return hasRole('shipper') || isAdmin() || (user.permissions && user.permissions.includes('shipper.orders'))
-  }, [user, hasRole, isAdmin])
+    return hasRole('shipper') || (user.permissions && user.permissions.includes('shipper.orders'))
+  }, [user, hasRole])
 
   // ── Fetch Assigned Orders from Real API ──────────────────────────────────────
   const fetchOrders = useCallback(async () => {
