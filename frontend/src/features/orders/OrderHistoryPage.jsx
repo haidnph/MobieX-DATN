@@ -7,6 +7,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDate } from '../../utils/formatDate'
+import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import { useAuth } from '../../contexts/AuthContext'
 import { useCart } from '../../contexts/CartContext'
 import { useToast } from '../../contexts/ToastContext'
@@ -216,7 +217,7 @@ export default function OrderHistoryPage() {
                             {firstItem.product_name || firstItem.product?.name || 'Sản phẩm MobieX'}
                           </p>
                           <p className="text-[11px] text-on-surface-variant mt-0.5 truncate">
-                            {firstItem.variant_name || firstItem.sku ? `Phân loại: ${firstItem.variant_name || firstItem.sku}` : ''}
+                            {firstItem.variant_name || firstItem.sku ? `Phân loại: ${formatVariantLabel(firstItem.variant_name || firstItem.sku)}` : ''}
                             {firstItem.quantity ? `  × ${firstItem.quantity}` : ''}
                           </p>
                           {remainingCount > 0 && (

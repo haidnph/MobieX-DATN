@@ -8,6 +8,7 @@ import { useCart } from '../../contexts/CartContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
+import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import { ClientCartBlueprint } from '../../blueprints'
 import { Button, Input, Card, Badge, Icon, Spinner, Modal } from '../../design-system'
 import VoucherWallet from '../../components/common/VoucherWallet'
@@ -185,7 +186,7 @@ export default function CartPage() {
                 </Link>
 
                 <p className="text-xs text-on-surface-variant">
-                  Phiên bản: <strong className="text-on-surface">{variant.name || variant.option_signature || 'Mặc định'}</strong>
+                  Phiên bản: <strong className="text-on-surface">{formatVariantLabel(variant)}</strong>
                 </p>
 
                 <div className="flex items-center justify-center sm:justify-start gap-2 pt-0.5">

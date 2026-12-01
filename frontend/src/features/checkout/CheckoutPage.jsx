@@ -11,6 +11,7 @@ import { useToast } from '../../contexts/ToastContext'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
+import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import { ClientCheckoutBlueprint } from '../../blueprints'
 import { Button, Input, Card, Badge, Icon, Spinner, ErrorState } from '../../design-system'
 import PaymentWaitingPanel from './PaymentWaitingPanel'
@@ -1044,7 +1045,7 @@ export default function CheckoutPage() {
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold text-on-surface truncate">{product.name}</p>
                       <p className="text-[11px] text-outline">
-                        x{item.quantity} • {variant.name || 'Mặc định'}
+                        x{item.quantity} • {formatVariantLabel(variant)}
                       </p>
                     </div>
                     <span className="text-xs font-bold text-on-surface shrink-0">

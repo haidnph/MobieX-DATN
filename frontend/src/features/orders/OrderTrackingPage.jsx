@@ -7,6 +7,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDateTime } from '../../utils/formatDate'
+import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import { useToast } from '../../contexts/ToastContext'
 import Badge from '../../components/common/Badge'
 import Button from '../../components/common/Button'
@@ -105,7 +106,7 @@ export default function OrderTrackingPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Input
-              label="Mã đơn hàng *"
+              label="Mã đơn hàng"
               placeholder="VD: ORD-202611-123456"
               value={form.order_code}
               onChange={(e) => setForm({ ...form, order_code: e.target.value.toUpperCase() })}
@@ -113,7 +114,7 @@ export default function OrderTrackingPage() {
               required
             />
             <Input
-              label="Số điện thoại đặt hàng *"
+              label="Số điện thoại đặt hàng"
               placeholder="VD: 0912345678"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
@@ -254,7 +255,7 @@ export default function OrderTrackingPage() {
                       <div>
                         <p className="text-sm font-semibold text-on-surface line-clamp-1">{item.product_name}</p>
                         <p className="text-xs text-outline font-mono">
-                          {item.variant_name || item.sku} • x{item.quantity}
+                          {formatVariantLabel(item.variant_name || item.sku)} • x{item.quantity}
                         </p>
                       </div>
                     </div>

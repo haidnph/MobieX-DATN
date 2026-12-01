@@ -4,6 +4,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDateTime } from '../../utils/formatDate'
+import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import Spinner from '../../components/common/Spinner'
 
 export default function OrderInvoicePage() {
@@ -204,7 +205,7 @@ export default function OrderInvoicePage() {
                       </p>
                       {item.variant_name && (
                         <p className="text-[11px] text-neutral-500 font-mono">
-                          Phân loại: {item.variant_name}
+                          Phân loại: {formatVariantLabel(item.variant_name)}
                         </p>
                       )}
                     </td>

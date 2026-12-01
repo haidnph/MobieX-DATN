@@ -7,6 +7,7 @@ import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDateTime } from '../../utils/formatDate'
+import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import { useCart } from '../../contexts/CartContext'
 import { useToast } from '../../contexts/ToastContext'
 import { getGatewayConfig, isOnlineGateway, subscribePaymentResult } from '../../utils/paymentTabSync'
@@ -489,7 +490,7 @@ export default function OrderDetailPage() {
                         {item.product_name || product.name || 'Sản phẩm'}
                       </Link>
                       <p className="text-xs text-on-surface-variant">
-                        Phiên bản: {variant.name || variant.option_signature || 'Mặc định'}
+                        Phiên bản: {formatVariantLabel(variant?.name || variant?.option_signature || item.variant_name)}
                       </p>
                       <p className="text-xs text-outline">
                         {formatCurrencyVND(price)} x {item.quantity}

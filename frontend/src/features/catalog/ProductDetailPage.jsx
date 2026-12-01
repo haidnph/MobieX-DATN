@@ -13,6 +13,7 @@ import { useWishlist } from '../../contexts/WishlistContext'
 import { useToast } from '../../contexts/ToastContext'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDate } from '../../utils/formatDate'
+import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import { ClientProductDetailBlueprint } from '../../blueprints'
 import { Button, Badge, Card, Icon, Spinner } from '../../design-system'
 import ProductDetailGallery from '../../components/product/ProductDetailGallery'
@@ -330,13 +331,7 @@ export default function ProductDetailPage() {
             >
               <div className="font-bold flex items-center gap-2">
                 <span>
-                  {v.name || (v.option_signature
-                    ? v.option_signature
-                        .split('|')
-                        .map((part) => part.split(':')[1] || part)
-                        .join(' • ')
-                        .toUpperCase()
-                    : `Phiên bản #${v.id}`)}
+                  {formatVariantLabel(v)}
                 </span>
                 {vStock <= 0 ? (
                   <span className="text-[10px] px-1.5 py-0.2 rounded bg-error/20 text-error">Hết</span>
