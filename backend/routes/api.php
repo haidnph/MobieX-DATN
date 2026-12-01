@@ -41,6 +41,7 @@ use App\Http\Controllers\Catalog\AttributeValueController;
 use App\Http\Controllers\Catalog\BrandController;
 use App\Http\Controllers\Catalog\CategoryAttributeController;
 use App\Http\Controllers\Catalog\CategoryController;
+use App\Http\Controllers\Catalog\InventoryController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProductVariantController;
 use App\Http\Controllers\Profile\ProfileController;
@@ -222,6 +223,67 @@ Route::get(
 )
     ->whereNumber('attribute')
     ->name('api.attributes.values.index');
+
+/*
+|--------------------------------------------------------------------------
+| Attribute Management Endpoints
+|--------------------------------------------------------------------------
+*/
+
+Route::middleware([
+    'auth:sanctum',
+    'active',
+    'permission:attributes.manage',
+])->group(function (): void {
+    Route::post(
+        '/attributes',
+        [AttributeController::class, 'store'],
+    )->name('api.attributes.store');
+
+    Route::patch(
+        '/attributes/{id}',
+        [AttributeController::class, 'update'],
+    )
+        ->whereNumber('id')
+        ->name('api.attributes.update');
+
+    Route::delete(
+        '/attributes/{id}',
+        [AttributeController::class, 'destroy'],
+    )
+        ->whereNumber('id')
+        ->name('api.attributes.destroy');
+
+    Route::post(
+        '/attributes/{attribute}/values',
+        [AttributeValueController::class, 'store'],
+    )
+        ->whereNumber('attribute')
+        ->name('api.attributes.values.store');
+
+    Route::patch(
+        '/attributes/{attribute}/values/{value}',
+        [AttributeValueController::class, 'update'],
+    )
+        ->whereNumber('attribute')
+        ->whereNumber('value')
+        ->name('api.attributes.values.update');
+
+    Route::delete(
+        '/attributes/{attribute}/values/{value}',
+        [AttributeValueController::class, 'destroy'],
+    )
+        ->whereNumber('attribute')
+        ->whereNumber('value')
+        ->name('api.attributes.values.destroy');
+
+    Route::put(
+        '/categories/{categoryId}/attributes',
+        [CategoryAttributeController::class, 'sync'],
+    )
+        ->whereNumber('categoryId')
+        ->name('api.categories.attributes.sync');
+});
 
 /*
 |--------------------------------------------------------------------------
@@ -856,6 +918,16 @@ Route::prefix('admin')
         'active',
     ])
     ->group(function (): void {
+        Route::middleware('permission:products.manage')->group(function (): void {
+            Route::match(['put', 'patch'], '/attribute-values/{id}', [AttributeValueController::class, 'updateDirect'])
+                ->whereNumber('id')
+                ->name('attribute-values.update');
+
+            Route::delete('/attribute-values/{id}', [AttributeValueController::class, 'destroyDirect'])
+                ->whereNumber('id')
+                ->name('attribute-values.destroy');
+        });
+
         Route::middleware('permission:orders.view')->group(function (): void {
             Route::get(
                 '/orders',
@@ -1033,6 +1105,7 @@ Route::prefix('admin')
 
         // Admin Flash Sale Management
         Route::middleware('permission:flash_sales.view')->group(function (): void {
+            Route::get('/inventory/slow-moving', [InventoryController::class, 'slowMoving'])->name('inventory.slow-moving');
             Route::get('/flash-sales', [AdminFlashSaleController::class, 'index'])->name('flash-sales.index');
             Route::get('/flash-sales/{id}', [AdminFlashSaleController::class, 'show'])
                 ->whereNumber('id')->name('flash-sales.show');
@@ -1213,6 +1286,7 @@ Route::prefix('admin')
 
 Route::get('/vouchers/public', [VoucherWalletController::class, 'available']);
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
+    Route::get('/inventories', [InventoryController::class, 'index'])->name('api.inventories.index');
     Route::get('/vouchers/wallet', [VoucherWalletController::class, 'wallet']);
     Route::post('/vouchers/{id}/collect', [VoucherWalletController::class, 'collect'])->whereNumber('id');
     Route::post('/checkout/buy-now/quote', [CouponController::class, 'buyNowQuote']);

@@ -70,6 +70,10 @@ class AttributeValueController extends Controller
         Attribute $attribute,
         AttributeValue $value,
     ): JsonResponse {
+        if ((int) $value->attribute_id !== (int) $attribute->getKey()) {
+            abort(404, 'Attribute value does not belong to the given attribute.');
+        }
+
         $value->fill($request->validated());
         $value->save();
 
@@ -95,6 +99,10 @@ class AttributeValueController extends Controller
         Attribute $attribute,
         AttributeValue $value,
     ): JsonResponse {
+        if ((int) $value->attribute_id !== (int) $attribute->getKey()) {
+            abort(404, 'Attribute value does not belong to the given attribute.');
+        }
+
         $connection = $value->getConnection();
         $schema = $connection->getSchemaBuilder();
 
