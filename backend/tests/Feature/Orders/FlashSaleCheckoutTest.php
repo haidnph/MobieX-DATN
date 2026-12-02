@@ -259,7 +259,7 @@ class FlashSaleCheckoutTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.subtotal', 750000)
             ->assertJsonPath('data.discount', 0)
-            ->assertJsonPath('data.coupon_invalid_reason', 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.');
+            ->assertJsonPath('data.coupon_invalid_reason', 'Mã giảm giá không áp dụng đồng thời cho sản phẩm đang hưởng chương trình Flash Sale.');
 
         $this->actingAs($this->user)
             ->postJson('/api/cart/apply-coupon', ['coupon_code' => 'SALESTACK'])
