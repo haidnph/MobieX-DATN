@@ -28,7 +28,7 @@ class CartController extends Controller
         [$cart, $wasAdjusted] = DB::transaction(function () use ($request): array {
             $cart = $this->lockActiveCart((int) $request->user()->id, true);
             $items = $cart->items()->with('variant')->orderBy('id')->lockForUpdate()->get();
-            $variants = ProductVariant::with('inventory')->whereIn('id', $items->pluck('product_variant_id'))->get()->keyBy('id');
+            $variants = ProductVariant::with(['inventory', 'product'])->whereIn('id', $items->pluck('product_variant_id'))->get()->keyBy('id');
             $groups = $items->groupBy(fn (CartItem $item) => $variants->get($item->product_variant_id)?->product_id ?? 'missing');
             $wasAdjusted = false;
 
@@ -36,7 +36,15 @@ class CartController extends Controller
                 $remaining = self::MAX_PRODUCT_QUANTITY;
                 foreach ($productItems as $item) {
                     $variant = $variants->get($item->product_variant_id);
-                    $stock = (int) ($variant?->inventory?->available_quantity ?? 0);
+                    $product = $variant?->product;
+                    $isDiscontinued = ! $variant || ! $variant->is_active || ! $product || $product->status !== 'active';
+
+                    // Giữ lại item ngừng kinh doanh trong giỏ để hiển thị cảnh báo rõ ràng cho khách hàng.
+                    if ($isDiscontinued) {
+                        continue;
+                    }
+
+                    $stock = (int) ($variant->inventory?->available_quantity ?? 0);
                     $quantity = min((int) $item->quantity, $stock, $remaining);
                     if ($quantity < 1) {
                         $item->delete();
@@ -70,6 +78,51 @@ class CartController extends Controller
         $items = $cart->items->map(function ($item) use ($saleItems, $userId) {
             $variant = $item->variant;
             $product = $variant?->product;
+            $isDiscontinued = ! $variant || ! $variant->is_active || ! $product || $product->status !== 'active';
+
+            if ($isDiscontinued) {
+                return [
+                    'id' => $item->id,
+                    'cart_item_id' => $item->id,
+                    'variant_id' => $item->variant_id,
+                    'sku' => $variant?->sku,
+                    'product_id' => $product?->id,
+                    'product_name' => $product?->name ?? 'Sản phẩm không còn tồn tại',
+                    'product' => [
+                        'id' => $product?->id,
+                        'name' => $product?->name ?? 'Sản phẩm không còn tồn tại',
+                        'slug' => $product?->slug,
+                        'status' => $product?->status ?? 'inactive',
+                        'thumbnail' => $product?->thumbnail,
+                    ],
+                    'variant' => [
+                        'id' => $variant?->id,
+                        'sku' => $variant?->sku,
+                        'price' => $variant?->price ?? 0,
+                        'current_price' => 0,
+                        'flash_sale' => null,
+                        'name' => $variant?->option_signature,
+                        'available_quantity' => 0,
+                        'is_active' => false,
+                        'image_url' => $product?->thumbnail,
+                    ],
+                    'variant_attributes' => $variant?->attributeValues
+                        ->map(fn ($value) => [
+                            'attribute' => $value->attribute?->name,
+                            'value' => $value->value,
+                        ])
+                        ->values() ?? [],
+                    'price' => (float) ($variant?->price ?? 0),
+                    'quantity' => $item->quantity,
+                    'flash_sale' => null,
+                    'stock_quantity' => 0,
+                    'is_discontinued' => true,
+                    'unavailable_reason' => 'Sản phẩm hiện đã ngừng kinh doanh và không thể đặt hàng.',
+                    'subtotal' => 0.0,
+                    'eligible_subtotal' => 0.0,
+                ];
+            }
+
             $saleItem = $variant ? $saleItems->get($variant->id) : null;
             $quantity = (int) $item->quantity;
             $saleAvailable = $saleItem ? app(FlashSalePricing::class)->remainingQuantity($saleItem, $userId) : 0;
@@ -103,6 +156,7 @@ class CartController extends Controller
                     'id' => $product?->id,
                     'name' => $product?->name,
                     'slug' => $product?->slug,
+                    'status' => $product?->status,
                     'thumbnail' => $product?->thumbnail,
                 ],
                 'variant' => [
@@ -113,6 +167,7 @@ class CartController extends Controller
                     'flash_sale' => $flashSale,
                     'name' => $variant?->option_signature,
                     'available_quantity' => $variant?->inventory?->available_quantity ?? $variant?->inventory?->quantity ?? 0,
+                    'is_active' => (bool) ($variant?->is_active ?? true),
                     'image_url' => $product?->thumbnail,
                 ],
                 'variant_attributes' => $variant?->attributeValues
@@ -125,11 +180,14 @@ class CartController extends Controller
                 'quantity' => $item->quantity,
                 'flash_sale' => $flashSale,
                 'stock_quantity' => $variant?->inventory?->available_quantity ?? $variant?->inventory?->quantity ?? 0,
+                'is_discontinued' => false,
+                'unavailable_reason' => null,
                 'subtotal' => $itemSubtotal,
                 'eligible_subtotal' => $eligibleSubtotal,
             ];
         })->values();
 
+        $discontinuedCount = $items->where('is_discontinued', true)->count();
         $totalAmount = $items->sum('subtotal');
 
         $discount = 0.0;
@@ -190,7 +248,7 @@ class CartController extends Controller
             'data' => [
                 'cart_id' => $cart->id,
                 'items' => $items,
-                'total_quantity' => $items->sum('quantity'),
+                'total_quantity' => $items->where('is_discontinued', false)->sum('quantity'),
                 'total_amount' => $finalTotal,
                 'subtotal' => $totalAmount,
                 'discount' => $discount,
@@ -199,6 +257,8 @@ class CartController extends Controller
                 'coupon_id' => $couponId,
                 'coupon_invalid_reason' => $couponInvalidReason,
                 'quantity_limit_adjusted' => $wasAdjusted,
+                'has_discontinued_items' => $discontinuedCount > 0,
+                'discontinued_items_count' => $discontinuedCount,
             ],
         ]);
     }
@@ -335,7 +395,7 @@ class CartController extends Controller
 
             if (! $variant || $variant->status !== 'active' || ! $variant->product || $variant->product->status !== 'active') {
                 return [
-                    'error' => 'Sản phẩm hoặc biến thể này không còn khả dụng.',
+                    'error' => 'Sản phẩm hoặc biến thể này hiện đã ngừng kinh doanh.',
                     'code' => 422,
                 ];
             }

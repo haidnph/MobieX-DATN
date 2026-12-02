@@ -469,6 +469,18 @@ Route::middleware([
     )->middleware(['permission:products.manage', 'permission:products.publish'])->whereNumber('id')
         ->name('api.admin.products.destroy');
 
+    Route::post(
+        '/admin/products/{id}/restore',
+        [ProductController::class, 'restore'],
+    )->middleware(['permission:products.manage', 'permission:products.publish'])->whereNumber('id')
+        ->name('api.admin.products.restore');
+
+    Route::get(
+        '/admin/products/{id}/status-history',
+        [ProductController::class, 'statusHistory'],
+    )->middleware('permission:products.manage')->whereNumber('id')
+        ->name('api.admin.products.status-history');
+
     // Product variants
     Route::post(
         '/product-variants',

@@ -143,11 +143,13 @@ class AdminTrashController extends Controller
             $record = $modelClass::onlyTrashed()->whereKey($id)->lockForUpdate()->firstOrFail();
 
             if ($type === 'products') {
-                $hasOrders = DB::table('order_items')
-                    ->where('product_id', $record->id)
-                    ->exists();
+                $variantIds = DB::table('product_variants')->where('product_id', $record->id)->pluck('id');
+                $hasBusinessHistory = DB::table('order_items')->where('product_id', $record->id)->exists()
+                    || DB::table('reviews')->where('product_id', $record->id)->exists()
+                    || ($variantIds->isNotEmpty() && DB::table('inventory_transactions')->whereIn('product_variant_id', $variantIds)->exists())
+                    || ($variantIds->isNotEmpty() && DB::table('flash_sale_items')->whereIn('product_variant_id', $variantIds)->exists());
 
-                if ($hasOrders) {
+                if ($hasBusinessHistory) {
                     return false;
                 }
 
@@ -155,7 +157,6 @@ class AdminTrashController extends Controller
                 $record->images()->delete();
                 $record->specifications()->delete();
                 $record->attributeValues()->delete();
-                $record->reviews()->delete();
             }
 
             $record->forceDelete();
@@ -194,11 +195,13 @@ class AdminTrashController extends Controller
             }
 
             if ($type === 'products') {
-                $hasOrders = DB::table('order_items')
-                    ->whereIn('product_id', $ids)
-                    ->exists();
+                $variantIds = DB::table('product_variants')->whereIn('product_id', $ids)->pluck('id');
+                $hasBusinessHistory = DB::table('order_items')->whereIn('product_id', $ids)->exists()
+                    || DB::table('reviews')->whereIn('product_id', $ids)->exists()
+                    || ($variantIds->isNotEmpty() && DB::table('inventory_transactions')->whereIn('product_variant_id', $variantIds)->exists())
+                    || ($variantIds->isNotEmpty() && DB::table('flash_sale_items')->whereIn('product_variant_id', $variantIds)->exists());
 
-                if ($hasOrders) {
+                if ($hasBusinessHistory) {
                     return false;
                 }
 

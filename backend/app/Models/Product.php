@@ -252,6 +252,11 @@ class Product extends Model
         return $this->hasMany(Review::class);
     }
 
+    public function statusHistories(): HasMany
+    {
+        return $this->hasMany(ProductStatusHistory::class)->latest();
+    }
+
     // Danh sách sản phẩm tương thích với sản phẩm hiện tại
     public function compatibleProducts(): BelongsToMany
     {

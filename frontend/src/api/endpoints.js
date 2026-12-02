@@ -156,6 +156,8 @@ const EP = {
   // ── Admin: Products ───────────────────────────────────
   ADMIN_PRODUCTS: '/admin/products',
   ADMIN_PRODUCT_DETAIL: (id) => `/admin/products/${id}`,
+  ADMIN_PRODUCT_RESTORE: (id) => `/admin/products/${id}/restore`,
+  ADMIN_PRODUCT_STATUS_HISTORY: (id) => `/admin/products/${id}/status-history`,
   ADMIN_PRODUCTS_BULK_STATUS: '/admin/products/bulk-status',
   ADMIN_PRODUCTS_BULK_DELETE: '/admin/products/bulk-delete',
   ADMIN_PRODUCT_VARIANTS_PREVIEW: (id) => `/admin/products/${id}/variants/preview`,

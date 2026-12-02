@@ -22,6 +22,8 @@ export function CartProvider({ children }) {
     couponCode: storage.get(COUPON_STORAGE_KEY) || null,
     couponInvalidReason: null,
     quantityLimitAdjusted: false,
+    hasDiscontinuedItems: false,
+    discontinuedItemsCount: 0,
   })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -31,7 +33,16 @@ export function CartProvider({ children }) {
     if (!user) {
       setCartItems([])
       setError('')
-      setCartSummary({ subtotal: 0, discount: 0, total: 0, couponCode: null, couponInvalidReason: null, quantityLimitAdjusted: false })
+      setCartSummary({
+        subtotal: 0,
+        discount: 0,
+        total: 0,
+        couponCode: null,
+        couponInvalidReason: null,
+        quantityLimitAdjusted: false,
+        hasDiscontinuedItems: false,
+        discontinuedItemsCount: 0,
+      })
       return
     }
     setLoading(true)
@@ -56,6 +67,8 @@ export function CartProvider({ children }) {
           couponCode: payload.coupon_code,
           couponInvalidReason: null,
           quantityLimitAdjusted: Boolean(payload.quantity_limit_adjusted),
+          hasDiscontinuedItems: Boolean(payload.has_discontinued_items),
+          discontinuedItemsCount: Number(payload.discontinued_items_count ?? 0),
         })
       } else {
         if (payload.coupon_invalid_reason) {
@@ -68,6 +81,8 @@ export function CartProvider({ children }) {
           couponCode: null,
           couponInvalidReason: payload.coupon_invalid_reason ?? null,
           quantityLimitAdjusted: Boolean(payload.quantity_limit_adjusted),
+          hasDiscontinuedItems: Boolean(payload.has_discontinued_items),
+          discontinuedItemsCount: Number(payload.discontinued_items_count ?? 0),
         })
       }
     } catch (requestError) {

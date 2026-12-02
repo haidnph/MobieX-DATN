@@ -6,10 +6,12 @@ use App\Models\AttributeValue;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\FlashSaleItem;
+use App\Models\HomepageSection;
 use App\Models\InventoryTransaction;
 use App\Models\Product;
 use App\Models\ProductSpecification;
 use App\Models\ProductSpecificationDefinition;
+use App\Models\ProductStatusHistory;
 use App\Models\ProductVariant;
 use App\Services\HomepageService;
 use App\Services\MediaStorageService;
@@ -251,9 +253,9 @@ class ProductController extends Controller
             ->limit(3)
             ->get(['id', 'name', 'slug', 'parent_id']);
 
-        // 3. Gợi ý sản phẩm phù hợp nhất (áp dụng relevance ranking)
+        // 3. Gợi ý sản phẩm phù hợp nhất (chỉ lấy sản phẩm đang kinh doanh)
         $productQuery = Product::query()
-            ->whereIn('status', ['active', 'out_of_stock']);
+            ->where('status', 'active');
 
         // Apply detected brand/category if found
         if ($intent->brandId) {
@@ -1439,7 +1441,9 @@ class ProductController extends Controller
             'image_url' => 'nullable|string|max:1000',
         ]);
 
-        DB::transaction(function () use ($product, $validated) {
+        $oldStatus = $product->status;
+
+        DB::transaction(function () use ($request, $product, $validated, $oldStatus) {
             // Cập nhật thông tin sản phẩm.
             $productData = collect($validated)->only([
                 'name',
@@ -1451,6 +1455,17 @@ class ProductController extends Controller
             ])->toArray();
 
             $product->update($productData);
+
+            if (array_key_exists('status', $productData) && $productData['status'] !== $oldStatus) {
+                $this->recordProductStatusHistory(
+                    $product,
+                    $oldStatus,
+                    $productData['status'],
+                    $request->user()?->id,
+                    'status_updated',
+                    $request->input('reason')
+                );
+            }
 
             $firstVariant = $product->variants()
                 ->orderBy('id')
@@ -1649,9 +1664,9 @@ class ProductController extends Controller
     }
 
     /**
-     * Ngừng kinh doanh một sản phẩm.
+     * Ngừng kinh doanh một sản phẩm (không xóa vật lý, bảo toàn dữ liệu lịch sử).
      */
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         $product = Product::find($id);
 
@@ -1662,19 +1677,43 @@ class ProductController extends Controller
             ], 404);
         }
 
-        DB::transaction(function () use ($product) {
+        $warnings = $this->collectDiscontinueWarnings($product);
+        $oldStatus = $product->status;
+
+        DB::transaction(function () use ($request, $product, $oldStatus, $warnings) {
             $product->update([
                 'status' => 'inactive',
             ]);
 
             $product->variants()->update([
-                'status' => 'inactive',
+                'is_active' => false,
             ]);
+
+            if ($oldStatus !== 'inactive') {
+                $this->recordProductStatusHistory(
+                    $product,
+                    $oldStatus,
+                    'inactive',
+                    $request->user()?->id,
+                    'discontinue',
+                    $request->input('reason') ?: 'Admin ngừng kinh doanh sản phẩm',
+                    ['warnings' => $warnings]
+                );
+            }
         });
+
+        $this->invalidateProductCache();
+
+        $message = 'Đã ngừng kinh doanh sản phẩm thành công. Dữ liệu đơn hàng, đánh giá và lịch sử tồn kho vẫn được bảo toàn.';
+        if (! empty($warnings)) {
+            $message .= ' Lưu ý: '.implode(' ', $warnings);
+        }
 
         return response()->json([
             'status' => true,
-            'message' => 'Đã ngừng kinh doanh sản phẩm thành công.',
+            'is_deactivated' => true,
+            'warnings' => $warnings,
+            'message' => $message,
             'data' => [
                 'id' => $product->id,
                 'name' => $product->name,
@@ -1684,7 +1723,86 @@ class ProductController extends Controller
     }
 
     /**
-     * Cập nhật trạng thái nhiều sản phẩm.
+     * Khôi phục kinh doanh sản phẩm sau khi kiểm tra điều kiện danh mục, thương hiệu, biến thể, giá và tồn kho.
+     */
+    public function restore(Request $request, $id)
+    {
+        $product = Product::with(['brand', 'category', 'variants.inventory'])->find($id);
+
+        if (! $product) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Không tìm thấy sản phẩm.',
+            ], 404);
+        }
+
+        $readinessError = $this->validateProductRestoreReadiness($product);
+        if ($readinessError !== null) {
+            return response()->json([
+                'status' => false,
+                'message' => $readinessError,
+            ], 422);
+        }
+
+        $oldStatus = $product->status;
+
+        DB::transaction(function () use ($request, $product, $oldStatus) {
+            $product->update([
+                'status' => 'active',
+            ]);
+
+            $product->variants()
+                ->where('price', '>', 0)
+                ->update(['is_active' => true]);
+
+            if ($oldStatus !== 'active') {
+                $this->recordProductStatusHistory(
+                    $product,
+                    $oldStatus,
+                    'active',
+                    $request->user()?->id,
+                    'restore',
+                    $request->input('reason') ?: 'Admin khôi phục kinh doanh sản phẩm'
+                );
+            }
+        });
+
+        $this->invalidateProductCache();
+
+        return response()->json([
+            'status' => true,
+            'message' => "Đã khôi phục kinh doanh sản phẩm \"{$product->name}\" thành công.",
+            'data' => $product->fresh(['brand', 'category', 'variants.inventory']),
+        ], 200);
+    }
+
+    /**
+     * Lịch sử chuyển trạng thái kinh doanh của sản phẩm.
+     */
+    public function statusHistory($id)
+    {
+        $product = Product::find($id);
+
+        if (! $product) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Không tìm thấy sản phẩm.',
+            ], 404);
+        }
+
+        $histories = $product->statusHistories()
+            ->with('changedBy:id,name,email')
+            ->limit(50)
+            ->get();
+
+        return response()->json([
+            'status' => true,
+            'data' => $histories,
+        ], 200);
+    }
+
+    /**
+     * Cập nhật trạng thái nhiều sản phẩm có kiểm tra điều kiện từng bản ghi.
      */
     public function bulkStatus(Request $request)
     {
@@ -1692,29 +1810,81 @@ class ProductController extends Controller
             'ids' => 'required|array|min:1',
             'ids.*' => 'required|integer|distinct|exists:products,id',
             'status' => 'required|in:active,draft,inactive,out_of_stock',
+            'reason' => 'nullable|string|max:255',
         ]);
 
-        DB::transaction(function () use ($validated) {
-            Product::whereIn('id', $validated['ids'])
-                ->update([
-                    'status' => $validated['status'],
-                ]);
+        $targetStatus = $validated['status'];
+        $products = Product::with(['brand', 'category', 'variants.inventory'])
+            ->whereIn('id', $validated['ids'])
+            ->get();
 
-            // Chỉ thay đổi trạng thái biến thể khi sản phẩm được
-            // kích hoạt hoặc ngừng kinh doanh.
-            if (in_array($validated['status'], ['active', 'inactive'], true)) {
-                ProductVariant::whereIn('product_id', $validated['ids'])
-                    ->update([
-                        'status' => $validated['status'],
-                    ]);
+        $updatedIds = [];
+        $failed = [];
+        $warnings = [];
+
+        DB::transaction(function () use ($request, $products, $targetStatus, $validated, &$updatedIds, &$failed, &$warnings) {
+            foreach ($products as $product) {
+                $oldStatus = $product->status;
+
+                if ($targetStatus === 'active') {
+                    $readinessError = $this->validateProductRestoreReadiness($product);
+                    if ($readinessError !== null) {
+                        $failed[] = [
+                            'id' => $product->id,
+                            'name' => $product->name,
+                            'reason' => $readinessError,
+                        ];
+
+                        continue;
+                    }
+                }
+
+                if ($targetStatus === 'inactive') {
+                    foreach ($this->collectDiscontinueWarnings($product) as $warning) {
+                        $warnings[] = "[{$product->name}] {$warning}";
+                    }
+                }
+
+                $product->update(['status' => $targetStatus]);
+
+                if ($targetStatus === 'inactive') {
+                    $product->variants()->update(['is_active' => false]);
+                } elseif ($targetStatus === 'active') {
+                    $product->variants()->where('price', '>', 0)->update(['is_active' => true]);
+                }
+
+                if ($oldStatus !== $targetStatus) {
+                    $action = $targetStatus === 'inactive' ? 'bulk_discontinue' : ($targetStatus === 'active' ? 'bulk_restore' : 'bulk_status');
+                    $this->recordProductStatusHistory(
+                        $product,
+                        $oldStatus,
+                        $targetStatus,
+                        $request->user()?->id,
+                        $action,
+                        $validated['reason'] ?? null
+                    );
+                }
+
+                $updatedIds[] = $product->id;
             }
         });
 
+        $this->invalidateProductCache();
+
+        $updatedCount = count($updatedIds);
+        $failedCount = count($failed);
+        $message = "Đã cập nhật trạng thái cho {$updatedCount} sản phẩm.";
+        if ($failedCount > 0) {
+            $message .= " Có {$failedCount} sản phẩm chưa đủ điều kiện khôi phục.";
+        }
+
         return response()->json([
             'status' => true,
-            'message' => 'Cập nhật trạng thái cho '
-                .count($validated['ids'])
-                .' sản phẩm thành công.',
+            'updated_count' => $updatedCount,
+            'failed_count' => $failedCount,
+            'failed' => $failed,
+            'warnings' => $warnings,
+            'message' => $message,
         ], 200);
     }
 
@@ -1727,25 +1897,44 @@ class ProductController extends Controller
         $validated = $request->validate([
             'ids' => 'required|array|min:1',
             'ids.*' => 'required|integer|distinct|exists:products,id',
+            'reason' => 'nullable|string|max:255',
         ]);
 
-        $count = count($validated['ids']);
+        $products = Product::whereIn('id', $validated['ids'])->get();
+        $count = $products->count();
+        $warnings = [];
 
-        DB::transaction(function () use ($validated) {
-            Product::whereIn('id', $validated['ids'])
-                ->update([
-                    'status' => 'inactive',
-                ]);
+        DB::transaction(function () use ($request, $products, $validated, &$warnings) {
+            foreach ($products as $product) {
+                $oldStatus = $product->status;
+                $itemWarnings = $this->collectDiscontinueWarnings($product);
+                foreach ($itemWarnings as $warning) {
+                    $warnings[] = "[{$product->name}] {$warning}";
+                }
 
-            ProductVariant::whereIn('product_id', $validated['ids'])
-                ->update([
-                    'status' => 'inactive',
-                ]);
+                $product->update(['status' => 'inactive']);
+                $product->variants()->update(['is_active' => false]);
+
+                if ($oldStatus !== 'inactive') {
+                    $this->recordProductStatusHistory(
+                        $product,
+                        $oldStatus,
+                        'inactive',
+                        $request->user()?->id,
+                        'bulk_discontinue',
+                        $validated['reason'] ?? 'Admin ngừng kinh doanh hàng loạt',
+                        ['warnings' => $itemWarnings]
+                    );
+                }
+            }
         });
+
+        $this->invalidateProductCache();
 
         return response()->json([
             'status' => true,
             'deactivated_count' => $count,
+            'warnings' => $warnings,
             'message' => "Đã ngừng kinh doanh {$count} sản phẩm thành công.",
         ], 200);
     }
@@ -1876,6 +2065,99 @@ class ProductController extends Controller
                 $field => ['Giá niêm yết / so sánh phải lớn hơn giá bán hiện tại.'],
             ]);
         }
+    }
+
+    private function collectDiscontinueWarnings(Product $product): array
+    {
+        $warnings = [];
+
+        $variantIds = $product->variants()->pluck('id');
+        if ($variantIds->isNotEmpty()) {
+            $activeCampaignNames = FlashSaleItem::query()
+                ->whereIn('product_variant_id', $variantIds)
+                ->whereHas('flashSale', function ($q): void {
+                    $q->whereIn('status', ['scheduled', 'active'])
+                        ->where('end_at', '>', now());
+                })
+                ->with('flashSale:id,name')
+                ->get()
+                ->pluck('flashSale.name')
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            if (! empty($activeCampaignNames)) {
+                $warnings[] = 'Sản phẩm đang nằm trong chiến dịch Flash Sale ('.implode(', ', $activeCampaignNames).') và đã được loại khỏi hiển thị công khai.';
+            }
+        }
+
+        $pinnedSectionTitles = HomepageSection::query()
+            ->where('is_active', true)
+            ->get(['title', 'settings'])
+            ->filter(function ($section) use ($product): bool {
+                $ids = array_map('intval', $section->settings['product_ids'] ?? []);
+
+                return in_array((int) $product->id, $ids, true);
+            })
+            ->pluck('title')
+            ->filter()
+            ->values()
+            ->all();
+
+        if (! empty($pinnedSectionTitles)) {
+            $warnings[] = 'Sản phẩm đang được ghim trong khối trang chủ ('.implode(', ', $pinnedSectionTitles).').';
+        }
+
+        return $warnings;
+    }
+
+    private function validateProductRestoreReadiness(Product $product): ?string
+    {
+        if ($product->brand && ! $product->brand->is_active) {
+            return "Không thể khôi phục bán: Thương hiệu \"{$product->brand->name}\" hiện đang ngừng hoạt động.";
+        }
+
+        if ($product->category && ! $product->category->is_active) {
+            return "Không thể khôi phục bán: Danh mục \"{$product->category->name}\" hiện đang ngừng hoạt động.";
+        }
+
+        $variants = $product->variants;
+        if ($variants->isEmpty()) {
+            return 'Không thể khôi phục bán: Sản phẩm chưa có biến thể nào.';
+        }
+
+        $pricedVariants = $variants->filter(fn ($v) => (float) $v->price > 0);
+        if ($pricedVariants->isEmpty()) {
+            return 'Không thể khôi phục bán: Sản phẩm chưa có biến thể với giá bán hợp lệ (> 0).';
+        }
+
+        $totalAvailable = $pricedVariants->sum(fn ($v) => (int) ($v->inventory?->available_quantity ?? 0));
+        if ($totalAvailable <= 0) {
+            return 'Không thể khôi phục bán: Tổng tồn kho khả dụng bằng 0. Vui lòng nhập thêm tồn kho trước khi mở bán lại.';
+        }
+
+        return null;
+    }
+
+    private function recordProductStatusHistory(
+        Product $product,
+        ?string $fromStatus,
+        string $toStatus,
+        ?int $userId,
+        string $action,
+        ?string $reason = null,
+        array $metadata = []
+    ): void {
+        ProductStatusHistory::create([
+            'product_id' => $product->id,
+            'changed_by_user_id' => $userId,
+            'from_status' => $fromStatus,
+            'to_status' => $toStatus,
+            'action' => $action,
+            'reason' => $reason,
+            'metadata' => ! empty($metadata) ? $metadata : null,
+        ]);
     }
 
     private function invalidateProductCache(): void

@@ -19,17 +19,17 @@ import {
 import { resolveImageUrl } from '../../utils/resolveImageUrl'
 
 const STATUS_CONFIG = {
-  active:       { label: 'Đang bán',  variant: 'success' },
-  draft:        { label: 'Bản nháp',  variant: 'neutral' },
-  inactive:     { label: 'Tạm ẩn',    variant: 'warning' },
-  out_of_stock: { label: 'Hết hàng',  variant: 'error' },
+  active:       { label: 'Đang kinh doanh',   variant: 'success' },
+  draft:        { label: 'Bản nháp',          variant: 'neutral' },
+  inactive:     { label: 'Ngừng kinh doanh',  variant: 'warning' },
+  out_of_stock: { label: 'Hết hàng',          variant: 'error' },
 }
 
 const STATUS_TABS = [
   { key: '',             label: 'Tất cả' },
-  { key: 'active',       label: 'Đang bán' },
+  { key: 'active',       label: 'Đang kinh doanh' },
+  { key: 'inactive',     label: 'Ngừng kinh doanh' },
   { key: 'draft',        label: 'Bản nháp' },
-  { key: 'inactive',     label: 'Tạm ẩn' },
   { key: 'out_of_stock', label: 'Hết hàng' },
 ]
 
@@ -202,21 +202,36 @@ export default function AdminProductPage() {
     }
   }
 
-  // Single delete
+  // Single discontinue handler (soft-discontinue preserving orders & inventory history)
   const handleDelete = async () => {
     if (!deleteTarget) return
     setDeleting(true)
     try {
       const res = await axiosClient.delete(EP.ADMIN_PRODUCT_DETAIL(deleteTarget.id))
-      const msg = res.data?.message || 'Đã chuyển sản phẩm vào thùng rác!'
-      const toastType = res.data?.is_deactivated ? 'warning' : 'info'
-      showToast(msg, toastType)
+      const warnings = res.data?.warnings ?? []
+      const msg = res.data?.message || 'Đã ngừng kinh doanh sản phẩm thành công!'
+      showToast(msg, warnings.length > 0 ? 'warning' : 'success')
       setDeleteTarget(null)
       fetchProducts()
     } catch (err) {
-      showToast(err.message || 'Không thể xóa sản phẩm', 'error')
+      showToast(err.response?.data?.message || err.message || 'Không thể ngừng kinh doanh sản phẩm', 'error')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  // Single restore handler (validates brand, category, variants, price & stock)
+  const [restoringId, setRestoringId] = useState(null)
+  const handleRestore = async (product) => {
+    setRestoringId(product.id)
+    try {
+      const { data } = await axiosClient.post(EP.ADMIN_PRODUCT_RESTORE(product.id))
+      showToast(data.message || `Đã khôi phục kinh doanh "${product.name}"`, 'success')
+      fetchProducts()
+    } catch (err) {
+      showToast(err.response?.data?.message || err.message || 'Sản phẩm chưa đủ điều kiện khôi phục kinh doanh', 'error')
+    } finally {
+      setRestoringId(null)
     }
   }
 
@@ -225,11 +240,17 @@ export default function AdminProductPage() {
     if (selectedIds.length === 0) return
     setBulkLoading(true)
     try {
-      await axiosClient.post(EP.ADMIN_PRODUCTS_BULK_STATUS, {
+      const { data } = await axiosClient.post(EP.ADMIN_PRODUCTS_BULK_STATUS, {
         ids: selectedIds,
         status,
       })
-      showToast(`Đã cập nhật trạng thái cho ${selectedIds.length} sản phẩm thành công!`, 'success')
+      const failedCount = Number(data.failed_count ?? 0)
+      if (failedCount > 0) {
+        const firstReasons = (data.failed || []).slice(0, 2).map((f) => `${f.name}: ${f.reason}`).join(' | ')
+        showToast(`${data.message} (${firstReasons})`, 'warning')
+      } else {
+        showToast(data.message || `Đã cập nhật trạng thái cho ${selectedIds.length} sản phẩm thành công!`, 'success')
+      }
       setSelectedIds([])
       fetchProducts()
     } catch (err) {
@@ -239,7 +260,7 @@ export default function AdminProductPage() {
     }
   }
 
-  // Bulk delete
+  // Bulk discontinue
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return
     setBulkLoading(true)
@@ -247,12 +268,16 @@ export default function AdminProductPage() {
       const { data } = await axiosClient.post(EP.ADMIN_PRODUCTS_BULK_DELETE, {
         ids: selectedIds,
       })
-      showToast(data.message || `Đã xử lý xóa ${selectedIds.length} sản phẩm!`, 'success')
+      const warnings = data.warnings ?? []
+      showToast(
+        warnings.length > 0 ? `${data.message} Lưu ý: ${warnings[0]}` : (data.message || `Đã ngừng kinh doanh ${selectedIds.length} sản phẩm!`),
+        warnings.length > 0 ? 'warning' : 'success',
+      )
       setSelectedIds([])
       setBulkDeleteConfirmOpen(false)
       fetchProducts()
     } catch (err) {
-      showToast(err.response?.data?.message || 'Lỗi khi xóa hàng loạt', 'error')
+      showToast(err.response?.data?.message || 'Lỗi khi ngừng kinh doanh hàng loạt', 'error')
     } finally {
       setBulkLoading(false)
     }
@@ -359,14 +384,29 @@ export default function AdminProductPage() {
             <Icon name="edit" size="xs" />
             <span>Sửa</span>
           </Link>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-error hover:bg-error-container/20 p-1.5"
-            onClick={() => setDeleteTarget(p)}
-          >
-            <Icon name="delete" size="xs" />
-          </Button>
+          {p.status === 'inactive' ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-secondary hover:bg-secondary/15 px-2 py-1.5 text-xs font-semibold"
+              onClick={() => handleRestore(p)}
+              loading={restoringId === p.id}
+              title="Khôi phục kinh doanh"
+            >
+              <Icon name="play_circle" size="xs" />
+              <span className="ml-1">Khôi phục</span>
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-warning hover:bg-warning/15 p-1.5"
+              onClick={() => setDeleteTarget(p)}
+              title="Ngừng kinh doanh"
+            >
+              <Icon name="pause_circle" size="xs" />
+            </Button>
+          )}
         </div>
       ),
     },
@@ -448,25 +488,16 @@ export default function AdminProductPage() {
               onClick={() => handleBulkStatus('active')}
               disabled={bulkLoading}
             >
-              Đăng bán
+              Khôi phục kinh doanh
             </Button>
             <Button
               variant="outline"
               size="sm"
-              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs"
-              onClick={() => handleBulkStatus('inactive')}
-              disabled={bulkLoading}
-            >
-              Tạm ẩn
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="bg-error/30 text-white border-error/50 hover:bg-error/40 text-xs"
+              className="bg-warning/30 text-white border-warning/50 hover:bg-warning/40 text-xs"
               onClick={() => setBulkDeleteConfirmOpen(true)}
               disabled={bulkLoading}
             >
-              Xóa ({selectedIds.length})
+              Ngừng kinh doanh ({selectedIds.length})
             </Button>
           </div>
         }
@@ -482,27 +513,27 @@ export default function AdminProductPage() {
         emptyMessage="Không tìm thấy sản phẩm nào phù hợp với bộ lọc."
       />
 
-      {/* Single Delete Confirmation */}
+      {/* Single Discontinue Confirmation */}
       <ConfirmModal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
-        title="Xóa sản phẩm"
-        message={`Bạn có chắc chắn muốn chuyển sản phẩm "${deleteTarget?.name}" vào thùng rác không?`}
-        confirmText="Xác nhận chuyển thùng rác"
-        variant="danger"
+        title="Ngừng kinh doanh sản phẩm"
+        message={`Bạn có chắc muốn ngừng kinh doanh sản phẩm "${deleteTarget?.name}" không? Sản phẩm sẽ bị ẩn khỏi cửa hàng và chương trình khuyến mãi mới, nhưng toàn bộ lịch sử đơn hàng, đánh giá và tồn kho vẫn được giữ nguyên.`}
+        confirmText="Xác nhận ngừng kinh doanh"
+        variant="warning"
         loading={deleting}
       />
 
-      {/* Bulk Delete Confirmation */}
+      {/* Bulk Discontinue Confirmation */}
       <ConfirmModal
         open={bulkDeleteConfirmOpen}
         onClose={() => setBulkDeleteConfirmOpen(false)}
         onConfirm={handleBulkDelete}
-        title="Xóa hàng loạt sản phẩm"
-        message={`Bạn có chắc chắn muốn chuyển ${selectedIds.length} sản phẩm đã chọn vào thùng rác không?`}
-        confirmText={`Xóa ${selectedIds.length} sản phẩm`}
-        variant="danger"
+        title="Ngừng kinh doanh hàng loạt"
+        message={`Bạn có chắc muốn chuyển ${selectedIds.length} sản phẩm đã chọn sang trạng thái Ngừng kinh doanh không? Lịch sử đơn hàng và tồn kho sẽ được bảo toàn.`}
+        confirmText={`Ngừng kinh doanh ${selectedIds.length} sản phẩm`}
+        variant="warning"
         loading={bulkLoading}
       />
     </>

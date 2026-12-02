@@ -518,15 +518,16 @@ class OrderController extends Controller
                     ->first();
 
                 if (! $variant || $variant->status !== 'active' || ! $variant->is_active) {
+                    $productLabel = $variant?->product?->name ? "\"{$variant->product->name}\" " : '';
                     throw ValidationException::withMessages([
-                        'cart' => 'Một sản phẩm trong giỏ hàng không còn khả dụng.',
+                        'cart' => "Sản phẩm {$productLabel}không còn khả dụng hoặc đã ngừng kinh doanh.",
                     ]);
                 }
 
                 $product = $variant->product;
                 if (! $product || $product->status !== 'active') {
                     throw ValidationException::withMessages([
-                        'cart' => 'Một sản phẩm trong giỏ hàng không còn khả dụng hoặc đã ngừng kinh doanh.',
+                        'cart' => 'Sản phẩm "'.($product?->name ?? '#'.$variant->product_id).'" hiện đã ngừng kinh doanh và không thể đặt hàng.',
                     ]);
                 }
 

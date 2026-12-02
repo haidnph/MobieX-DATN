@@ -104,6 +104,10 @@ export default function CartPage() {
   }
 
   const handleProceedToCheckout = () => {
+    if (cartSummary.hasDiscontinuedItems || cartItems.some((item) => item.is_discontinued)) {
+      showToast('Giỏ hàng có sản phẩm đã ngừng kinh doanh. Vui lòng xóa khỏi giỏ hàng trước khi thanh toán.', 'error')
+      return
+    }
     if (!user) {
       navigate('/login', { state: { from: { pathname: '/checkout' } } })
       return
@@ -117,9 +121,22 @@ export default function CartPage() {
     return totals
   }, {})
 
+  const hasDiscontinuedItems = Boolean(
+    cartSummary.hasDiscontinuedItems || cartItems.some((item) => item.is_discontinued)
+  )
+
   // ── Slot 1: Cart Items List ──
   const cartItemsSlot = (
     <div className="space-y-4">
+      {hasDiscontinuedItems && (
+        <div className="rounded-2xl border border-error/40 bg-error/10 p-3.5 text-xs text-error flex items-center gap-2">
+          <Icon name="warning" size="xs" className="shrink-0" />
+          <span>
+            Một số sản phẩm trong giỏ hàng hiện đã <strong>ngừng kinh doanh</strong> và không thể đặt mua. Vui lòng xóa khỏi giỏ hàng trước khi tiếp tục thanh toán.
+          </span>
+        </div>
+      )}
+
       {cartSummary.quantityLimitAdjusted && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-700 flex items-center gap-2">
           <Icon name="info" size="xs" className="shrink-0 text-amber-600" />
@@ -151,6 +168,7 @@ export default function CartPage() {
           const itemTotal = price * item.quantity
           const activeFlashSale = item.flash_sale
           const regularPrice = Number(variant.price ?? price)
+          const isDiscontinued = Boolean(item.is_discontinued)
 
           const thumbnail =
             variant.image_url ||
@@ -161,7 +179,9 @@ export default function CartPage() {
           return (
             <Card
               key={item.id}
-              className="p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 relative"
+              className={`p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 relative ${
+                isDiscontinued ? 'border-error/40 bg-error/5 opacity-85' : ''
+              }`}
             >
               {/* Product Thumbnail */}
               <div className="w-20 h-20 rounded-xl bg-surface-container-high border border-outline-variant/20 overflow-hidden shrink-0 flex items-center justify-center p-2">
@@ -169,7 +189,7 @@ export default function CartPage() {
                   <img
                     src={thumbnail}
                     alt={product.name}
-                    className="w-full h-full object-contain"
+                    className={`w-full h-full object-contain ${isDiscontinued ? 'grayscale' : ''}`}
                   />
                 ) : (
                   <Icon name="smartphone" size="md" className="text-on-surface-variant" />
@@ -178,65 +198,78 @@ export default function CartPage() {
 
               {/* Product Info */}
               <div className="flex-1 min-w-0 text-center sm:text-left space-y-1">
-                <Link
-                  to={`/products/${product.id}${activeFlashSale ? `?variant=${variant.id}` : ''}`}
-                  className="text-sm font-bold text-on-surface hover:text-primary transition-colors line-clamp-1"
-                >
-                  {product.name || 'Sản phẩm MobieX'}
-                </Link>
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <Link
+                    to={`/products/${product.id}${activeFlashSale ? `?variant=${variant.id}` : ''}`}
+                    className="text-sm font-bold text-on-surface hover:text-primary transition-colors line-clamp-1"
+                  >
+                    {product.name || 'Sản phẩm MobieX'}
+                  </Link>
+                  {isDiscontinued && (
+                    <Badge variant="error" size="xs">Ngừng kinh doanh</Badge>
+                  )}
+                </div>
 
                 <p className="text-xs text-on-surface-variant">
                   Phiên bản: <strong className="text-on-surface">{formatVariantLabel(variant)}</strong>
                 </p>
 
-                <div className="flex items-center justify-center sm:justify-start gap-2 pt-0.5">
-                  <span className={`text-sm font-extrabold font-mono ${activeFlashSale ? 'text-error' : 'text-primary'}`}>
-                    {formatCurrencyVND(price)}
-                  </span>
-                  {activeFlashSale && (
-                    <Badge variant="error" size="xs">Flash Sale</Badge>
-                  )}
-                  {activeFlashSale && regularPrice > price && (
-                    <span className="text-xs text-outline line-through font-mono">
-                      {formatCurrencyVND(regularPrice)}
+                {isDiscontinued ? (
+                  <p className="text-xs font-semibold text-error pt-0.5">
+                    {item.unavailable_reason || 'Sản phẩm hiện đã ngừng kinh doanh và không thể đặt hàng.'}
+                  </p>
+                ) : (
+                  <div className="flex items-center justify-center sm:justify-start gap-2 pt-0.5">
+                    <span className={`text-sm font-extrabold font-mono ${activeFlashSale ? 'text-error' : 'text-primary'}`}>
+                      {formatCurrencyVND(price)}
                     </span>
-                  )}
-                </div>
+                    {activeFlashSale && (
+                      <Badge variant="error" size="xs">Flash Sale</Badge>
+                    )}
+                    {activeFlashSale && regularPrice > price && (
+                      <span className="text-xs text-outline line-through font-mono">
+                        {formatCurrencyVND(regularPrice)}
+                      </span>
+                    )}
+                  </div>
+                )}
 
-                {productLimitReached && (
+                {!isDiscontinued && productLimitReached && (
                   <p className="text-[10px] text-amber-500 font-medium">Đã đạt giới hạn mua tối đa 4 chiếc.</p>
                 )}
               </div>
 
               {/* Quantity Selector & Item Total */}
               <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-3 shrink-0">
-                <div className="flex items-center border border-outline-variant/40 rounded-xl overflow-hidden bg-surface-container-low select-none">
-                  <button
-                    type="button"
-                    onClick={() => handleQuantity(item.id, item.quantity, -1, maxStock)}
-                    disabled={item.quantity <= 1 || updatingId === item.id}
-                    className="px-2.5 py-1 text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                    aria-label="Giảm số lượng"
-                  >
-                    <Icon name="remove" size="xs" />
-                  </button>
-                  <span className="px-3 py-1 text-xs font-bold text-on-surface min-w-[2rem] text-center font-mono">
-                    {updatingId === item.id ? '...' : item.quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleQuantity(item.id, item.quantity, 1, maxStock)}
-                    disabled={productLimitReached || item.quantity >= maxStock || updatingId === item.id}
-                    className="px-2.5 py-1 text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                    aria-label="Tăng số lượng"
-                  >
-                    <Icon name="add" size="xs" />
-                  </button>
-                </div>
+                {!isDiscontinued && (
+                  <div className="flex items-center border border-outline-variant/40 rounded-xl overflow-hidden bg-surface-container-low select-none">
+                    <button
+                      type="button"
+                      onClick={() => handleQuantity(item.id, item.quantity, -1, maxStock)}
+                      disabled={item.quantity <= 1 || updatingId === item.id}
+                      className="px-2.5 py-1 text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                      aria-label="Giảm số lượng"
+                    >
+                      <Icon name="remove" size="xs" />
+                    </button>
+                    <span className="px-3 py-1 text-xs font-bold text-on-surface min-w-[2rem] text-center font-mono">
+                      {updatingId === item.id ? '...' : item.quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleQuantity(item.id, item.quantity, 1, maxStock)}
+                      disabled={productLimitReached || item.quantity >= maxStock || updatingId === item.id}
+                      className="px-2.5 py-1 text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                      aria-label="Tăng số lượng"
+                    >
+                      <Icon name="add" size="xs" />
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-extrabold text-on-surface font-mono">
-                    {formatCurrencyVND(itemTotal)}
+                    {isDiscontinued ? 'Không tính tiền' : formatCurrencyVND(itemTotal)}
                   </span>
                   <button
                     type="button"
@@ -348,6 +381,7 @@ export default function CartPage() {
         size="lg"
         fullWidth
         rightIcon="arrow_forward"
+        disabled={hasDiscontinuedItems}
         onClick={handleProceedToCheckout}
       >
         Tiến hành đặt hàng
