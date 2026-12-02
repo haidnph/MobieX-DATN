@@ -747,10 +747,13 @@ Route::middleware([
         ->whereNumber('id')
         ->name('api.orders.reorder');
 
-    // Product review submission
+    // Product review submission & update
     Route::post('/products/{id}/reviews', [ReviewController::class, 'store'])
         ->whereNumber('id')
         ->name('api.products.reviews.store');
+    Route::patch('/reviews/{id}', [ReviewController::class, 'update'])
+        ->whereNumber('id')
+        ->name('api.reviews.update');
 
     // Customer Return & Refund Requests
     Route::get('/returns', [ReturnController::class, 'index'])->name('api.returns.index');

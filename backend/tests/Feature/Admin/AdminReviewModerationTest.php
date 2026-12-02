@@ -189,4 +189,35 @@ class AdminReviewModerationTest extends TestCase
 
         $response->assertStatus(403);
     }
+
+    public function test_hiding_review_requires_moderation_note_and_updates_public_stats(): void
+    {
+        $review = Review::create([
+            'product_id' => $this->product->id,
+            'user_id' => $this->regularUser->id,
+            'order_item_id' => $this->orderItem->id,
+            'rating' => 5,
+            'title' => 'Approved first',
+            'status' => 'approved',
+        ]);
+
+        // Missing note when hiding -> 422
+        $this->actingAs($this->adminUser, 'sanctum')
+            ->patchJson("/api/admin/reviews/{$review->id}/status", ['status' => 'hidden'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['moderation_note']);
+
+        // Hide with valid note -> 200 and excluded from product stats immediately
+        $this->actingAs($this->adminUser, 'sanctum')
+            ->patchJson("/api/admin/reviews/{$review->id}/status", [
+                'status' => 'hidden',
+                'moderation_note' => 'Spam không liên quan sản phẩm',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'hidden');
+
+        $productDetail = $this->getJson("/api/products/{$this->product->id}");
+        $productDetail->assertOk();
+        $this->assertEquals(0, $productDetail->json('data.reviews_count'));
+    }
 }

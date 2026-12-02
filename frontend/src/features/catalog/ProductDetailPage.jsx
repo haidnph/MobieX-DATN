@@ -620,7 +620,15 @@ export default function ProductDetailPage() {
                         {rev.user?.name?.charAt(0) || 'K'}
                       </div>
                       <div>
-                        <p className="text-xs font-bold text-on-surface">{rev.user?.name || 'Khách hàng'}</p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-bold text-on-surface">{rev.user?.name || 'Khách hàng'}</p>
+                          {(rev.is_verified_purchase || rev.order_item_id) && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded">
+                              <Icon name="verified" size="xs" />
+                              Đã mua hàng
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[10px] text-on-surface-variant">{formatDate(rev.created_at)}</p>
                       </div>
                     </div>
@@ -632,6 +640,24 @@ export default function ProductDetailPage() {
                   </div>
                   {rev.title && <h4 className="text-xs font-bold text-on-surface">{rev.title}</h4>}
                   <p className="text-xs text-on-surface-variant leading-relaxed">{rev.content}</p>
+                  {Array.isArray(rev.images) && rev.images.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {rev.images.map((img) => (
+                        <img
+                          key={img.id || img.image_path}
+                          src={img.image_path?.startsWith('http') ? img.image_path : `/storage/${img.image_path}`}
+                          alt={img.alt_text || 'Ảnh đánh giá'}
+                          className="w-14 h-14 object-cover rounded-lg border border-outline-variant/30"
+                        />
+                      ))}
+                    </div>
+                  )}
+                  {rev.admin_reply && (
+                    <div className="rounded-lg bg-surface-container-low border border-outline-variant/20 p-2.5 text-[11px] space-y-0.5">
+                      <p className="font-bold text-primary">Phản hồi từ MobieX:</p>
+                      <p className="text-on-surface-variant">{rev.admin_reply}</p>
+                    </div>
+                  )}
                 </Card>
               ))}
             </div>

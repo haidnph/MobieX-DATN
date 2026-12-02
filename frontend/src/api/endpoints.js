@@ -18,6 +18,7 @@ const EP = {
   PRODUCT_COMPARE: '/products/compare',
   PRODUCT_DETAIL: (id) => `/products/${id}`,
   PRODUCT_REVIEWS: (id) => `/products/${id}/reviews`,
+  REVIEW_UPDATE: (id) => `/reviews/${id}`,
   CATEGORY_ATTRIBUTES: (categoryId) =>
     `/categories/${categoryId}/attributes`,
   ATTRIBUTE_VALUES: (attributeId) =>

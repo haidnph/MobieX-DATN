@@ -191,4 +191,46 @@ class ProductReviewSubmissionTest extends TestCase
                 'message' => 'Món hàng này đã được đánh giá.',
             ]);
     }
+
+    public function test_public_reviews_support_star_filter_sorting_rating_summary_and_edit_pending(): void
+    {
+        $item1 = $this->createOrderWithItem($this->user, 'delivered');
+        $item2 = $this->createOrderWithItem($this->otherUser, 'delivered');
+
+        $r1 = $this->actingAs($this->user, 'sanctum')->postJson("/api/products/{$this->product->id}/reviews", [
+            'order_item_id' => $item1->id,
+            'rating' => 5,
+            'content' => 'Xuất sắc',
+        ]);
+        $r1->assertStatus(201);
+        $reviewId = $r1->json('data.id');
+
+        // Author can edit while still pending
+        $this->actingAs($this->user, 'sanctum')
+            ->patchJson("/api/reviews/{$reviewId}", ['content' => 'Xuất sắc sau 1 tuần'])
+            ->assertOk()
+            ->assertJsonPath('data.content', 'Xuất sắc sau 1 tuần');
+
+        \App\Models\Review::query()->whereKey($reviewId)->update(['status' => 'approved']);
+        \App\Models\Review::create([
+            'product_id' => $this->product->id,
+            'user_id' => $this->otherUser->id,
+            'order_item_id' => $item2->id,
+            'rating' => 3,
+            'content' => 'Ổn',
+            'status' => 'approved',
+        ]);
+
+        $allRes = $this->getJson("/api/products/{$this->product->id}/reviews");
+        $allRes->assertOk()
+            ->assertJsonPath('rating_summary.count', 2)
+            ->assertJsonPath('rating_summary.average', 4)
+            ->assertJsonPath('rating_summary.distribution.5', 1)
+            ->assertJsonPath('rating_summary.distribution.3', 1);
+
+        $onlyFiveRes = $this->getJson("/api/products/{$this->product->id}/reviews?rating=5");
+        $onlyFiveRes->assertOk();
+        $this->assertCount(1, $onlyFiveRes->json('data'));
+        $this->assertTrue($onlyFiveRes->json('data.0.is_verified_purchase'));
+    }
 }

@@ -18,6 +18,7 @@ class AdminReviewController extends Controller
                 'product:id,name,slug',
                 'orderItem:id,product_name,variant_name,sku',
                 'moderator:id,name',
+                'images',
             ])
             ->latest();
 
@@ -31,6 +32,16 @@ class AdminReviewController extends Controller
 
         if ($request->filled('rating')) {
             $query->where('rating', (int) $request->query('rating'));
+        }
+
+        if ($request->filled('search')) {
+            $term = trim((string) $request->query('search'));
+            $query->where(function ($q) use ($term): void {
+                $q->where('title', 'like', "%{$term}%")
+                    ->orWhere('content', 'like', "%{$term}%")
+                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$term}%")->orWhere('email', 'like', "%{$term}%"))
+                    ->orWhereHas('product', fn ($p) => $p->where('name', 'like', "%{$term}%"));
+            });
         }
 
         $perPage = min(max((int) $request->query('per_page', 15), 1), 100);
@@ -60,8 +71,15 @@ class AdminReviewController extends Controller
 
         $validated = $request->validate([
             'status' => ['required', Rule::in(['pending', 'approved', 'hidden'])],
-            'moderation_note' => ['nullable', 'string', 'max:255'],
-            'admin_reply' => ['nullable', 'string'],
+            'moderation_note' => [
+                $request->input('status') === 'hidden' ? 'required' : 'nullable',
+                'string',
+                'min:3',
+                'max:255',
+            ],
+            'admin_reply' => ['nullable', 'string', 'max:2000'],
+        ], [
+            'moderation_note.required' => 'Vui lòng nhập lý do ẩn đánh giá để lưu lịch sử kiểm duyệt.',
         ]);
 
         $review->status = $validated['status'];
