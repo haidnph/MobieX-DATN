@@ -609,4 +609,39 @@ class FlashSaleCouponRulesTest extends TestCase
         // Quota Flash Sale chỉ tăng đúng 1
         $this->assertEquals(1, $this->flashSaleItem->fresh()->quantity_reserved);
     }
+
+    public function test_coupon_never_stacks_onto_flash_sale_items_even_if_legacy_flag_set(): void
+    {
+        $this->createCoupon([
+            'code' => 'NOSTACK20',
+            'discount_type' => 'percent',
+            'discount_value' => 20,
+            'applies_to_sale_items' => true,
+            'is_stackable' => true,
+        ]);
+
+        $cart = Cart::create(['user_id' => $this->customer->id, 'status' => 'active']);
+        CartItem::create([
+            'cart_id' => $cart->id,
+            'product_variant_id' => $this->variantFlashSale->id,
+            'quantity' => 1,
+        ]);
+
+        $this->actingAs($this->customer, 'sanctum')
+            ->postJson('/api/cart/apply-coupon', ['coupon_code' => 'NOSTACK20'])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'COUPON_NOT_APPLICABLE');
+
+        $this->actingAs($this->customer, 'sanctum')
+            ->postJson('/api/orders', [
+                'shipping_name' => 'Người Nhận Test',
+                'shipping_phone' => '0988111222',
+                'shipping_address_line' => '123 Đường Test, Hà Nội',
+                'shipping_method_id' => $this->shippingMethod->id,
+                'payment_method' => 'cod',
+                'coupon_code' => 'NOSTACK20',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'COUPON_NOT_APPLICABLE');
+    }
 }

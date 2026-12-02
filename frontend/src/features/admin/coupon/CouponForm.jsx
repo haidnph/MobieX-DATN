@@ -247,7 +247,7 @@ export default function CouponForm({
       is_active: Boolean(form.is_active),
       show_on_home: form.show_on_home,
       applies_to_sale_items: form.applies_to_sale_items,
-      is_stackable: form.is_stackable,
+      is_stackable: false,
     }
 
     if (onSubmit) {
@@ -634,9 +634,14 @@ export default function CouponForm({
                   </fieldset>
                 ))}
               </div>
-              <div className="flex flex-wrap gap-4 text-xs">
-                <label className="flex items-center gap-2"><input type="checkbox" checked={form.applies_to_sale_items} onChange={(event) => handleFieldChange('applies_to_sale_items', event.target.checked)} /> Cho phép áp dụng với sản phẩm Flash Sale</label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_stackable} onChange={(event) => handleFieldChange('is_stackable', event.target.checked)} /> Cho phép cộng dồn với khuyến mãi khác</label>
+              <div className="space-y-2 text-xs">
+                <label className="flex items-center gap-2 text-on-surface-variant">
+                  <input type="checkbox" checked={form.applies_to_sale_items} onChange={(event) => handleFieldChange('applies_to_sale_items', event.target.checked)} />
+                  <span>Ghi nhận phạm vi cho danh mục/sản phẩm (không trừ giảm giá lên sản phẩm đang chạy Flash Sale)</span>
+                </label>
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
+                  Chính sách MobieX: Mỗi đơn hàng chỉ áp dụng tối đa 1 mã giảm giá và không cộng dồn với giá Flash Sale.
+                </p>
               </div>
               <label htmlFor="coupon-product-search" className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider block">
                 Sản phẩm được áp dụng
@@ -837,6 +842,45 @@ export default function CouponForm({
           </div>
 
           {/* Card: Thống kê sử dụng (Chỉ hiển thị khi Edit) */}
+          {/* Live Coupon Card Preview & Validation Warnings (Item 11) */}
+          <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-4 shadow-sm">
+            <h3 className="text-sm font-bold text-on-surface uppercase tracking-wider flex items-center gap-2">
+              <span className="material-symbols-outlined text-primary text-base">visibility</span>
+              Xem trước thẻ Voucher
+            </h3>
+            <div className="rounded-xl border border-primary/30 bg-surface p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono font-bold text-primary text-sm">
+                  {(form.code || 'MÃ_CHƯA_NHẬP').toUpperCase()}
+                </span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${form.is_active ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-surface-container-high text-outline'}`}>
+                  {form.is_active ? 'Hoạt động' : 'Tạm dừng'}
+                </span>
+              </div>
+              <p className="text-xs font-semibold text-on-surface">{form.name || 'Tên chương trình ưu đãi'}</p>
+              <p className="text-sm font-extrabold text-primary">
+                Giảm{' '}
+                {form.discount_type === 'percent'
+                  ? `${Number(form.discount_value || 0)}%`
+                  : `${Number(form.discount_value || 0).toLocaleString('vi-VN')} đ`}
+                {form.discount_type === 'percent' && form.max_discount ? ` (tối đa ${Number(form.max_discount).toLocaleString('vi-VN')} đ)` : ''}
+              </p>
+              <p className="text-[11px] text-on-surface-variant">
+                Đơn tối thiểu: {Number(form.min_order_amount || 0) > 0 ? `${Number(form.min_order_amount).toLocaleString('vi-VN')} đ` : 'Không giới hạn'}
+              </p>
+            </div>
+            {form.start_at && form.end_at && new Date(form.end_at) <= new Date(form.start_at) && (
+              <p className="text-xs text-error bg-error/10 border border-error/20 rounded-lg px-3 py-2">
+                Cảnh báo: Thời gian kết thúc đang nhỏ hơn hoặc bằng thời gian bắt đầu.
+              </p>
+            )}
+            {form.discount_type === 'fixed' && Number(form.discount_value) > 0 && Number(form.min_order_amount) > 0 && Number(form.discount_value) > Number(form.min_order_amount) && (
+              <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                Lưu ý: Mức giảm cố định đang lớn hơn giá trị đơn tối thiểu.
+              </p>
+            )}
+          </div>
+
           {isEdit && initialData && (
             <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-4 shadow-sm">
               <h3 className="text-sm font-bold text-on-surface uppercase tracking-wider flex items-center gap-2">
@@ -899,6 +943,25 @@ export default function CouponForm({
                         )}%`,
                       }}
                     />
+                  </div>
+                </div>
+              )}
+
+              {/* Coupon Audit History (Item 11) */}
+              {Array.isArray(initialData.histories) && initialData.histories.length > 0 && (
+                <div className="space-y-2 pt-3 border-t border-outline-variant/15">
+                  <p className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+                    Lịch sử thay đổi gần đây
+                  </p>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                    {initialData.histories.slice(0, 8).map((h) => (
+                      <div key={h.id} className="text-[11px] bg-surface-container-low rounded-lg p-2 border border-outline-variant/15">
+                        <p className="font-semibold text-on-surface">{h.summary || h.action}</p>
+                        <p className="text-outline">
+                          {h.actor?.name || 'Admin'} · {h.created_at ? new Date(h.created_at).toLocaleString('vi-VN') : ''}
+                        </p>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

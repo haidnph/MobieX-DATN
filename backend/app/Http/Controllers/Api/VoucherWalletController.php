@@ -51,6 +51,9 @@ class VoucherWalletController extends Controller
             'remaining' => $coupon->issued_quantity === null ? null : max(0, $coupon->issued_quantity - DB::table('user_coupons')->where('coupon_id', $coupon->id)->count()),
             'usage_remaining' => $coupon->usage_limit === null ? null : max(0, $coupon->usage_limit - $coupon->used_count - $coupon->reserved_count),
             'saved_count' => DB::table('user_coupons')->where('coupon_id', $coupon->id)->count(),
+            'voucher_phase' => ($coupon->start_at && now()->lt($coupon->start_at))
+                ? 'upcoming'
+                : (($coupon->end_at && now()->gt($coupon->end_at)) ? 'expired' : 'active'),
             'reason' => $this->reason($coupon, $userId),
             'saved' => $userId ? DB::table('user_coupons')->where('user_id', $userId)->where('coupon_id', $coupon->id)->exists() : false,
         ]);
@@ -67,22 +70,26 @@ class VoucherWalletController extends Controller
         $couponIds = collect($validated['coupon_ids'] ?? [])->map(fn ($id): int => (int) $id);
 
         $query = Coupon::query()->where('is_active', true);
-        if ($request->boolean('section')) {
-            if ($couponIds->isEmpty()) {
-                $query->whereRaw('1 = 0');
-            } else {
-                $query->whereIn('id', $couponIds);
-            }
-        } elseif ($couponIds->isNotEmpty()) {
+        if ($couponIds->isNotEmpty()) {
             $query->whereIn('id', $couponIds);
         } else {
             $query->where('show_on_home', true);
         }
 
-        $coupons = $query->get()->filter(fn (Coupon $coupon): bool => $this->reason($coupon) === null);
+        $coupons = $query->get()->filter(function (Coupon $coupon): bool {
+            $reason = $this->reason($coupon);
+
+            // Showcase active AND upcoming public home vouchers, hiding expired/exhausted/inactive ones.
+            return $reason === null || $reason === 'Chưa đến thời gian sử dụng';
+        });
         if ($couponIds->isNotEmpty()) {
             $positions = array_flip($couponIds->all());
             $coupons = $coupons->sortBy(fn (Coupon $coupon): int => $positions[$coupon->id] ?? PHP_INT_MAX);
+        } else {
+            $coupons = $coupons->sortBy(fn (Coupon $coupon): array => [
+                ($coupon->start_at && now()->lt($coupon->start_at)) ? 1 : 0,
+                $coupon->end_at?->timestamp ?? PHP_INT_MAX,
+            ]);
         }
 
         return response()->json(['data' => $coupons->map(fn (Coupon $coupon): array => $this->row($coupon, $userId))->values()]);

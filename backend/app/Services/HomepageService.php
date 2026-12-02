@@ -693,9 +693,6 @@ class HomepageService
                 $query = Coupon::query()
                     ->where('is_active', true)
                     ->where(function ($couponQuery): void {
-                        $couponQuery->whereNull('start_at')->orWhere('start_at', '<=', now());
-                    })
-                    ->where(function ($couponQuery): void {
                         $couponQuery->whereNull('end_at')->orWhere('end_at', '>=', now());
                     })
                     ->where(function ($couponQuery): void {
@@ -707,7 +704,13 @@ class HomepageService
                     $coupons = $query->get()->keyBy('id');
                     $items = collect($couponIds)->map(static fn (int $id) => $coupons->get($id))->filter()->take($limit)->values();
                 } else {
-                    $items = collect();
+                    $items = $query
+                        ->where('show_on_home', true)
+                        ->orderByRaw('CASE WHEN start_at IS NULL OR start_at <= ? THEN 0 ELSE 1 END ASC', [now()])
+                        ->orderBy('end_at')
+                        ->limit($limit)
+                        ->get()
+                        ->values();
                 }
                 break;
 

@@ -528,4 +528,81 @@ class CouponLifecycleAndRulesTest extends TestCase
         // Chỉ giảm 10% trên 30.000.000 (3.000.000), phụ kiện 500.000 không được giảm
         $this->assertEquals(3000000, (float) $resCartMixed->json('data.discount_amount'));
     }
+
+    public function test_admin_coupon_filters_history_and_disables_stacking(): void
+    {
+        $createRes = $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/admin/coupons', [
+                'code' => 'LIFECYCLE10',
+                'name' => 'Voucher Test Lifecycle',
+                'discount_type' => 'percent',
+                'discount_value' => 10,
+                'is_stackable' => true, // Attempted stackable flag must be ignored/forced false
+                'show_on_home' => true,
+                'start_at' => now()->addDays(2)->toIso8601String(),
+                'end_at' => now()->addDays(10)->toIso8601String(),
+            ]);
+
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.is_stackable', false);
+
+        $couponId = $createRes->json('data.id');
+        $this->assertDatabaseHas('coupon_histories', [
+            'coupon_id' => $couponId,
+            'action' => 'created',
+        ]);
+
+        // Filter upcoming coupons
+        $upcomingRes = $this->actingAs($this->admin, 'sanctum')
+            ->getJson('/api/admin/coupons?lifecycle_status=upcoming&search=LIFECYCLE10');
+        $upcomingRes->assertOk()
+            ->assertJsonPath('data.0.id', $couponId)
+            ->assertJsonPath('data.0.lifecycle_status', 'upcoming');
+
+        // Deactivate & activate log audit trail
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/admin/coupons/{$couponId}/deactivate")
+            ->assertOk();
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/admin/coupons/{$couponId}/activate")
+            ->assertOk();
+
+        $detailRes = $this->actingAs($this->admin, 'sanctum')
+            ->getJson("/api/admin/coupons/{$couponId}");
+        $detailRes->assertOk();
+        $this->assertGreaterThanOrEqual(3, count($detailRes->json('data.histories') ?? []));
+    }
+
+    public function test_public_vouchers_showcase_returns_show_on_home_active_and_upcoming(): void
+    {
+        $activeHome = $this->createCoupon([
+            'code' => 'HOMEACTIVE',
+            'show_on_home' => true,
+            'is_active' => true,
+            'start_at' => now()->subDay(),
+            'end_at' => now()->addDays(3),
+        ]);
+        $upcomingHome = $this->createCoupon([
+            'code' => 'HOMEUPCOMING',
+            'show_on_home' => true,
+            'is_active' => true,
+            'start_at' => now()->addDay(),
+            'end_at' => now()->addDays(5),
+        ]);
+        $expiredHome = $this->createCoupon([
+            'code' => 'HOMEEXPIRED',
+            'show_on_home' => true,
+            'is_active' => true,
+            'start_at' => now()->subDays(10),
+            'end_at' => now()->subDay(),
+        ]);
+
+        $res = $this->getJson('/api/vouchers/public?section=1');
+        $res->assertOk();
+
+        $rows = collect($res->json('data'));
+        $this->assertTrue($rows->contains(fn ($r) => $r['code'] === 'HOMEACTIVE' && $r['voucher_phase'] === 'active'));
+        $this->assertTrue($rows->contains(fn ($r) => $r['code'] === 'HOMEUPCOMING' && $r['voucher_phase'] === 'upcoming'));
+        $this->assertFalse($rows->contains(fn ($r) => $r['code'] === 'HOMEEXPIRED'));
+    }
 }

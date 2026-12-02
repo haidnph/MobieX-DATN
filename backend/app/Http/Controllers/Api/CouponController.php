@@ -112,11 +112,12 @@ class CouponController extends Controller
             ], 422);
         }
 
+        $hasFlashSaleItem = false;
         $eligibleSubtotal = $this->couponRules->eligibleSubtotal(
             $coupon,
             $cart->items,
             static fn ($item): int => (int) ($item->variant?->product_id ?? 0),
-            function ($item) use ($saleItems, $userId, $coupon): float {
+            function ($item) use ($saleItems, $userId, &$hasFlashSaleItem): float {
                 $variant = $item->variant;
                 if (! $variant || ! $variant->is_active) {
                     return 0.0;
@@ -126,24 +127,25 @@ class CouponController extends Controller
                 $remainingSale = $saleItem ? app(FlashSalePricing::class)->remainingQuantity($saleItem, (int) $userId) : 0;
                 $itemQty = (int) $item->quantity;
                 $saleQty = min($itemQty, $remainingSale);
+                if ($saleQty > 0) {
+                    $hasFlashSaleItem = true;
+                }
                 $normalQty = $itemQty - $saleQty;
 
-                if ($coupon->applies_to_sale_items && $coupon->is_stackable) {
-                    $salePrice = $saleItem ? (float) $saleItem->sale_price : (float) $variant->price;
-
-                    return ($saleQty * $salePrice) + ($normalQty * (float) $variant->price);
-                }
-
-                // D-04: Dòng Flash Sale bị loại khỏi nhóm đủ điều kiện; phần hàng thường (nếu có) được tính vào nhóm đủ điều kiện
+                // Item 12 / D-04: Không cộng dồn mã giảm giá với sản phẩm đang hưởng Flash Sale; phần mua ở giá gốc vẫn được tính
                 return (float) $variant->price * $normalQty;
             },
         );
 
         if ($eligibleSubtotal <= 0) {
+            $reasonMsg = $hasFlashSaleItem
+                ? 'Mã giảm giá không áp dụng đồng thời cho sản phẩm đang hưởng chương trình Flash Sale.'
+                : 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.';
+
             return response()->json([
-                'message' => 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.',
+                'message' => $reasonMsg,
                 'code' => 'COUPON_NOT_APPLICABLE',
-                'errors' => ['coupon_code' => ['COUPON_NOT_APPLICABLE: Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.']],
+                'errors' => ['coupon_code' => ['COUPON_NOT_APPLICABLE: '.$reasonMsg]],
             ], 422);
         }
 
@@ -204,7 +206,10 @@ class CouponController extends Controller
             if (! $coupon || ! $coupon->is_active || ($coupon->start_at && now()->lt($coupon->start_at)) || ($coupon->end_at && now()->gt($coupon->end_at)) || ($coupon->usage_limit !== null && $coupon->used_count + $coupon->reserved_count >= $coupon->usage_limit) || $this->couponRules->customerLimitReached($coupon, $request->user()->id)) {
                 return response()->json(['message' => 'Voucher không còn khả dụng.'], 422);
             }
-            $eligible = $this->couponRules->eligibleSubtotal($coupon, [$variant], fn ($x) => $x->product_id, fn ($x) => $onSale ? 0 : $subtotal);
+            if ($onSale) {
+                return response()->json(['message' => 'Mã giảm giá không áp dụng đồng thời cho sản phẩm đang hưởng chương trình Flash Sale.'], 422);
+            }
+            $eligible = $this->couponRules->eligibleSubtotal($coupon, [$variant], fn ($x) => $x->product_id, fn ($x) => $subtotal);
             if ($eligible <= 0 || $eligible < (float) $coupon->min_order_amount) {
                 return response()->json(['message' => 'Sản phẩm hoặc giá trị đơn chưa đủ điều kiện Voucher.'], 422);
             }
@@ -212,6 +217,6 @@ class CouponController extends Controller
             $code = $coupon->code;
         }
 
-        return response()->json(['data' => ['items' => [['id' => $variant->id, 'variant' => $variant, 'quantity' => $v['quantity'], 'price' => $price]], 'subtotal' => $subtotal, 'discount' => $discount, 'total' => $subtotal - $discount, 'couponCode' => $code]]);
+        return response()->json(['data' => ['items' => [['id' => $variant->id, 'variant' => $variant, 'quantity' => $v['quantity'], 'price' => $price]], 'subtotal' => $subtotal, 'discount' => $discount, 'total' => max(0.0, floor($subtotal - $discount)), 'couponCode' => $code]]);
     }
 }

@@ -996,20 +996,31 @@ class OrderController extends Controller
                     ], 422));
                 }
 
+                $hasFlashSaleLine = false;
                 $eligibleSubtotal = $this->couponRules->eligibleSubtotal(
                     $coupon,
                     $preparedItems,
                     static fn (array $item): int => (int) $item['product']->id,
-                    fn (array $item): float => $item['flash_sale_item'] && ! ($coupon->applies_to_sale_items && $coupon->is_stackable)
-                        ? 0.0
-                        : (float) $item['subtotal'],
+                    function (array $item) use (&$hasFlashSaleLine): float {
+                        if ($item['flash_sale_item']) {
+                            $hasFlashSaleLine = true;
+
+                            return 0.0;
+                        }
+
+                        return (float) $item['subtotal'];
+                    },
                 );
 
                 if ($eligibleSubtotal <= 0) {
+                    $reasonMsg = $hasFlashSaleLine
+                        ? 'Mã giảm giá không áp dụng đồng thời cho sản phẩm đang hưởng chương trình Flash Sale.'
+                        : 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.';
+
                     throw new HttpResponseException(response()->json([
-                        'message' => 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.',
+                        'message' => $reasonMsg,
                         'code' => 'COUPON_NOT_APPLICABLE',
-                        'errors' => ['coupon_code' => ['COUPON_NOT_APPLICABLE: Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.']],
+                        'errors' => ['coupon_code' => ['COUPON_NOT_APPLICABLE: '.$reasonMsg]],
                     ], 422));
                 }
 

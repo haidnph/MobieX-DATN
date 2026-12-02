@@ -82,4 +82,9 @@ class Coupon extends Model
     {
         return $this->belongsToMany(User::class, 'user_coupons');
     }
+
+    public function histories(): HasMany
+    {
+        return $this->hasMany(CouponHistory::class)->orderByDesc('id');
+    }
 }

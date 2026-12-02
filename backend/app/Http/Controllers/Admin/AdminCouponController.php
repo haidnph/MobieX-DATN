@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Coupon;
+use App\Models\CouponHistory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,11 +15,15 @@ class AdminCouponController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Coupon::query()->withCount(['orders', 'redemptions', 'collectors'])->latest();
+        $query = Coupon::query()->withCount(['orders', 'redemptions', 'collectors']);
 
         if ($request->filled('search')) {
             $search = trim((string) $request->query('search'));
-            $query->where('code', 'like', "%{$search}%");
+            $query->where(function ($q) use ($search): void {
+                $q->where('code', 'like', "%{$search}%")
+                    ->orWhere('name', 'like', "%{$search}%")
+                    ->orWhere('description', 'like', "%{$search}%");
+            });
         }
 
         if ($request->filled('discount_type')) {
@@ -29,15 +34,56 @@ class AdminCouponController extends Controller
             $query->where('is_active', filter_var($request->query('is_active'), FILTER_VALIDATE_BOOLEAN));
         }
 
+        $now = now();
+        $lifecycle = strtolower(trim((string) $request->query('lifecycle_status', '')));
+        if ($lifecycle === 'paused') {
+            $query->where('is_active', false);
+        } elseif ($lifecycle === 'expired') {
+            $query->whereNotNull('end_at')->where('end_at', '<', $now);
+        } elseif ($lifecycle === 'upcoming') {
+            $query->where('is_active', true)->whereNotNull('start_at')->where('start_at', '>', $now);
+        } elseif ($lifecycle === 'exhausted') {
+            $query->whereNotNull('usage_limit')->whereRaw('(used_count + reserved_count) >= usage_limit');
+        } elseif ($lifecycle === 'active') {
+            $query->where('is_active', true)
+                ->where(fn ($q) => $q->whereNull('start_at')->orWhere('start_at', '<=', $now))
+                ->where(fn ($q) => $q->whereNull('end_at')->orWhere('end_at', '>=', $now))
+                ->where(fn ($q) => $q->whereNull('usage_limit')->orWhereRaw('(used_count + reserved_count) < usage_limit'));
+        }
+
+        match ($request->query('sort', 'latest')) {
+            'end_at_asc' => $query->orderByRaw('CASE WHEN end_at IS NULL THEN 1 ELSE 0 END ASC')->orderBy('end_at'),
+            'used_desc' => $query->orderByDesc('used_count')->orderByDesc('id'),
+            'created_asc' => $query->oldest('id'),
+            default => $query->latest('id'),
+        };
+
         $perPage = min(max((int) $request->query('per_page', 15), 1), 100);
         $coupons = $query->paginate($perPage);
+        $coupons->getCollection()->transform(function (Coupon $coupon) use ($now): Coupon {
+            $status = 'active';
+            if (! $coupon->is_active) {
+                $status = 'paused';
+            } elseif ($coupon->end_at && $coupon->end_at->lt($now)) {
+                $status = 'expired';
+            } elseif ($coupon->start_at && $coupon->start_at->gt($now)) {
+                $status = 'upcoming';
+            } elseif ($coupon->usage_limit !== null && ((int) $coupon->used_count + (int) $coupon->reserved_count) >= (int) $coupon->usage_limit) {
+                $status = 'exhausted';
+            }
+            $coupon->setAttribute('lifecycle_status', $status);
+
+            return $coupon;
+        });
 
         return response()->json($coupons);
     }
 
     public function show(int|string $id): JsonResponse
     {
-        $coupon = Coupon::with(['products:id,name', 'categories:id,name', 'brands:id,name'])->withCount(['orders', 'redemptions', 'collectors'])->findOrFail($id);
+        $coupon = Coupon::with(['products:id,name', 'categories:id,name', 'brands:id,name', 'histories.actor:id,name'])
+            ->withCount(['orders', 'redemptions', 'collectors'])
+            ->findOrFail($id);
 
         return response()->json([
             'data' => $coupon,
@@ -98,18 +144,33 @@ class AdminCouponController extends Controller
         $validated['code'] = strtoupper(trim($validated['code']));
         $validated['is_active'] = $validated['is_active'] ?? true;
         $validated['min_order_amount'] = $validated['min_order_amount'] ?? 0;
+        $validated['is_stackable'] = false;
 
         $productIds = $validated['product_ids'] ?? [];
         $categoryIds = $validated['category_ids'] ?? [];
         $brandIds = $validated['brand_ids'] ?? [];
         unset($validated['product_ids'], $validated['category_ids'], $validated['brand_ids']);
-        $coupon = DB::transaction(function () use ($validated, $productIds, $categoryIds, $brandIds): Coupon {
+        $actorId = $request->user()?->id;
+        $coupon = DB::transaction(function () use ($validated, $productIds, $categoryIds, $brandIds, $actorId): Coupon {
             $coupon = Coupon::create($validated);
             $coupon->products()->sync($productIds);
             $coupon->categories()->sync($categoryIds);
             $coupon->brands()->sync($brandIds);
 
-            return $coupon->load(['products:id,name', 'categories:id,name', 'brands:id,name']);
+            CouponHistory::create([
+                'coupon_id' => $coupon->id,
+                'actor_id' => $actorId,
+                'action' => 'created',
+                'summary' => "Tạo mã giảm giá {$coupon->code}",
+                'changes' => [
+                    'discount_type' => $coupon->discount_type,
+                    'discount_value' => (float) $coupon->discount_value,
+                    'is_active' => (bool) $coupon->is_active,
+                ],
+                'created_at' => now(),
+            ]);
+
+            return $coupon->load(['products:id,name', 'categories:id,name', 'brands:id,name', 'histories.actor:id,name']);
         });
 
         return response()->json([
@@ -177,6 +238,7 @@ class AdminCouponController extends Controller
         if (isset($validated['code'])) {
             $validated['code'] = strtoupper(trim($validated['code']));
         }
+        $validated['is_stackable'] = false;
 
         $syncProducts = array_key_exists('product_ids', $validated);
         $syncCategories = array_key_exists('category_ids', $validated);
@@ -186,7 +248,8 @@ class AdminCouponController extends Controller
         $brandIds = $validated['brand_ids'] ?? [];
         unset($validated['product_ids'], $validated['category_ids'], $validated['brand_ids']);
         $couponId = $coupon->id;
-        $coupon = DB::transaction(function () use ($couponId, $validated, $syncProducts, $productIds, $syncCategories, $categoryIds, $syncBrands, $brandIds): Coupon {
+        $actorId = $request->user()?->id;
+        $coupon = DB::transaction(function () use ($couponId, $validated, $syncProducts, $productIds, $syncCategories, $categoryIds, $syncBrands, $brandIds, $actorId): Coupon {
             $coupon = Coupon::query()->whereKey($couponId)->lockForUpdate()->firstOrFail();
             if (isset($validated['issued_quantity']) && $validated['issued_quantity'] !== null
                 && $validated['issued_quantity'] < $coupon->collectors()->count()) {
@@ -207,22 +270,39 @@ class AdminCouponController extends Controller
                 $coupon->brands()->sync($brandIds);
             }
 
-            return $coupon->fresh()->load(['products:id,name', 'categories:id,name', 'brands:id,name']);
+            CouponHistory::create([
+                'coupon_id' => $coupon->id,
+                'actor_id' => $actorId,
+                'action' => 'updated',
+                'summary' => "Cập nhật cấu hình mã giảm giá {$coupon->code}",
+                'changes' => array_keys($validated),
+                'created_at' => now(),
+            ]);
+
+            return $coupon->fresh()->load(['products:id,name', 'categories:id,name', 'brands:id,name', 'histories.actor:id,name']);
         });
 
         return response()->json([
             'message' => 'Cập nhật mã giảm giá thành công.',
-            'data' => $coupon->fresh()->load(['products:id,name', 'categories:id,name', 'brands:id,name']),
+            'data' => $coupon->fresh()->load(['products:id,name', 'categories:id,name', 'brands:id,name', 'histories.actor:id,name']),
         ]);
     }
 
     /**
      * ADM-CPN-DEACTIVATE: Ngừng kích hoạt mã giảm giá (TC-07.02, D-02, D-03).
      */
-    public function deactivate(int|string $id): JsonResponse
+    public function deactivate(Request $request, int|string $id): JsonResponse
     {
         $coupon = Coupon::findOrFail($id);
         $coupon->update(['is_active' => false]);
+
+        CouponHistory::create([
+            'coupon_id' => $coupon->id,
+            'actor_id' => $request->user()?->id,
+            'action' => 'deactivated',
+            'summary' => "Tạm dừng mã giảm giá {$coupon->code}",
+            'created_at' => now(),
+        ]);
 
         return response()->json([
             'message' => 'Đã ngừng kích hoạt mã giảm giá thành công.',
@@ -233,10 +313,18 @@ class AdminCouponController extends Controller
     /**
      * ADM-CPN-ACTIVATE: Kích hoạt lại mã giảm giá (TC-07.05, D-02).
      */
-    public function activate(int|string $id): JsonResponse
+    public function activate(Request $request, int|string $id): JsonResponse
     {
         $coupon = Coupon::findOrFail($id);
         $coupon->update(['is_active' => true]);
+
+        CouponHistory::create([
+            'coupon_id' => $coupon->id,
+            'actor_id' => $request->user()?->id,
+            'action' => 'activated',
+            'summary' => "Kích hoạt lại mã giảm giá {$coupon->code}",
+            'created_at' => now(),
+        ]);
 
         return response()->json([
             'message' => 'Đã kích hoạt lại mã giảm giá thành công.',

@@ -213,13 +213,14 @@ class CartController extends Controller
             } elseif ($this->couponRules->customerLimitReached($coupon, (int) $request->user()->id)) {
                 $couponInvalidReason = 'Bạn đã sử dụng hết lượt áp dụng mã giảm giá này.';
             } else {
+                $hasFlashSaleItem = false;
                 $eligibleSubtotal = $this->couponRules->eligibleSubtotal(
                     $coupon,
                     $items,
                     static fn (array $item): int => (int) ($item['product_id'] ?? 0),
-                    function (array $item) use ($coupon): float {
-                        if ($coupon->applies_to_sale_items && $coupon->is_stackable) {
-                            return (float) ($item['subtotal'] ?? 0);
+                    function (array $item) use (&$hasFlashSaleItem): float {
+                        if (! empty($item['flash_sale'])) {
+                            $hasFlashSaleItem = true;
                         }
 
                         return (float) ($item['eligible_subtotal'] ?? (! empty($item['flash_sale']) ? 0.0 : ($item['subtotal'] ?? 0)));
@@ -227,7 +228,9 @@ class CartController extends Controller
                 );
 
                 if ($eligibleSubtotal <= 0) {
-                    $couponInvalidReason = 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.';
+                    $couponInvalidReason = $hasFlashSaleItem
+                        ? 'Mã giảm giá không áp dụng đồng thời cho sản phẩm đang hưởng chương trình Flash Sale.'
+                        : 'Mã giảm giá không áp dụng cho sản phẩm trong giỏ hàng.';
                 } elseif ($eligibleSubtotal < (float) $coupon->min_order_amount) {
                     $couponInvalidReason = 'Giá trị đơn hàng chưa đạt mức tối thiểu '.number_format((float) $coupon->min_order_amount).' VND để áp dụng mã.';
                 } else {
