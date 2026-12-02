@@ -65,12 +65,12 @@ export const ROLE_CONFIG = {
     description: 'Cập nhật vận chuyển và xử lý bàn giao đơn hàng.',
   },
   shipper: {
-    label: 'Nhân viên giao hàng',
-    sublabel: 'Giao vận & Shipper',
-    variant: 'warning',
-    icon: 'local_shipping',
-    badgeClass: 'text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800/60',
-    description: 'Nhận đơn, giao hàng và cập nhật trạng thái vận chuyển.',
+    label: 'Shipper (Ngừng dùng)',
+    sublabel: 'Vai trò cũ — Chỉ lưu lịch sử',
+    variant: 'neutral',
+    icon: 'history',
+    badgeClass: 'text-outline bg-surface-container-high border border-outline-variant/30',
+    description: 'Vai trò Shipper đã ngừng hoạt động; tài khoản cũ bị vô hiệu hóa nhưng vẫn giữ lịch sử đơn hàng.',
   },
   sales: {
     label: 'Bán hàng',
@@ -619,7 +619,7 @@ export default function AdminUserPage() {
   }
 
   const adminRoles = roles.filter(
-    (role) => role.slug !== 'customer' && canAssignUserRole(currentAuthUser, role),
+    (role) => role.slug !== 'customer' && role.slug !== 'shipper' && canAssignUserRole(currentAuthUser, role),
   )
 
   return (

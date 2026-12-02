@@ -85,18 +85,6 @@ export default function AdminOrderListPage() {
     setSelectAllFiltered(false)
   }, [statusParam, searchParam, paymentStatusParam, shipperParam, attentionFlagParam, fromDateParam, toDateParam])
 
-  // Fetch shippers for filter dropdown
-  useEffect(() => {
-    axiosClient
-      .get(EP.ADMIN_USERS, { params: { role: 'shipper', status: 'active', per_page: 50 } })
-      .then(({ data }) => {
-        const payload = data.data ?? data
-        const list = Array.isArray(payload) ? payload : (payload.data ?? [])
-        setShippers(list)
-      })
-      .catch(() => setShippers([]))
-  }, [])
-
   // Fetch orders with current filters and pagination
   const fetchOrders = () => {
     setLoading(true)
@@ -471,18 +459,6 @@ export default function AdminOrderListPage() {
         />
       </div>
 
-      <div className="w-full md:w-48">
-        <Select
-          value={shipperParam}
-          onChange={(e) => updateQueryParam('shipper', e.target.value)}
-          options={[
-            { value: '', label: 'Tất cả shipper' },
-            { value: 'unassigned', label: 'Chưa phân công' },
-            ...shippers.map((s) => ({ value: String(s.id), label: s.name })),
-          ]}
-        />
-      </div>
-
       <div className="w-full md:w-44">
         <Select
           value={attentionFlagParam}
@@ -599,15 +575,6 @@ export default function AdminOrderListPage() {
                   onClick={() => setBulkModalAction('update_status')}
                 >
                   Đổi trạng thái
-                </Button>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  leftIcon="delivery_dining"
-                  className="bg-white/10 text-white border-white/25 hover:bg-white/20"
-                  onClick={() => setBulkModalAction('assign_shipper')}
-                >
-                  Gán Shipper
                 </Button>
                 <Button
                   variant="danger"

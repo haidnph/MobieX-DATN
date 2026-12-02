@@ -145,12 +145,7 @@ class EndToEndCheckoutTest extends TestCase
             'status' => 'processing',
         ])->assertStatus(200);
 
-        // Assign shipper (YC-03 & D-01: Chuyển SHIPPING bắt buộc đã gán shipper)
-        $this->postJson("/api/admin/orders/{$orderId}/assign", [
-            'shipper_id' => $this->shipper->id,
-        ])->assertOk();
-
-        // processing -> shipping (triggers actual dispatch from warehouse)
+        // processing -> shipping (triggers actual dispatch from warehouse without requiring shipper role)
         $this->patchJson("/api/admin/orders/{$orderId}/status", [
             'status' => 'shipping',
         ])->assertStatus(200);

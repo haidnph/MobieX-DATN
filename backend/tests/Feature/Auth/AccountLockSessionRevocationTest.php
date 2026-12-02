@@ -46,13 +46,13 @@ class AccountLockSessionRevocationTest extends TestCase
         $this->admin->assignRole('admin');
 
         $this->shipper = User::factory()->create([
-            'name' => 'Shipper Nguyễn Giao',
-            'email' => 'shipper_test@mobiex.vn',
+            'name' => 'Nhân viên Kho Vận',
+            'email' => 'warehouse_test@mobiex.vn',
             'phone' => '0988111222',
-            'password' => Hash::make('Shipper@123456'),
+            'password' => Hash::make('Warehouse@123456'),
             'is_active' => true,
         ]);
-        $this->shipper->assignRole('shipper');
+        $this->shipper->assignRole('warehouse');
 
         $this->customer = User::factory()->create([
             'name' => 'Khách Hàng Khóa',
@@ -359,35 +359,24 @@ class AccountLockSessionRevocationTest extends TestCase
             'shipping_address_line' => '123 Đường Ship',
         ]);
 
-        // 1. Admin khóa shipper -> Trả về cảnh báo có đơn mở
+        // 1. Admin khóa nhân viên kho vận đang có đơn mở -> Trả về cảnh báo có đơn mở
         $lockRes = $this->actingAs($this->admin, 'sanctum')
             ->postJson("/api/admin/users/{$this->shipper->id}/lock", [
-                'reason' => 'Shipper vi phạm kỷ luật',
+                'reason' => 'Nhân viên vi phạm kỷ luật',
             ]);
         $lockRes->assertOk();
         $this->assertEquals(1, $lockRes->json('data.open_orders_count'));
         $this->assertNotNull($lockRes->json('data.warning'));
 
-        // 2. Shipper dùng token cũ gọi API -> 401
+        // 2. Tài khoản bị khóa dùng token cũ gọi API -> 401
         $this->clearAuth();
         $this->withHeader('Authorization', "Bearer {$shipperToken}")
-            ->getJson('/api/shipper/orders')
+            ->getJson('/api/admin/orders')
             ->assertStatus(401);
 
-        // Đơn hàng vẫn giữ nguyên trạng thái 'shipping' và shipper_id
+        // Đơn hàng lịch sử vẫn giữ nguyên trạng thái 'shipping' và tham chiếu shipper_id
         $this->assertEquals('shipping', $order->fresh()->status);
         $this->assertEquals($this->shipper->id, $order->fresh()->shipper_id);
-
-        // 3. Admin có thể tái phân công đơn sang shipper khác
-        $shipper2 = User::factory()->create(['is_active' => true]);
-        $shipper2->assignRole('shipper');
-
-        $this->actingAs($this->admin, 'sanctum')
-            ->postJson("/api/admin/orders/{$order->id}/assign", [
-                'shipper_id' => $shipper2->id,
-            ])->assertOk();
-
-        $this->assertEquals($shipper2->id, $order->fresh()->shipper_id);
     }
 
     /**

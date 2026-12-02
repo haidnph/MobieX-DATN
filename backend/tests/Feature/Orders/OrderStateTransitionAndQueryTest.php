@@ -51,12 +51,11 @@ class OrderStateTransitionAndQueryTest extends TestCase
         $this->admin->assignRole('admin');
 
         $this->shipper = User::factory()->create([
-            'name' => 'Shipper Nguyễn Giao',
+            'name' => 'Nhân viên Giao Lịch sử',
             'email' => 'shipper_order@mobiex.vn',
             'phone' => '0988777666',
-            'is_active' => true,
+            'is_active' => false,
         ]);
-        $this->shipper->assignRole('shipper');
 
         $this->customer = User::factory()->create([
             'name' => 'Khách Hàng A',
@@ -308,18 +307,7 @@ class OrderStateTransitionAndQueryTest extends TestCase
             ->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'processing'])
             ->assertOk();
 
-        // Bước 3: Thử chuyển sang shipping khi CHƯA có shipper -> 409
-        $resNoShipper = $this->actingAs($this->admin, 'sanctum')
-            ->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'shipping']);
-        $resNoShipper->assertStatus(409);
-        $this->assertEquals('SHIPPER_REQUIRED_FOR_SHIPPING', $resNoShipper->json('code'));
-
-        // Gán shipper
-        $this->actingAs($this->admin, 'sanctum')
-            ->postJson("/api/admin/orders/{$order->id}/assign", ['shipper_id' => $this->shipper->id])
-            ->assertOk();
-
-        // Chuyển sang shipping -> Thành công
+        // Bước 3: Chuyển trực tiếp sang shipping -> Thành công (không còn yêu cầu gán shipper - Item 10)
         $this->actingAs($this->admin, 'sanctum')
             ->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'shipping'])
             ->assertOk();

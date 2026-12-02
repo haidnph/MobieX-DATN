@@ -45,20 +45,18 @@ class OrderShipperAssignmentTest extends TestCase
         $this->admin->assignRole('admin');
 
         $this->shipper1 = User::factory()->create([
-            'name' => 'Shipper Nguyễn Văn Giao',
+            'name' => 'Legacy Shipper Nguyễn Văn Giao',
             'email' => 'shipper1@mobiex.vn',
             'phone' => '0988000111',
-            'is_active' => true,
+            'is_active' => false,
         ]);
-        $this->shipper1->assignRole('shipper');
 
         $this->shipper2 = User::factory()->create([
-            'name' => 'Shipper Trần Văn Chuyển',
+            'name' => 'Legacy Shipper Trần Văn Chuyển',
             'email' => 'shipper2@mobiex.vn',
             'phone' => '0988000222',
-            'is_active' => true,
+            'is_active' => false,
         ]);
-        $this->shipper2->assignRole('shipper');
 
         $this->customer = User::factory()->create([
             'name' => 'Người Đặt A',
@@ -328,154 +326,108 @@ class OrderShipperAssignmentTest extends TestCase
     }
 
     /**
-     * TC-03.05: Phân công rồi đổi nhân viên và lịch sử bất biến.
+     * Item 10: Vai trò Shipper và API cổng Shipper/gán Shipper đã bị loại bỏ (410 Gone),
+     * đồng thời Admin và Kho có thể chuyển trực tiếp sang shipping không cần shipper_id.
      */
-    public function test_tc_03_05_assignment_reassignment_and_immutable_history(): void
+    public function test_shipper_role_and_endpoints_are_decommissioned(): void
     {
-        $order = $this->createOrderForTest(['status' => 'confirmed', 'shipper_id' => null]);
+        $this->assertDatabaseMissing('roles', ['slug' => 'shipper']);
+        $this->assertDatabaseMissing('permissions', ['slug' => 'shipper.orders']);
 
-        // 1. ADM-ORD-ASSIGN SHP1
-        $assign1 = $this->actingAs($this->admin, 'sanctum')->postJson("/api/admin/orders/{$order->id}/assign", [
-            'shipper_id' => $this->shipper1->id,
-            'note' => 'Phân công đợt 1 cho shipper 1',
-        ]);
-        $assign1->assertOk()
-            ->assertJsonPath('data.shipper.id', $this->shipper1->id);
+        $order = $this->createOrderForTest(['status' => 'processing', 'shipper_id' => null]);
+        Inventory::where('product_variant_id', $this->variant->id)->increment('reserved_quantity', 1);
 
-        // 2. ADM-ORD-ASSIGN đổi sang SHP2
-        $assign2 = $this->actingAs($this->admin, 'sanctum')->postJson("/api/admin/orders/{$order->id}/assign", [
-            'shipper_id' => $this->shipper2->id,
-            'note' => 'Điều chuyển cho shipper 2',
-        ]);
-        $assign2->assertOk()
-            ->assertJsonPath('data.shipper.id', $this->shipper2->id);
+        // Legacy shipper portal endpoints return 410 Gone
+        $this->actingAs($this->admin, 'sanctum')
+            ->getJson('/api/shipper/orders')
+            ->assertStatus(410)
+            ->assertJsonPath('code', 'SHIPPER_ROLE_DECOMMISSIONED');
 
-        // 3. Kiểm tra danh sách của cả hai shipper
-        $shp1List = $this->actingAs($this->shipper1, 'sanctum')->getJson('/api/shipper/orders');
-        $shp1List->assertOk();
-        $this->assertNotContains($order->id, collect($shp1List->json('data'))->pluck('id')->all());
+        // Legacy assign shipper endpoint returns 410 Gone
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/admin/orders/{$order->id}/assign", [
+                'shipper_id' => $this->shipper1->id,
+            ])
+            ->assertStatus(410)
+            ->assertJsonPath('code', 'SHIPPER_ROLE_DECOMMISSIONED');
 
-        $shp2List = $this->actingAs($this->shipper2, 'sanctum')->getJson('/api/shipper/orders');
-        $shp2List->assertOk();
-        $this->assertContains($order->id, collect($shp2List->json('data'))->pluck('id')->all());
+        // Warehouse / Admin can move processing -> shipping directly without shipper
+        $warehouse = User::factory()->create(['is_active' => true]);
+        $warehouse->assignRole('warehouse');
 
-        // 4. Lịch sử có đủ 2 bản ghi bất biến (null -> SHP1) và (SHP1 -> SHP2)
-        $historyRes = $this->actingAs($this->admin, 'sanctum')->getJson("/api/admin/orders/{$order->id}/assignment-history");
-        $historyRes->assertOk();
-        $records = $historyRes->json('data');
-
-        $this->assertCount(2, $records);
-        $this->assertNull($records[0]['from_shipper_id']);
-        $this->assertSame($this->shipper1->id, $records[0]['to_shipper_id']);
-        $adminId0 = is_array($records[0]['assigned_by']) ? $records[0]['assigned_by']['id'] : $records[0]['assigned_by'];
-        $this->assertSame($this->admin->id, $adminId0);
-
-        $this->assertSame($this->shipper1->id, $records[1]['from_shipper_id']);
-        $this->assertSame($this->shipper2->id, $records[1]['to_shipper_id']);
-        $adminId1 = is_array($records[1]['assigned_by']) ? $records[1]['assigned_by']['id'] : $records[1]['assigned_by'];
-        $this->assertSame($this->admin->id, $adminId1);
-
-        // 5. Không có API sửa hoặc xóa lịch sử (PUT/DELETE trả 404/405)
-        $this->actingAs($this->admin, 'sanctum')->putJson("/api/admin/orders/{$order->id}/assignment-history", [])
-            ->assertStatus(405);
-        $this->actingAs($this->admin, 'sanctum')->deleteJson("/api/admin/orders/{$order->id}/assignment-history")
-            ->assertStatus(405);
+        $this->actingAs($warehouse, 'sanctum')
+            ->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'shipping'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'shipping');
     }
 
     /**
-     * TC-03.06: Phân công sai đối tượng (ngừng hoạt động, không có vai trò) hoặc sai trạng thái (hủy, hoàn tất).
+     * Item 10: Migration vô hiệu hóa tài khoản chỉ giữ vai trò Shipper và thu hồi token,
+     * nhưng vẫn bảo toàn dữ liệu đơn hàng lịch sử và lịch sử phân công cũ.
      */
-    public function test_tc_03_06_ineligible_shipper_or_invalid_status(): void
+    public function test_migration_disables_legacy_shipper_accounts_while_preserving_historical_orders(): void
     {
-        $order = $this->createOrderForTest(['status' => 'confirmed']);
+        $shipperRole = \App\Models\Role::create([
+            'name' => 'Nhân viên giao hàng',
+            'slug' => 'shipper',
+            'description' => 'Legacy',
+            'is_system' => true,
+        ]);
+        $shipperPerm = \App\Models\Permission::create([
+            'name' => 'Đơn hàng giao',
+            'slug' => 'shipper.orders',
+        ]);
+        $shipperRole->permissions()->attach($shipperPerm->id);
 
-        // 1. Shipper đã ngừng hoạt động (is_active = false) -> 422
-        $inactiveShipper = User::factory()->create([
+        $legacyShipper = User::factory()->create(['is_active' => true]);
+        $legacyShipper->roles()->attach($shipperRole->id);
+        $legacyShipper->createToken('legacy-shipper-token');
+
+        $historicalOrder = $this->createOrderForTest([
+            'status' => 'delivered',
+            'shipper_id' => $legacyShipper->id,
+        ]);
+        \App\Models\OrderAssignmentHistory::create([
+            'order_id' => $historicalOrder->id,
+            'from_shipper_id' => null,
+            'to_shipper_id' => $legacyShipper->id,
+            'assigned_by' => $this->admin->id,
+            'note' => 'Lịch sử phân công cũ',
+            'created_at' => now(),
+        ]);
+
+        $migration = require database_path('migrations/2026_12_02_130000_decommission_shipper_role_and_permissions.php');
+        $migration->up();
+
+        $this->assertDatabaseHas('users', [
+            'id' => $legacyShipper->id,
             'is_active' => false,
         ]);
-        $inactiveShipper->assignRole('shipper');
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->assertDatabaseMissing('roles', ['slug' => 'shipper']);
+        $this->assertDatabaseMissing('permissions', ['slug' => 'shipper.orders']);
 
-        $resInactive = $this->actingAs($this->admin, 'sanctum')->postJson("/api/admin/orders/{$order->id}/assign", [
-            'shipper_id' => $inactiveShipper->id,
+        // Historical order & assignment log are preserved intact
+        $this->assertEquals($legacyShipper->id, $historicalOrder->fresh()->shipper_id);
+        $this->assertDatabaseHas('order_assignment_histories', [
+            'order_id' => $historicalOrder->id,
+            'to_shipper_id' => $legacyShipper->id,
         ]);
-        $resInactive->assertUnprocessable()->assertJsonValidationErrors(['shipper_id']);
 
-        // 2. Gán user không có vai trò shipper (customer U1 hoặc admin ADM1) -> 422
-        $resNotShipper = $this->actingAs($this->admin, 'sanctum')->postJson("/api/admin/orders/{$order->id}/assign", [
-            'shipper_id' => $this->customer->id,
-        ]);
-        $resNotShipper->assertUnprocessable()->assertJsonValidationErrors(['shipper_id']);
+        // Admin order detail & immutable assignment history remain readable
+        $this->actingAs($this->admin, 'sanctum')
+            ->getJson("/api/admin/orders/{$historicalOrder->id}")
+            ->assertOk()
+            ->assertJsonPath('data.shipper.id', $legacyShipper->id);
 
-        // 3. Gán shipper cho đơn đã hủy hoặc đã hoàn tất -> 409
-        $cancelledOrder = $this->createOrderForTest(['status' => 'cancelled']);
-        $resCancel = $this->actingAs($this->admin, 'sanctum')->postJson("/api/admin/orders/{$cancelledOrder->id}/assign", [
-            'shipper_id' => $this->shipper1->id,
-        ]);
-        $resCancel->assertStatus(409);
-
-        $deliveredOrder = $this->createOrderForTest(['status' => 'delivered']);
-        $resDelivered = $this->actingAs($this->admin, 'sanctum')->postJson("/api/admin/orders/{$deliveredOrder->id}/assign", [
-            'shipper_id' => $this->shipper1->id,
-        ]);
-        $resDelivered->assertStatus(409);
-
-        // 4. Đơn cũ của shipper đã nghỉ việc vẫn hiển thị người phụ trách lịch sử
-        $oldDeliveredOrder = $this->createOrderForTest([
-            'status' => 'delivered',
-            'shipper_id' => $inactiveShipper->id,
-        ]);
-        $resOld = $this->actingAs($this->admin, 'sanctum')->getJson("/api/admin/orders/{$oldDeliveredOrder->id}");
-        $resOld->assertOk()
-            ->assertJsonPath('data.shipper.id', $inactiveShipper->id);
+        $this->actingAs($this->admin, 'sanctum')
+            ->getJson("/api/admin/orders/{$historicalOrder->id}/assignment-history")
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
     }
 
     /**
-     * TC-03.07 (P0): Shipper chỉ thấy và thao tác đơn của mình; cấm vào Admin; dữ liệu tối thiểu.
-     */
-    public function test_tc_03_07_shipper_access_control_and_least_privilege(): void
-    {
-        $order1 = $this->createOrderForTest(['shipper_id' => $this->shipper1->id]);
-        $order2 = $this->createOrderForTest(['shipper_id' => $this->shipper2->id]);
-
-        // 1. SHP1 gọi SHP-ORD-LIST: chỉ có order1, không có order2
-        $listRes = $this->actingAs($this->shipper1, 'sanctum')->getJson('/api/shipper/orders');
-        $listRes->assertOk();
-        $ids = collect($listRes->json('data'))->pluck('id')->all();
-        $this->assertContains($order1->id, $ids);
-        $this->assertNotContains($order2->id, $ids);
-
-        // Thao tác xem chi tiết hoặc cập nhật order2 của SHP2 -> 403
-        $this->actingAs($this->shipper1, 'sanctum')->getJson("/api/shipper/orders/{$order2->id}")
-            ->assertForbidden();
-
-        $this->actingAs($this->shipper1, 'sanctum')->patchJson("/api/shipper/orders/{$order2->id}/status", [
-            'status' => 'delivered',
-        ])->assertForbidden();
-
-        // 2. SHP1 gọi ADM-ORD-LIST -> 403
-        $this->actingAs($this->shipper1, 'sanctum')->getJson('/api/admin/orders')
-            ->assertForbidden();
-
-        // 3. Đọc response của order1 qua SHP-ORD-DETAIL: chỉ có thông tin cần thiết giao hàng
-        $detailRes = $this->actingAs($this->shipper1, 'sanctum')->getJson("/api/shipper/orders/{$order1->id}");
-        $detailRes->assertOk()
-            ->assertJsonPath('data.order_code', $order1->order_code)
-            ->assertJsonPath('data.recipient.name', 'Người Nhận B')
-            ->assertJsonPath('data.recipient.phone', '0988776655')
-            ->assertJsonPath('data.recipient.address', 'Số 10 Phạm Hùng');
-
-        $this->assertEquals(28030000, (float) $detailRes->json('data.cod_amount_to_collect'));
-
-        // KHÔNG CÓ email người đặt, voucher, chi phí vốn hay thông tin tài khoản buyer
-        $detailRes->assertJsonMissingPath('data.buyer')
-            ->assertJsonMissingPath('data.customer_email')
-            ->assertJsonMissingPath('data.coupon')
-            ->assertJsonMissingPath('data.discount_amount')
-            ->assertJsonMissingPath('data.items.0.cost_price');
-    }
-
-    /**
-     * TC-03.08: Thông tin người nhận nhất quán giữa Admin, Print và Shipper; sửa theo trạng thái.
+     * TC-03.08: Thông tin người nhận nhất quán giữa Admin và Print; sửa theo trạng thái.
      */
     public function test_tc_03_08_recipient_consistency_across_views_and_status_guard(): void
     {
@@ -487,14 +439,12 @@ class OrderShipperAssignmentTest extends TestCase
             'shipping_address_line' => 'Địa Chỉ Gốc',
         ]);
 
-        // 1. Kiểm tra nhất quán ở cả 3 nơi
+        // 1. Kiểm tra nhất quán giữa Admin detail & Print
         $admGet = $this->actingAs($this->admin, 'sanctum')->getJson("/api/admin/orders/{$order->id}");
         $admPrint = $this->actingAs($this->admin, 'sanctum')->getJson("/api/admin/orders/{$order->id}/print");
-        $shpGet = $this->actingAs($this->shipper1, 'sanctum')->getJson("/api/shipper/orders/{$order->id}");
 
         $this->assertSame('Tên Gốc', $admGet->json('data.recipient.name'));
         $this->assertSame('Tên Gốc', $admPrint->json('data.recipient.name'));
-        $this->assertSame('Tên Gốc', $shpGet->json('data.recipient.name'));
 
         // 2. ADM-ORD-RECIPIENT sửa khi đơn ở PREPARING (confirmed) -> 200
         $updateRes = $this->actingAs($this->admin, 'sanctum')->patchJson("/api/admin/orders/{$order->id}/recipient", [
@@ -504,14 +454,12 @@ class OrderShipperAssignmentTest extends TestCase
         ]);
         $updateRes->assertOk();
 
-        // Cả 3 nơi đều đồng bộ tên mới
+        // Đồng bộ tên mới trên cả Admin detail và Print
         $admGetAfter = $this->actingAs($this->admin, 'sanctum')->getJson("/api/admin/orders/{$order->id}");
         $admPrintAfter = $this->actingAs($this->admin, 'sanctum')->getJson("/api/admin/orders/{$order->id}/print");
-        $shpGetAfter = $this->actingAs($this->shipper1, 'sanctum')->getJson("/api/shipper/orders/{$order->id}");
 
         $this->assertSame('Tên Đã Sửa Mới', $admGetAfter->json('data.recipient.name'));
         $this->assertSame('Tên Đã Sửa Mới', $admPrintAfter->json('data.recipient.name'));
-        $this->assertSame('Tên Đã Sửa Mới', $shpGetAfter->json('data.recipient.name'));
         $this->assertSame('0988333444', $admGetAfter->json('data.recipient.phone'));
 
         // Kiểm tra audit log

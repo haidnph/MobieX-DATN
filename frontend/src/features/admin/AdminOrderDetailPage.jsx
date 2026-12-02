@@ -117,17 +117,6 @@ export default function AdminOrderDetailPage() {
     fetchOrder()
   }, [id])
 
-  useEffect(() => {
-    axiosClient
-      .get(EP.ADMIN_USERS, { params: { role: 'shipper', status: 'active', per_page: 50 } })
-      .then(({ data }) => {
-        const payload = data.data ?? data
-        const list = Array.isArray(payload) ? payload : (payload.data ?? [])
-        setShippers(list)
-      })
-      .catch(() => setShippers([]))
-  }, [])
-
   const handleUpdateStatus = async (e) => {
     e.preventDefault()
     if (!nextStatus) return
@@ -471,63 +460,27 @@ export default function AdminOrderDetailPage() {
 
             {/* Shipper & Payment Row */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Shipper info & assignment */}
+              {/* Historical carrier/shipper reference (read-only after role decommission) */}
               <div className="space-y-3">
                 <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-base">delivery_dining</span>
-                  Nhân viên vận chuyển (Shipper)
+                  <Icon name="local_shipping" className="text-base" />
+                  Vận chuyển & Lịch sử giao nhận
                 </h3>
                 {order.shipper ? (
                   <div className="bg-surface-container-low p-3 rounded-xl border border-outline-variant/30 space-y-1">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-on-surface">{order.shipper.name}</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-success/15 text-success font-semibold">Đã chỉ định</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-semibold">
+                        Dữ liệu lịch sử cũ
+                      </span>
                     </div>
                     <p className="text-xs text-on-surface-variant">SĐT: {order.shipper.phone || '—'}</p>
                     <p className="text-xs text-on-surface-variant">Email: {order.shipper.email || '—'}</p>
                   </div>
                 ) : (
-                  <div className="bg-surface-container-low p-3 rounded-xl border border-dashed border-outline-variant/40 text-xs text-outline text-center">
-                    Chưa phân công nhân viên giao hàng
+                  <div className="bg-surface-container-low p-3 rounded-xl border border-dashed border-outline-variant/40 text-xs text-outline">
+                    Quy trình giao vận do Admin/Kho trực tiếp điều phối trạng thái và xác nhận ĐVVC.
                   </div>
-                )}
-
-                {!['delivered', 'cancelled'].includes(order.status) && (
-                  <form onSubmit={handleAssignShipper} className="space-y-2 pt-2">
-                    <label className="text-[11px] font-semibold text-on-surface-variant block">
-                      Phân công / Đổi nhân viên giao hàng:
-                    </label>
-                    <select
-                      value={selectedShipperId}
-                      onChange={(e) => setSelectedShipperId(e.target.value)}
-                      className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-xs border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary"
-                    >
-                      <option value="">-- Chọn Shipper ({shippers.length} nhân viên) --</option>
-                      {shippers.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.phone || s.email})
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={shipperNote}
-                      onChange={(e) => setShipperNote(e.target.value)}
-                      placeholder="Ghi chú phân công (tùy chọn)..."
-                      className="w-full bg-surface-container-low text-on-surface text-xs rounded-xl px-3 py-2 border border-outline-variant/40"
-                    />
-                    <Button
-                      type="submit"
-                      variant="outline"
-                      size="sm"
-                      loading={assigningShipper}
-                      disabled={!selectedShipperId || assigningShipper}
-                      className="w-full"
-                    >
-                      <span className="material-symbols-outlined text-sm">badge</span>
-                      Lưu phân công Shipper
-                    </Button>
-                  </form>
                 )}
               </div>
 

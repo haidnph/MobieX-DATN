@@ -695,67 +695,14 @@ class AdminOrderController extends Controller
     }
 
     /**
-     * ADM-ORD-ASSIGN: Phân công hoặc đổi nhân viên vận chuyển (TC-03.05 & TC-03.06).
+     * ADM-ORD-ASSIGN (Decommissioned - Item 10): Vai trò Shipper đã bị loại bỏ.
      */
     public function assignShipper(Request $request, int|string $id): JsonResponse
     {
-        $order = Order::findOrFail($id);
-
-        // TC-03.06 Step 3: Gán shipper cho đơn đã hủy hoặc đã hoàn tất -> 409
-        if (in_array($order->status, ['cancelled', 'delivered'], true)) {
-            return response()->json([
-                'message' => 'Không thể phân công đơn hàng đã hủy hoặc đã hoàn tất giao hàng.',
-                'code' => 'ORDER_STATUS_CONFLICT',
-            ], 409);
-        }
-
-        $validated = $request->validate([
-            'shipper_id' => ['required', 'integer'],
-            'note' => ['nullable', 'string', 'max:255'],
-        ], [
-            'shipper_id.required' => 'Nhân viên giao hàng là bắt buộc.',
-        ]);
-
-        $targetUser = User::find($validated['shipper_id']);
-
-        // TC-03.06 Step 1: SHP-OFF đã ngừng hoạt động -> 422
-        if (! $targetUser || ! $targetUser->is_active) {
-            throw ValidationException::withMessages([
-                'shipper_id' => ['Nhân viên giao hàng không tồn tại hoặc đã ngừng hoạt động.'],
-            ]);
-        }
-
-        // TC-03.06 Step 2: Gán U1 (không có vai trò shipper) hoặc ADM1 -> 422
-        if (! $targetUser->hasRole('shipper') && ! $targetUser->hasPermission('shipper.orders')) {
-            throw ValidationException::withMessages([
-                'shipper_id' => ['Người dùng được chọn không có vai trò nhân viên giao hàng (shipper).'],
-            ]);
-        }
-
-        DB::transaction(function () use ($order, $targetUser, $request, $validated) {
-            $fromShipperId = $order->shipper_id;
-            $order->shipper_id = $targetUser->id;
-            $order->save();
-
-            OrderAssignmentHistory::create([
-                'order_id' => $order->id,
-                'from_shipper_id' => $fromShipperId,
-                'to_shipper_id' => $targetUser->id,
-                'assigned_by' => $request->user()?->id,
-                'note' => $validated['note'] ?? 'Phân công nhân viên giao hàng',
-                'created_at' => now(),
-            ]);
-        });
-
         return response()->json([
-            'message' => 'Phân công nhân viên giao hàng thành công.',
-            'data' => $order->fresh([
-                'shipper',
-                'assignmentHistories.fromShipper',
-                'assignmentHistories.toShipper',
-                'assignmentHistories.assignedBy',
-            ]),
-        ]);
+            'message' => 'Vai trò Shipper và chức năng gán Shipper riêng lẻ đã ngừng hoạt động theo chuẩn phân quyền mới.',
+            'code' => 'SHIPPER_ROLE_DECOMMISSIONED',
+        ], 410);
     }
 
     /**

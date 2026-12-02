@@ -78,12 +78,11 @@ class SmartOrderOperationsTest extends TestCase
         $this->viewOnlyUser->assignRole('accountant');
 
         $this->shipper = User::factory()->create([
-            'name' => 'Shipper Ops',
+            'name' => 'Legacy Delivery Ref',
             'email' => 'shipper_ops@mobiex.vn',
             'phone' => '0988777111',
-            'is_active' => true,
+            'is_active' => false,
         ]);
-        $this->shipper->assignRole('shipper');
 
         $this->customer = User::factory()->create([
             'name' => 'Khách Hàng Test',

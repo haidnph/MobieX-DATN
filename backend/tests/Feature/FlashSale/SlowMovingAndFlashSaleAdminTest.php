@@ -56,11 +56,11 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
         $this->customer->assignRole('customer');
 
         $this->shipper = User::factory()->create([
-            'name' => 'Shipper User',
-            'email' => 'shipper_fs@mobiex.vn',
+            'name' => 'Warehouse Staff',
+            'email' => 'warehouse_fs@mobiex.vn',
             'is_active' => true,
         ]);
-        $this->shipper->assignRole('shipper');
+        $this->shipper->assignRole('warehouse');
 
         $this->category = Category::create(['name' => 'Điện thoại', 'slug' => 'dien-thoai', 'is_active' => true]);
         $this->brand = Brand::create(['name' => 'Apple', 'slug' => 'apple', 'is_active' => true]);

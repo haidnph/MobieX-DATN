@@ -46,11 +46,13 @@ class BatchOrderPrintTest extends TestCase
             'is_active' => true,
         ]);
 
-        $shipperRole = Role::where('slug', 'shipper')->first();
+        $customerRole = Role::where('slug', 'customer')->first();
         $this->shipperUser = User::factory()->create([
             'is_active' => true,
         ]);
-        $this->shipperUser->roles()->attach($shipperRole);
+        if ($customerRole) {
+            $this->shipperUser->roles()->attach($customerRole);
+        }
 
         $category = Category::create([
             'name' => 'Điện thoại thông minh',

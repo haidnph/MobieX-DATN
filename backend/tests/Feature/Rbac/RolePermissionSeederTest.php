@@ -17,8 +17,10 @@ class RolePermissionSeederTest extends TestCase
     {
         $this->seed(RolePermissionSeeder::class);
 
-        $this->assertDatabaseCount('roles', 7);
-        $this->assertDatabaseCount('permissions', 33);
+        $this->assertDatabaseCount('roles', 6);
+        $this->assertDatabaseCount('permissions', 32);
+        $this->assertDatabaseMissing('roles', ['slug' => 'shipper']);
+        $this->assertDatabaseMissing('permissions', ['slug' => 'shipper.orders']);
 
         $this->assertDatabaseHas('roles', [
             'name' => 'Quản trị cấp cao',
@@ -48,11 +50,6 @@ class RolePermissionSeederTest extends TestCase
         $this->assertDatabaseHas('roles', [
             'name' => 'Khách hàng',
             'slug' => 'customer',
-        ]);
-
-        $this->assertDatabaseHas('roles', [
-            'name' => 'Nhân viên giao hàng',
-            'slug' => 'shipper',
         ]);
 
         foreach (
@@ -182,9 +179,6 @@ class RolePermissionSeederTest extends TestCase
                 'profile.update-own',
                 'reviews.create-own',
             ],
-            'shipper' => [
-                'shipper.orders',
-            ],
         ];
 
         foreach ($expectedMatrix as $roleSlug => $expectedPermissions) {
@@ -228,9 +222,9 @@ class RolePermissionSeederTest extends TestCase
         $this->assertSame($firstSnapshot, $secondSnapshot);
 
         $this->assertSame([
-            'roles' => 7,
-            'permissions' => 33,
-            'permission_role' => 95,
+            'roles' => 6,
+            'permissions' => 32,
+            'permission_role' => 94,
         ], $secondSnapshot);
     }
 
@@ -246,7 +240,7 @@ class RolePermissionSeederTest extends TestCase
             Permission::query()->pluck('id')->all()
         );
 
-        $this->assertCount(33, $customer->fresh()->permissions);
+        $this->assertCount(32, $customer->fresh()->permissions);
 
         $this->seed(RolePermissionSeeder::class);
 

@@ -66,14 +66,11 @@ class UserStatusController extends Controller
         ]);
         $reason = $validated['reason'] ?? $validated['lock_reason'] ?? 'Khóa bởi quản trị viên';
 
-        // D-17 & TC-06.08: Được khóa shipper đang có đơn mở; đơn giữ trạng thái và giao diện cảnh báo số đơn mở
-        $openOrdersCount = 0;
-        if ($user->hasRole('shipper')) {
-            $openOrdersCount = Order::query()
-                ->where('shipper_id', $user->id)
-                ->whereIn('status', ['confirmed', 'processing', 'shipping'])
-                ->count();
-        }
+        // D-17: Cảnh báo nếu tài khoản còn đơn hàng mở chưa giao xong (bảo toàn dữ liệu lịch sử)
+        $openOrdersCount = Order::query()
+            ->where('shipper_id', $user->id)
+            ->whereIn('status', ['confirmed', 'processing', 'shipping'])
+            ->count();
 
         DB::transaction(function () use ($user, $currentUser, $reason) {
             $user->is_active = false;

@@ -76,9 +76,6 @@ const AdminTrashPage       = lazy(() => import('../features/admin/AdminTrashPage
 // Product Return
 const AdminReturnPage = lazy(() => import('../features/admin/AdminReturnPage'))
 
-// Shipper
-const ShipperPortalPage = lazy(() => import('../features/shipper/ShipperPortalPage'))
-
 // ── Loading fallback ───────────────────────────────────────────────────────────
 function PageLoader() {
   return (
@@ -266,9 +263,9 @@ export default function AppRoutes() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
 
-        {/* ── Shipper Portal ── */}
-        <Route path="/shipper/*" element={<ShipperPortalPage />} />
-        <Route path="/shipper" element={<ShipperPortalPage />} />
+        {/* ── Legacy Shipper routes decommissioned (Item 10) ── */}
+        <Route path="/shipper/*" element={<Navigate to="/" replace />} />
+        <Route path="/shipper" element={<Navigate to="/" replace />} />
 
         {/* ── Admin portal ── */}
         <Route

@@ -30,7 +30,6 @@ use App\Http\Controllers\Api\ProductCompatibilityController;
 use App\Http\Controllers\Api\ProductImageController;
 use App\Http\Controllers\Api\ReturnController;
 use App\Http\Controllers\Api\ReviewController;
-use App\Http\Controllers\Api\ShipperOrderController;
 use App\Http\Controllers\Api\VoucherWalletController;
 use App\Http\Controllers\Auth\CurrentUserController;
 use App\Http\Controllers\Auth\LoginController;
@@ -1061,6 +1060,8 @@ Route::prefix('admin')
                 [AdminOrderController::class, 'updateStatus'],
             )
                 ->whereNumber('id')
+                ->withoutMiddleware('permission:orders.manage')
+                ->middleware('permission:orders.manage|orders.update-status')
                 ->name('orders.status.update');
 
             Route::match(['patch', 'post'], '/orders/{id}/cancel', [AdminOrderController::class, 'cancel'])
@@ -1100,6 +1101,8 @@ Route::prefix('admin')
                 [AdminOrderController::class, 'confirmCarrierDelivery'],
             )
                 ->whereNumber('id')
+                ->withoutMiddleware('permission:orders.manage')
+                ->middleware('permission:orders.manage|orders.update-status')
                 ->name('orders.confirm-carrier-delivery');
 
             Route::post(
@@ -1380,13 +1383,14 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
 /*
 |--------------------------------------------------------------------------
-| Shipper Dedicated Order Endpoints (YC-03)
+| Shipper Dedicated Order Endpoints (Decommissioned - Item 10)
 |--------------------------------------------------------------------------
 */
-Route::prefix('shipper')
-    ->middleware(['auth:sanctum', 'active'])
-    ->group(function (): void {
-        Route::get('/orders', [ShipperOrderController::class, 'index'])->name('shipper.orders.index');
-        Route::get('/orders/{id}', [ShipperOrderController::class, 'show'])->whereNumber('id')->name('shipper.orders.show');
-        Route::patch('/orders/{id}/status', [ShipperOrderController::class, 'updateStatus'])->whereNumber('id')->name('shipper.orders.status');
-    });
+Route::any('/shipper/{any?}', static function (): \Illuminate\Http\JsonResponse {
+    return response()->json([
+        'message' => 'Vai trò và cổng Shipper đã ngừng hoạt động theo chuẩn phân quyền mới.',
+        'code' => 'SHIPPER_ROLE_DECOMMISSIONED',
+    ], 410);
+})
+    ->where('any', '.*')
+    ->middleware(['auth:sanctum', 'active']);

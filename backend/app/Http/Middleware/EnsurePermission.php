@@ -50,15 +50,23 @@ class EnsurePermission
         }
 
         foreach ($permissions as $permission) {
-            $permission = trim($permission);
+            $alternatives = array_values(array_filter(array_map('trim', explode('|', $permission))));
 
-            if ($permission === '') {
+            if ($alternatives === []) {
                 throw new LogicException(
                     'Permission middleware arguments must not be empty.',
                 );
             }
 
-            if (! $user->hasPermission($permission)) {
+            $matched = false;
+            foreach ($alternatives as $altPermission) {
+                if ($user->hasPermission($altPermission)) {
+                    $matched = true;
+                    break;
+                }
+            }
+
+            if (! $matched) {
                 return response()->json([
                     'message' => 'You do not have permission to perform this action.',
                 ], 403);

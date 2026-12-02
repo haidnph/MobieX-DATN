@@ -93,7 +93,7 @@ class AdminOrderBulkController extends Controller
     protected function validateBulkPayload(Request $request, bool $requireIdempotencyOptional = false): array
     {
         $rules = [
-            'action' => ['required', 'string', Rule::in(['confirm', 'prepare', 'update_status', 'assign_shipper', 'cancel'])],
+            'action' => ['required', 'string', Rule::in(['confirm', 'prepare', 'update_status', 'cancel'])],
             'selection_mode' => ['nullable', 'string', Rule::in(['ids', 'filtered'])],
             'order_ids' => ['required_unless:selection_mode,filtered', 'array', 'min:1', 'max:5000'],
             'order_ids.*' => ['integer', 'min:1'],

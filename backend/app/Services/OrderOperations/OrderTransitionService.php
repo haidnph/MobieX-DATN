@@ -130,15 +130,6 @@ class OrderTransitionService
             ];
         }
 
-        if ($targetStatus === 'shipping' && empty($order->shipper_id)) {
-            return [
-                'bucket' => 'ineligible',
-                'code' => 'SHIPPER_REQUIRED_FOR_SHIPPING',
-                'message' => 'Chuyển SHIPPING bắt buộc đã gán shipper (D-01).',
-                'http_status' => 409,
-            ];
-        }
-
         if (($options['actor_type'] ?? 'admin') === 'automation' && $targetStatus === 'delivered') {
             if (
                 $currentStatus === 'shipping'
