@@ -1,7 +1,7 @@
 // src/features/orders/OrderTrackingPage.jsx
 // Public guest order tracking page: search order by order_code and recipient phone.
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
@@ -9,6 +9,7 @@ import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDateTime } from '../../utils/formatDate'
 import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import { useToast } from '../../contexts/ToastContext'
+import { Alert, Icon } from '../../design-system'
 import Badge from '../../components/common/Badge'
 import Button from '../../components/common/Button'
 import Input from '../../components/common/Input'
@@ -37,6 +38,7 @@ export default function OrderTrackingPage() {
   const [searchParams] = useSearchParams()
   const { showToast } = useToast()
 
+  const isOrderSuccess = searchParams.get('success') === '1'
   const [form, setForm] = useState({
     order_code: searchParams.get('code') || '',
     phone: searchParams.get('phone') || '',
@@ -45,6 +47,41 @@ export default function OrderTrackingPage() {
   const [searching, setSearching] = useState(false)
   const [order, setOrder] = useState(null)
   const [searched, setSearched] = useState(false)
+
+  const performLookup = useCallback(
+    async (code, phone, silent = false) => {
+      setErrors({})
+      setSearching(true)
+      setSearched(true)
+
+      try {
+        const { data } = await axiosClient.post(EP.ORDER_LOOKUP, {
+          order_code: code,
+          phone,
+        })
+        const foundOrder = data.data ?? data
+        setOrder(foundOrder)
+        if (!silent) {
+          showToast('Đã tìm thấy thông tin đơn hàng!', 'success')
+        }
+      } catch (err) {
+        setOrder(null)
+        const msg = err.response?.data?.message || 'Không tìm thấy đơn hàng phù hợp.'
+        showToast(msg, 'error')
+      } finally {
+        setSearching(false)
+      }
+    },
+    [showToast],
+  )
+
+  useEffect(() => {
+    const initialCode = searchParams.get('code')?.trim()
+    const initialPhone = searchParams.get('phone')?.trim()
+    if (initialCode && initialPhone) {
+      performLookup(initialCode, initialPhone, true)
+    }
+  }, [searchParams, performLookup])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -60,25 +97,7 @@ export default function OrderTrackingPage() {
       return
     }
 
-    setErrors({})
-    setSearching(true)
-    setSearched(true)
-
-    try {
-      const { data } = await axiosClient.post(EP.ORDER_LOOKUP, {
-        order_code: code,
-        phone,
-      })
-      const foundOrder = data.data ?? data
-      setOrder(foundOrder)
-      showToast('Đã tìm thấy thông tin đơn hàng!', 'success')
-    } catch (err) {
-      setOrder(null)
-      const msg = err.response?.data?.message || 'Không tìm thấy đơn hàng phù hợp.'
-      showToast(msg, 'error')
-    } finally {
-      setSearching(false)
-    }
+    await performLookup(code, phone, false)
   }
 
   const currentCfg = order ? STATUS_CONFIG[order.status] || { label: order.status, variant: 'neutral' } : null
@@ -87,6 +106,14 @@ export default function OrderTrackingPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 md:px-8 py-10 space-y-8">
+      {isOrderSuccess && (
+        <Alert variant="success">
+          <div className="flex items-center gap-2 font-semibold">
+            <Icon name="check_circle" size="sm" />
+            <span>Đặt hàng thành công! Bạn có thể theo dõi tiến trình đơn hàng bằng mã đơn hàng và số điện thoại bên dưới.</span>
+          </div>
+        </Alert>
+      )}
       {/* Page Header */}
       <div className="text-center space-y-2">
         <div className="inline-flex items-center gap-2 px-3 py-1 bg-primary-container/20 text-primary rounded-full text-xs font-semibold">

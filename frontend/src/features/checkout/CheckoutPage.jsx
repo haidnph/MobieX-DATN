@@ -74,7 +74,7 @@ export default function CheckoutPage() {
     shipping_address: '',
     city: '',
     note: '',
-    payment_method: 'vnpay',
+    payment_method: user ? 'vnpay' : 'cod',
   })
   const [savedAddresses, setSavedAddresses] = useState([])
   const [selectedAddressId, setSelectedAddressId] = useState(null)
@@ -263,8 +263,8 @@ export default function CheckoutPage() {
     setSubmitting(true)
     setErrors({})
 
-    const method = form.payment_method
-    const onlineGateway = isOnlineGateway(method)
+    const method = !user ? 'cod' : form.payment_method
+    const onlineGateway = Boolean(user) && isOnlineGateway(method)
     const gatewayCfg = onlineGateway ? getGatewayConfig(method) : null
 
     // Synchronously reserve separate tab inside click gesture BEFORE async calls
@@ -300,9 +300,21 @@ export default function CheckoutPage() {
         customer_note: form.note || undefined,
         note: form.note || undefined,
         payment_method: method,
-        coupon_code: cartSummary.couponCode || undefined,
-        expected_total: Math.max(0, Math.floor((cartSummary.subtotal || 0) - (cartSummary.discount || 0)) + Number(shippingFee || 0)),
-        ...(direct ? { buy_now_variant_id: Number(variantId), buy_now_quantity: quantity } : {}),
+        coupon_code: user ? (cartSummary.couponCode || undefined) : undefined,
+        expected_total: Math.max(
+          0,
+          Math.floor((cartSummary.subtotal || 0) - (user ? (cartSummary.discount || 0) : 0)) + Number(shippingFee || 0),
+        ),
+        ...(direct
+          ? { buy_now_variant_id: Number(variantId), buy_now_quantity: quantity }
+          : (!user
+              ? {
+                  items: cartItems.map((item) => ({
+                    variant_id: Number(item.variant_id || item.variant?.id || item.id),
+                    quantity: Number(item.quantity || 1),
+                  })),
+                }
+              : {})),
         shipping_method_id: selectedShippingId || undefined,
       }
 
@@ -391,14 +403,24 @@ export default function CheckoutPage() {
         // Refresh cart in background after payment waiting panel is active
         if (!direct) clearCoupon().catch(() => {})
       } else {
-        if (!direct) await clearCoupon()
         clearActivePaymentSession()
 
-        if (method === 'bank_transfer') {
-          navigate(`/payment/bank-transfer?order_id=${createdOrder.id}`)
-        } else {
+        if (!user) {
+          if (!direct && cart.clearCart) {
+            await cart.clearCart()
+          }
           showToast('Đặt hàng thành công!', 'success')
-          navigate(`/orders/${createdOrder.id}?success=1`)
+          navigate(
+            `/tracking?code=${encodeURIComponent(createdOrder.order_code || '')}&phone=${encodeURIComponent(form.phone.trim())}&success=1`,
+          )
+        } else {
+          if (!direct) await clearCoupon()
+          if (method === 'bank_transfer') {
+            navigate(`/payment/bank-transfer?order_id=${createdOrder.id}`)
+          } else {
+            showToast('Đặt hàng thành công!', 'success')
+            navigate(`/orders/${createdOrder.id}?success=1`)
+          }
         }
       }
     } catch (err) {
@@ -730,6 +752,19 @@ export default function CheckoutPage() {
               <span className="text-xs text-outline">Bảo mật chuẩn PCI-DSS</span>
             </div>
 
+            {!user && (
+              <div className="rounded-xl bg-primary/10 border border-primary/25 px-3.5 py-2.5 text-xs text-on-surface flex items-start gap-2">
+                <Icon name="info" size="xs" className="text-primary shrink-0 mt-0.5" />
+                <span>
+                  Khách vãng lai sử dụng phương thức <strong>Thanh toán khi nhận hàng (COD)</strong>. Vui lòng{' '}
+                  <Link to="/login" state={{ from: { pathname: '/checkout' } }} className="text-primary font-semibold hover:underline">
+                    đăng nhập
+                  </Link>{' '}
+                  nếu muốn thanh toán trực tuyến hoặc áp dụng Voucher.
+                </span>
+              </div>
+            )}
+
             <div className="space-y-3">
               <div
                 role="radio"
@@ -1056,14 +1091,28 @@ export default function CheckoutPage() {
               })}
             </div>
 
-            <VoucherWallet onSelect={setCouponInput} />
+            {user && <VoucherWallet onSelect={setCouponInput} />}
             {/* Coupon Section */}
             <div className="pt-4 border-t border-outline-variant/10 space-y-2">
               <label className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider block">
                 Mã giảm giá
               </label>
 
-              {cartSummary.couponCode ? (
+              {!user ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-container-low border border-outline-variant/25 px-3 py-2 text-xs text-on-surface-variant">
+                  <span className="flex items-center gap-1.5">
+                    <Icon name="lock" size="xs" className="text-primary shrink-0" />
+                    Đăng nhập để sử dụng mã giảm giá (Voucher).
+                  </span>
+                  <Link
+                    to="/login"
+                    state={{ from: { pathname: '/checkout' } }}
+                    className="text-primary font-semibold hover:underline shrink-0"
+                  >
+                    Đăng nhập
+                  </Link>
+                </div>
+              ) : cartSummary.couponCode ? (
                 <div className="flex items-center justify-between bg-secondary-container/10 border border-secondary/20 rounded-xl px-3 py-2">
                   <div className="flex items-center gap-1.5 text-xs text-secondary font-semibold">
                     <span className="material-symbols-outlined text-sm">check_circle</span>
@@ -1101,7 +1150,7 @@ export default function CheckoutPage() {
                 </div>
               )}
 
-              {cartSummary.couponInvalidReason && (
+              {user && cartSummary.couponInvalidReason && (
                 <div className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
                   <span className="material-symbols-outlined text-sm shrink-0 mt-0.5">warning</span>
                   <span>{cartSummary.couponInvalidReason}</span>

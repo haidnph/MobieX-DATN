@@ -696,6 +696,9 @@ class OrderController extends Controller
             'coupon_code' => ['nullable', 'string', 'max:50'],
             'buy_now_variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
             'buy_now_quantity' => ['required_with:buy_now_variant_id', 'integer', 'min:1'],
+            'items' => ['nullable', 'array', 'min:1'],
+            'items.*.variant_id' => ['required_with:items', 'integer', 'exists:product_variants,id'],
+            'items.*.quantity' => ['required_with:items', 'integer', 'min:1'],
             'customer_note' => ['nullable', 'string'],
         ], [
             'recipient.phone.regex' => 'Số điện thoại người nhận không đúng định dạng Việt Nam.',
@@ -744,6 +747,15 @@ class OrderController extends Controller
                     ]);
                 }
                 $cartItems = collect([(object) ['variant_id' => $validated['buy_now_variant_id'], 'quantity' => $validated['buy_now_quantity']]]);
+            } elseif (! $userId && ! empty($validated['items'])) {
+                $merged = [];
+                foreach ($validated['items'] as $guestItem) {
+                    $vid = (int) $guestItem['variant_id'];
+                    $merged[$vid] = ($merged[$vid] ?? 0) + (int) $guestItem['quantity'];
+                }
+                $cartItems = collect($merged)->map(
+                    fn (int $qty, int $vid) => (object) ['variant_id' => $vid, 'quantity' => $qty]
+                )->values();
             } else {
                 if (! $cart) {
                     throw ValidationException::withMessages([
@@ -754,7 +766,6 @@ class OrderController extends Controller
                 $cartItems = $cart->items()->with([
                     'variant.product',
                 ])->orderBy('product_variant_id')->get();
-
             }
             if ($cartItems->isEmpty()) {
                 throw ValidationException::withMessages([
@@ -942,6 +953,14 @@ class OrderController extends Controller
             $coupon = null;
             $discountAmount = 0.0;
             if (! empty($validated['coupon_code'])) {
+                if (! $userId) {
+                    throw new HttpResponseException(response()->json([
+                        'message' => 'Vui lòng đăng nhập để sử dụng mã giảm giá.',
+                        'code' => 'COUPON_AUTH_REQUIRED',
+                        'errors' => ['coupon_code' => ['COUPON_AUTH_REQUIRED: Vui lòng đăng nhập để sử dụng mã giảm giá.']],
+                    ], 401));
+                }
+
                 $couponCode = strtoupper(trim($validated['coupon_code']));
                 $coupon = Coupon::where('code', $couponCode)
                     ->lockForUpdate()

@@ -141,16 +141,9 @@ export default function AppRoutes() {
           <Route path="wishlist"     element={<WishlistPage />} />
           <Route path="cart"         element={<CartPage />} />
           <Route path="tracking"     element={<OrderTrackingPage />} />
+          <Route path="checkout"     element={<CheckoutPage />} />
 
           {/* ── Customer-protected routes ── */}
-          <Route
-            path="checkout"
-            element={
-              <ProtectedRoute>
-                <CheckoutPage />
-              </ProtectedRoute>
-            }
-          />
           <Route
             path="payment/vnpay"
             element={

@@ -108,10 +108,6 @@ export default function CartPage() {
       showToast('Giỏ hàng có sản phẩm đã ngừng kinh doanh. Vui lòng xóa khỏi giỏ hàng trước khi thanh toán.', 'error')
       return
     }
-    if (!user) {
-      navigate('/login', { state: { from: { pathname: '/checkout' } } })
-      return
-    }
     navigate('/checkout')
   }
 
@@ -299,37 +295,53 @@ export default function CartPage() {
         </span>
       </h3>
 
-      {/* Coupon input form */}
-      <form onSubmit={handleApplyCoupon} className="space-y-2">
-        <label className="text-xs font-semibold text-on-surface block">
-          Mã giảm giá / Voucher
-        </label>
-        <div className="flex gap-2">
-          <Input
-            value={couponInput}
-            onChange={(e) => setCouponInput(e.target.value)}
-            placeholder="Nhập mã ưu đãi..."
-            icon="confirmation_number"
-            className="flex-1"
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            size="md"
-            loading={applyingCoupon}
+      {/* Coupon input form (Authenticated only — Guests blocked per Item 22) */}
+      {user ? (
+        <form onSubmit={handleApplyCoupon} className="space-y-2">
+          <label className="text-xs font-semibold text-on-surface block">
+            Mã giảm giá / Voucher
+          </label>
+          <div className="flex gap-2">
+            <Input
+              value={couponInput}
+              onChange={(e) => setCouponInput(e.target.value)}
+              placeholder="Nhập mã ưu đãi..."
+              icon="confirmation_number"
+              className="flex-1"
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              loading={applyingCoupon}
+            >
+              Áp dụng
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="rounded-xl bg-surface-container-low border border-outline-variant/25 p-3 space-y-2 text-xs">
+          <p className="text-on-surface-variant flex items-center gap-1.5">
+            <Icon name="lock" size="xs" className="text-primary shrink-0" />
+            <span>Đăng nhập để sử dụng mã giảm giá (Voucher) cho đơn hàng của bạn.</span>
+          </p>
+          <Link
+            to="/login"
+            state={{ from: { pathname: '/cart' } }}
+            className="inline-flex items-center gap-1 text-primary font-semibold hover:underline"
           >
-            Áp dụng
-          </Button>
+            Đăng nhập ngay →
+          </Link>
         </div>
-      </form>
+      )}
 
       {/* Active coupon badge */}
-      {cartSummary.coupon && (
+      {(cartSummary.coupon || cartSummary.couponCode) && (
         <div className="p-3 rounded-xl bg-secondary-container/20 border border-secondary/30 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Icon name="verified" size="xs" className="text-secondary" />
             <span className="text-xs font-bold text-secondary font-mono">
-              {cartSummary.coupon.code}
+              {cartSummary.coupon?.code || cartSummary.couponCode}
             </span>
           </div>
           <button
@@ -389,8 +401,8 @@ export default function CartPage() {
     </Card>
   )
 
-  // ── Slot 3: Voucher Wallet Drawer ──
-  const voucherSlot = (
+  // ── Slot 3: Voucher Wallet Drawer (Authenticated only) ──
+  const voucherSlot = user ? (
     <VoucherWallet
       cart
       onApplyCoupon={(code) => {
@@ -399,7 +411,7 @@ export default function CartPage() {
           .catch((err) => showToast(err.message || 'Mã không hợp lệ', 'error'))
       }}
     />
-  )
+  ) : null
 
   return (
     <>

@@ -86,7 +86,7 @@ axiosClient.interceptors.response.use(
         window.location.href = '/admin/login'
       } else {
         // Protected storefront routes that require immediate authentication
-        const customerProtectedPrefixes = ['/checkout', '/payment', '/orders', '/account']
+        const customerProtectedPrefixes = ['/payment', '/orders', '/account']
         const isCustomerProtected = customerProtectedPrefixes.some((prefix) =>
           currentPath.startsWith(prefix),
         )

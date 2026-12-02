@@ -168,4 +168,97 @@ class GuestOrderLookupTest extends TestCase
         $response->assertStatus(422)
             ->assertJsonValidationErrors(['order_code', 'phone']);
     }
+
+    public function test_guest_can_checkout_multi_item_cart_and_track_order(): void
+    {
+        $variant = ProductVariant::firstOrFail();
+        \App\Models\Inventory::create([
+            'product_variant_id' => $variant->id,
+            'on_hand_quantity' => 10,
+            'reserved_quantity' => 0,
+            'min_stock' => 1,
+        ]);
+
+        // 1. Guest can request Buy Now quote without logging in
+        $this->postJson('/api/checkout/buy-now/quote', [
+            'variant_id' => $variant->id,
+            'quantity' => 2,
+        ])->assertOk()->assertJsonPath('data.subtotal', 69980000);
+
+        // 2. Guest can submit a cart items[] COD checkout without a token
+        $createRes = $this->postJson('/api/orders', [
+            'customer_email' => 'guest-buyer@example.com',
+            'shipping_name' => 'Khách Vãng Lai B',
+            'shipping_phone' => '0966554433',
+            'shipping_address_line' => '123 Nguyễn Trãi',
+            'shipping_city' => 'Hà Nội',
+            'payment_method' => 'cod',
+            'items' => [
+                ['variant_id' => $variant->id, 'quantity' => 2],
+            ],
+        ]);
+
+        $createRes->assertCreated();
+        $orderCode = $createRes->json('data.order_code');
+        $this->assertNull($createRes->json('data.user_id'));
+
+        // 3. Guest can immediately track the newly placed order
+        $this->postJson('/api/orders/lookup', [
+            'order_code' => $orderCode,
+            'phone' => '0966554433',
+        ])->assertOk()->assertJsonPath('data.order_code', $orderCode);
+    }
+
+    public function test_guest_is_strictly_blocked_from_using_coupons_cart_api_and_reviews(): void
+    {
+        $variant = ProductVariant::firstOrFail();
+        \App\Models\Inventory::create([
+            'product_variant_id' => $variant->id,
+            'on_hand_quantity' => 10,
+            'reserved_quantity' => 0,
+            'min_stock' => 1,
+        ]);
+
+        $coupon = \App\Models\Coupon::create([
+            'code' => 'GUESTBLOCK10',
+            'name' => 'Guest Blocked Voucher',
+            'discount_type' => 'fixed',
+            'discount_value' => 50000,
+            'min_order_amount' => 0,
+            'is_active' => true,
+            'start_at' => now()->subDay(),
+            'end_at' => now()->addDay(),
+        ]);
+
+        // Guest cannot apply coupon in cart
+        $this->postJson('/api/cart/apply-coupon', ['coupon_code' => $coupon->code])
+            ->assertUnauthorized();
+
+        // Guest cannot apply coupon in buy-now quote
+        $this->postJson('/api/checkout/buy-now/quote', [
+            'variant_id' => $variant->id,
+            'quantity' => 1,
+            'coupon_code' => $coupon->code,
+        ])->assertUnauthorized()->assertJsonPath('code', 'COUPON_AUTH_REQUIRED');
+
+        // Guest cannot submit order with coupon_code
+        $this->postJson('/api/orders', [
+            'shipping_name' => 'Khách Vãng Lai Coupon',
+            'shipping_phone' => '0966554422',
+            'shipping_address_line' => '123 Cầu Giấy',
+            'shipping_city' => 'Hà Nội',
+            'payment_method' => 'cod',
+            'coupon_code' => $coupon->code,
+            'items' => [
+                ['variant_id' => $variant->id, 'quantity' => 1],
+            ],
+        ])->assertUnauthorized()->assertJsonPath('code', 'COUPON_AUTH_REQUIRED');
+
+        // Guest cannot submit a product review
+        $this->postJson("/api/products/{$variant->product_id}/reviews", [
+            'order_item_id' => 1,
+            'rating' => 5,
+            'content' => 'Guest review attempt',
+        ])->assertUnauthorized();
+    }
 }

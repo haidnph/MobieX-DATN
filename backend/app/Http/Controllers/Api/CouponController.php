@@ -181,29 +181,39 @@ class CouponController extends Controller
     public function buyNowQuote(Request $request): JsonResponse
     {
         $v = $request->validate(['variant_id' => ['required', 'integer'], 'quantity' => ['required', 'integer', 'min:1'], 'coupon_code' => ['nullable', 'string', 'max:50']]);
+        $user = $request->user('sanctum') ?? $request->user();
+        $userId = $user?->id;
+
+        if (! empty($v['coupon_code']) && ! $userId) {
+            return response()->json([
+                'message' => 'Vui lòng đăng nhập để sử dụng mã giảm giá.',
+                'code' => 'COUPON_AUTH_REQUIRED',
+            ], 401);
+        }
+
         $variant = ProductVariant::with(['product', 'inventory'])->findOrFail($v['variant_id']);
         if (! $variant->is_active || $variant->product?->status !== 'active' || $variant->available_quantity < $v['quantity']) {
             return response()->json(['message' => 'Sản phẩm không còn đủ tồn kho.'], 422);
         }
-        $cart = Cart::query()
-            ->where('user_id', $request->user()->id)
+        $cart = $userId ? Cart::query()
+            ->where('user_id', $userId)
             ->where('status', 'active')
-            ->first();
+            ->first() : null;
         $alreadyInCart = $cart
             ? $cart->items()->whereHas('variant', fn ($query) => $query->where('product_id', $variant->product_id))->sum('quantity')
             : 0;
         if ($alreadyInCart + (int) $v['quantity'] > 4) {
             return response()->json(['message' => 'Bạn chỉ có thể mua tối đa 4 chiếc cho mỗi sản phẩm trong một đơn hàng.'], 422);
         }
-        $sale = app(FlashSalePricing::class)->activeItemsForVariants([$variant->id], (int) $request->user()->id)->get($variant->id);
-        $onSale = $sale && app(FlashSalePricing::class)->remainingQuantity($sale, (int) $request->user()->id) >= $v['quantity'];
+        $sale = app(FlashSalePricing::class)->activeItemsForVariants([$variant->id], (int) ($userId ?? 0))->get($variant->id);
+        $onSale = $sale && app(FlashSalePricing::class)->remainingQuantity($sale, (int) ($userId ?? 0)) >= $v['quantity'];
         $price = (float) ($onSale ? $sale->sale_price : $variant->price);
         $subtotal = $price * $v['quantity'];
         $discount = 0;
         $code = null;
         if (! empty($v['coupon_code'])) {
             $coupon = Coupon::where('code', strtoupper(trim($v['coupon_code'])))->first();
-            if (! $coupon || ! $coupon->is_active || ($coupon->start_at && now()->lt($coupon->start_at)) || ($coupon->end_at && now()->gt($coupon->end_at)) || ($coupon->usage_limit !== null && $coupon->used_count + $coupon->reserved_count >= $coupon->usage_limit) || $this->couponRules->customerLimitReached($coupon, $request->user()->id)) {
+            if (! $coupon || ! $coupon->is_active || ($coupon->start_at && now()->lt($coupon->start_at)) || ($coupon->end_at && now()->gt($coupon->end_at)) || ($coupon->usage_limit !== null && $coupon->used_count + $coupon->reserved_count >= $coupon->usage_limit) || $this->couponRules->customerLimitReached($coupon, (int) $userId)) {
                 return response()->json(['message' => 'Voucher không còn khả dụng.'], 422);
             }
             if ($onSale) {

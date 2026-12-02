@@ -1390,11 +1390,11 @@ Route::prefix('admin')
     });
 
 Route::get('/vouchers/public', [VoucherWalletController::class, 'available']);
+Route::post('/checkout/buy-now/quote', [CouponController::class, 'buyNowQuote']);
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/inventories', [InventoryController::class, 'index'])->name('api.inventories.index');
     Route::get('/vouchers/wallet', [VoucherWalletController::class, 'wallet']);
     Route::post('/vouchers/{id}/collect', [VoucherWalletController::class, 'collect'])->whereNumber('id');
-    Route::post('/checkout/buy-now/quote', [CouponController::class, 'buyNowQuote']);
 });
 
 /*

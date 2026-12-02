@@ -276,15 +276,23 @@ export default function ProductDetailPage() {
       showToast('Phiên bản này tạm thời hết hàng', 'error')
       return
     }
-    if (!user) {
-      showToast('Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.', 'info')
-      navigate('/login', { state: { from: { pathname: `/products/${id}` } } })
-      return
-    }
 
     setAddingToCart(true)
     try {
-      await addToCart(selectedVariant.id, quantity)
+      const variantSnapshot = {
+        ...selectedVariant,
+        product_id: product.id,
+        available_quantity: availableStock,
+        effective_price: activePrice,
+        product: {
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          thumbnail: product.thumbnail || productImages?.[0]?.image_url || activeImage || null,
+          status: product.status,
+        },
+      }
+      await addToCart(selectedVariant.id, quantity, variantSnapshot)
       showToast('Đã thêm sản phẩm vào giỏ hàng thành công!', 'success')
     } catch (err) {
       showToast(err.message || 'Không thể thêm vào giỏ hàng', 'error')
@@ -606,6 +614,21 @@ export default function ProductDetailPage() {
       {/* Tab 3: Reviews */}
       {activeTab === 'reviews' && (
         <div className="space-y-4">
+          {!user && (
+            <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-container-low">
+              <div className="flex items-center gap-2 text-xs text-on-surface-variant">
+                <Icon name="lock" size="xs" className="text-primary shrink-0" />
+                <span>Chỉ khách hàng đã đăng nhập và hoàn tất mua sản phẩm mới có thể gửi đánh giá.</span>
+              </div>
+              <Link
+                to="/login"
+                state={{ from: { pathname: `/products/${id}` } }}
+                className="text-xs font-semibold text-primary hover:underline shrink-0"
+              >
+                Đăng nhập →
+              </Link>
+            </Card>
+          )}
           {reviews.length === 0 ? (
             <Card className="p-8 text-center text-xs text-on-surface-variant">
               Chưa có đánh giá nào cho sản phẩm này. Hãy là người đầu tiên trải nghiệm!
