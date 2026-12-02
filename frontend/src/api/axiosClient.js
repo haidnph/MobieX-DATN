@@ -116,6 +116,43 @@ axiosClient.interceptors.response.use(
     }
 
     if (status === 403) {
+      if (data?.code === 'ACCOUNT_LOCKED') {
+        const reasonSuffix = data?.reason ? `: ${data.reason}` : ''
+        const lockMessage =
+          data?.message && data.message !== 'This account is inactive.'
+            ? data.message
+            : `Tài khoản của bạn đã bị khóa${reasonSuffix}. Vui lòng liên hệ quản trị viên.`
+
+        const lockedError = new Error(lockMessage)
+        lockedError.status = 403
+        lockedError.code = 'ACCOUNT_LOCKED'
+        lockedError.reason = data?.reason ?? null
+        lockedError.response = error.response
+
+        const requestPath = error.config?.url ?? ''
+        const isLoginAttempt = /(?:^|\/)auth\/login\/?(?:[?#].*)?$/.test(requestPath)
+
+        if (!isLoginAttempt) {
+          storage.clear()
+          storage.set('auth_lock_notice', lockMessage)
+
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('mobiex:account-locked', {
+                detail: { message: lockMessage, reason: data?.reason ?? null },
+              }),
+            )
+            const currentPath = window.location?.pathname ?? ''
+            const targetPath = currentPath.startsWith('/admin') ? '/admin/login' : '/login'
+            if (currentPath && currentPath !== targetPath && window.location) {
+              window.location.href = targetPath
+            }
+          }
+        }
+
+        return Promise.reject(lockedError)
+      }
+
       return Promise.reject(new Error(translateMessage(data?.message, 'Bạn không có quyền thực hiện hành động này.')))
     }
 

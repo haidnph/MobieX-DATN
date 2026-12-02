@@ -101,11 +101,34 @@ export function AuthProvider({ children }) {
       })
       .catch(() => {
         // Token expired or invalid — clear session
-        storage.clear()
+        storage.remove('token')
         setToken(null)
         setUser(null)
       })
       .finally(() => setLoading(false))
+  }, [])
+
+  // ── Immediate forced logout when account is locked or session revoked ─
+  useEffect(() => {
+    const handleAccountLocked = () => {
+      setToken(null)
+      setUser(null)
+      setLoading(false)
+    }
+
+    const handleStorageSync = (e) => {
+      if (e.key === 'mobieX_token' && !e.newValue) {
+        setToken(null)
+        setUser(null)
+      }
+    }
+
+    window.addEventListener('mobiex:account-locked', handleAccountLocked)
+    window.addEventListener('storage', handleStorageSync)
+    return () => {
+      window.removeEventListener('mobiex:account-locked', handleAccountLocked)
+      window.removeEventListener('storage', handleStorageSync)
+    }
   }, [])
 
   // ── Login ──────────────────────────────────────────────────────────────

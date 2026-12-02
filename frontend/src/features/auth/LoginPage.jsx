@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
+import { Alert } from '../../design-system'
+import storage from '../../utils/storage'
 import Button from '../../components/common/Button'
 import Input from '../../components/common/Input'
 import { getSafeIntendedUrl } from '../../utils/urlUtils'
@@ -18,6 +20,11 @@ export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' })
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState({})
+  const [lockNotice, setLockNotice] = useState(() => {
+    const msg = storage.get('auth_lock_notice')
+    if (msg) storage.remove('auth_lock_notice')
+    return msg || ''
+  })
 
   // If already authenticated, redirect to safe destination
   useEffect(() => {
@@ -55,6 +62,9 @@ export default function LoginPage() {
       navigate(target, { replace: true })
     } catch (err) {
       if (err.validationErrors) setErrors(err.validationErrors)
+      if (err.code === 'ACCOUNT_LOCKED') {
+        setLockNotice(err.message)
+      }
       showToast(err.message || 'Đăng nhập không thành công', 'error')
     } finally {
       setLoading(false)
@@ -75,6 +85,12 @@ export default function LoginPage() {
               Chào mừng bạn quay trở lại!
             </p>
           </div>
+
+          {lockNotice && (
+            <Alert variant="error" className="mb-4" onClose={() => setLockNotice('')}>
+              {lockNotice}
+            </Alert>
+          )}
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <Input
