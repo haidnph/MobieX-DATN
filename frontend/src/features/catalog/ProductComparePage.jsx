@@ -861,37 +861,26 @@ export default function ProductComparePage() {
     return validBrands.length >= 2 && validBrands.some((b) => b !== validBrands[0])
   }, [displayProducts])
 
-  const isVariantsDiff = useMemo(() => {
+  const isPriceDiff = useMemo(() => {
     if (displayProducts.length < 2) return false
     const prices = displayProducts.map((p) =>
-      Number(p.base_price || p.min_price || p.price || p.variants?.[0]?.price || 0)
+      Number(p.display_price || p.base_price || p.min_price || p.price || p.variants?.[0]?.price || 0)
     )
     return prices.some((price) => price !== prices[0])
   }, [displayProducts])
 
-  const isStockDiff = useMemo(() => {
-    if (displayProducts.length < 2) return false
-    const stocks = displayProducts.map((p) =>
-      p.variants?.reduce(
-        (sum, v) => sum + (v.inventory?.available_quantity || v.available_quantity || 0),
-        0
-      ) || 0
-    )
-    return stocks.some((s) => s !== stocks[0])
-  }, [displayProducts])
-
-  // Count total differences across all definitions + overview rows
+  // Count total differences across all hardware specs + overview fields (Brand & Price only)
   const totalDifferencesCount = useMemo(() => {
     const specDiffs = allDefinitions.filter((def) => hasDifference(def.code)).length
-    const overviewDiffs = (isBrandDiff ? 1 : 0) + (isVariantsDiff ? 1 : 0) + (isStockDiff ? 1 : 0)
+    const overviewDiffs = (isBrandDiff ? 1 : 0) + (isPriceDiff ? 1 : 0)
     return specDiffs + overviewDiffs
-  }, [allDefinitions, hasDifference, isBrandDiff, isVariantsDiff, isStockDiff])
+  }, [allDefinitions, hasDifference, isBrandDiff, isPriceDiff])
 
   // Determine best (minimum) price among compared products
   const minComparedPrice = useMemo(() => {
     const list = productsData.length > 0 ? productsData : compareItems
     const validPrices = list
-      .map((p) => Number(p.base_price || p.min_price || p.price || p.variants?.[0]?.price || 0))
+      .map((p) => Number(p.display_price || p.base_price || p.min_price || p.price || p.variants?.[0]?.price || 0))
       .filter((price) => price > 0)
     return validPrices.length > 0 ? Math.min(...validPrices) : 0
   }, [productsData, compareItems])
@@ -1115,19 +1104,15 @@ export default function ProductComparePage() {
                         {formatCurrencyVND(price)}
                       </div>
 
-                      {/* Zone 6: Add to Cart button — mt-auto keeps it at the bottom baseline */}
+                      {/* Zone 6: View Product Detail CTA — keeps compare hardware-focused without variant stock leakage */}
                       <div className="mt-auto w-full pt-1">
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          className="w-full text-xs rounded-xl shadow-xs print:hidden cursor-pointer"
-                          loading={addingToCartId === p.id}
-                          disabled={addingToCartId === p.id}
-                          onClick={() => handleQuickAddToCart(p)}
+                        <Link
+                          to={`/products/${p.slug || p.id}`}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary transition-colors shadow-xs print:hidden"
                         >
-                          <span className="material-symbols-outlined text-base">add_shopping_cart</span>
-                          {t.addToCart}
-                        </Button>
+                          <span className="material-symbols-outlined text-base">open_in_new</span>
+                          Xem chi tiết
+                        </Link>
                       </div>
                     </div>
                   </th>
@@ -1156,8 +1141,8 @@ export default function ProductComparePage() {
 
           {/* Table Body */}
           <tbody className="divide-y divide-outline-variant/10 text-sm md:text-base">
-            {/* Section 1: Overview & Pricing (Shown if Full Compare or if any overview field differs) */}
-            {(!onlyDifferences || isBrandDiff || isVariantsDiff || isStockDiff) && (
+            {/* Section 1: Overview & Pricing (Brand & Reference Price only; no variant inventory leakage) */}
+            {(!onlyDifferences || isBrandDiff || isPriceDiff) && (
               <>
                 <tr className="bg-surface-container/70">
                   <td
@@ -1200,48 +1185,13 @@ export default function ProductComparePage() {
                   </tr>
                 )}
 
-                {/* Field: Commercial Selling Variants */}
-                {(!onlyDifferences || isVariantsDiff) && (
-                  <tr className={isVariantsDiff && onlyDifferences ? 'bg-primary/[0.04]' : ''}>
+                {/* Field: Reference Price */}
+                {(!onlyDifferences || isPriceDiff) && (
+                  <tr className={isPriceDiff && onlyDifferences ? 'bg-primary/[0.04]' : ''}>
                     <td className="sticky left-0 z-10 p-4 sm:p-6 font-semibold text-on-surface-variant bg-surface-container/50 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.07)] w-36 sm:w-56 md:w-64 min-w-[145px] sm:min-w-[215px] text-sm sm:text-base">
                       <div className="flex items-center justify-between gap-2 sm:gap-3">
-                        <span>{t.fields.variants}</span>
-                        {isVariantsDiff && (
-                          <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-primary/20 text-primary uppercase tracking-tighter shrink-0">
-                            {t.differenceBadge}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    {displayProducts.map((p) => (
-                      <td key={p.id} className="p-4 sm:p-6 text-center border-l border-outline-variant/10">
-                        {p.variants && p.variants.length > 0 ? (
-                          <div className="flex flex-col gap-1 items-center">
-                            {p.variants.map((v) => (
-                              <span
-                                key={v.id}
-                                className="inline-block px-2.5 py-1 rounded-lg bg-surface-container-high text-[11px] font-mono text-on-surface border border-outline-variant/15"
-                              >
-                                {v.name || v.option_signature || v.sku} • {formatCurrencyVND(v.price)}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-on-surface-variant italic">{t.standardVariant}</span>
-                        )}
-                      </td>
-                    ))}
-                    {displayProducts.length < maxItems && <td className="border-l border-outline-variant/10 print:hidden" />}
-                  </tr>
-                )}
-
-                {/* Field: Stock Status */}
-                {(!onlyDifferences || isStockDiff) && (
-                  <tr className={isStockDiff && onlyDifferences ? 'bg-primary/[0.04]' : ''}>
-                    <td className="sticky left-0 z-10 p-4 sm:p-6 font-semibold text-on-surface-variant bg-surface-container/50 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.07)] w-36 sm:w-56 md:w-64 min-w-[145px] sm:min-w-[215px] text-sm sm:text-base">
-                      <div className="flex items-center justify-between gap-2 sm:gap-3">
-                        <span>{t.fields.stock}</span>
-                        {isStockDiff && (
+                        <span>{t.fields.price}</span>
+                        {isPriceDiff && (
                           <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-primary/20 text-primary uppercase tracking-tighter shrink-0">
                             {t.differenceBadge}
                           </span>
@@ -1249,25 +1199,10 @@ export default function ProductComparePage() {
                       </div>
                     </td>
                     {displayProducts.map((p) => {
-                      const totalStock = p.variants?.reduce(
-                        (sum, v) => sum + (v.inventory?.available_quantity || v.available_quantity || 0),
-                        0
-                      )
-                      const hasStock = totalStock > 0 || !p.variants || p.variants.length === 0
-
+                      const refPrice = Number(p.display_price || p.base_price || p.min_price || p.price || p.variants?.[0]?.price || 0)
                       return (
-                        <td key={p.id} className="p-4 sm:p-6 text-center border-l border-outline-variant/10">
-                          {hasStock ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                              {totalStock > 0 ? `${t.inStock} (${totalStock})` : t.inStock}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-xs font-bold text-error bg-error/10 px-2.5 py-1 rounded-full">
-                              <span className="material-symbols-outlined text-xs">block</span>
-                              {t.outOfStock}
-                            </span>
-                          )}
+                        <td key={p.id} className="p-4 sm:p-6 text-center border-l border-outline-variant/10 font-mono font-semibold text-on-surface">
+                          {refPrice > 0 ? formatCurrencyVND(refPrice) : t.notSpecified}
                         </td>
                       )
                     })}

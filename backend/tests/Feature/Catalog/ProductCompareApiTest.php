@@ -190,4 +190,32 @@ class ProductCompareApiTest extends TestCase
             ->assertJsonPath('data.specifications.0.definition.name', 'Dung lượng pin')
             ->assertJsonPath('data.specifications.0.definition.unit', 'mAh');
     }
+
+    public function test_compare_exposes_hardware_specs_without_variant_inventory_leakage(): void
+    {
+        $p1 = $this->createSampleProduct('Compare Clean 1', 'compare-clean-1');
+        $p2 = $this->createSampleProduct('Compare Clean 2', 'compare-clean-2');
+
+        $v1 = \App\Models\ProductVariant::create([
+            'product_id' => $p1->id,
+            'sku' => 'CMP-CLN-1',
+            'price' => 15000000,
+            'cost_price' => 12000000,
+            'is_active' => true,
+            'status' => 'active',
+        ]);
+        \App\Models\Inventory::create([
+            'product_variant_id' => $v1->id,
+            'on_hand_quantity' => 77,
+            'reserved_quantity' => 5,
+            'min_stock' => 2,
+        ]);
+
+        $response = $this->getJson("/api/products/compare?ids={$p1->id},{$p2->id}")
+            ->assertOk();
+
+        $firstProduct = $response->json('data.products.0');
+        $this->assertArrayNotHasKey('inventory', $firstProduct['variants'][0] ?? []);
+        $this->assertArrayNotHasKey('cost_price', $firstProduct['variants'][0] ?? []);
+    }
 }

@@ -866,19 +866,36 @@ class ProductController extends Controller
             ], 422);
         }
 
-        $products = Product::whereIn('status', ['active', 'out_of_stock'])->with([
-            'brand',
-            'category',
-            'images',
-            'specifications.definition',
-            'variants' => fn ($variantQuery) => $variantQuery->where('is_active', true),
-            'variants.inventory',
-            'variants.attributeValues.attribute',
-        ])
+        $products = Product::whereIn('status', ['active', 'out_of_stock'])
+            ->where(function ($q) {
+                $q->whereNull('brand_id')
+                    ->orWhereHas('brand', fn ($bq) => $bq->where('status', true));
+            })
+            ->where(function ($q) {
+                $q->whereNull('category_id')
+                    ->orWhereHas('category', fn ($cq) => $cq->where('status', true));
+            })
+            ->with([
+                'brand',
+                'category',
+                'images',
+                'specifications.definition',
+                'variants' => fn ($variantQuery) => $variantQuery
+                    ->where('is_active', true)
+                    ->select(['id', 'product_id', 'sku', 'price', 'option_signature', 'is_active']),
+                'variants.attributeValues.attribute',
+            ])
             ->withCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
             ->withAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating')
             ->whereIn('id', $ids)
             ->get();
+
+        $products->each(function (Product $p): void {
+            $minVariantPrice = $p->variants->where('price', '>', 0)->min('price');
+            if ($minVariantPrice !== null && (float) $p->base_price <= 0) {
+                $p->setAttribute('display_price', (float) $minVariantPrice);
+            }
+        });
 
         $groups = $products
             ->map(fn (Product $product) => $comparison->groupForCategory($product->category_id))
