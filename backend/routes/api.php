@@ -1208,6 +1208,8 @@ Route::prefix('admin')
                 ->whereNumber('id')->name('flash-sales.update');
             Route::patch('/flash-sales/{id}/pause', [AdminFlashSaleController::class, 'pause'])
                 ->whereNumber('id')->name('flash-sales.pause');
+            Route::patch('/flash-sales/{id}/resume', [AdminFlashSaleController::class, 'resume'])
+                ->whereNumber('id')->name('flash-sales.resume');
             Route::patch('/flash-sales/{id}/end', [AdminFlashSaleController::class, 'end'])
                 ->whereNumber('id')->name('flash-sales.end');
             Route::delete('/flash-sales/{id}', [AdminFlashSaleController::class, 'destroy'])

@@ -28,6 +28,8 @@ class FlashSale extends Model
         'created_by_user_id',
         'name',
         'slug',
+        'campaign_type',
+        'golden_hour_slot',
         'description',
         'start_at',
         'end_at',
@@ -52,6 +54,11 @@ class FlashSale extends Model
     public function items(): HasMany
     {
         return $this->hasMany(FlashSaleItem::class, 'flash_sale_id');
+    }
+
+    public function histories(): HasMany
+    {
+        return $this->hasMany(FlashSaleHistory::class, 'flash_sale_id')->orderByDesc('id');
     }
 
     // ── Scopes ──────────────────────────────────────────────────────────────────

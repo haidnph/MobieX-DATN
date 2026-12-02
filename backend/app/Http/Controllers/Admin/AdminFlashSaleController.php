@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\FlashSale;
+use App\Models\FlashSaleHistory;
 use App\Models\FlashSaleItem;
 use App\Models\ProductVariant;
 use App\Services\HomepageService;
@@ -22,7 +23,7 @@ class AdminFlashSaleController extends Controller
     public function index(): JsonResponse
     {
         $sales = FlashSale::query()
-            ->with(['items.variant.product', 'creator:id,name'])
+            ->with(['items.variant.product', 'creator:id,name', 'histories.actor:id,name'])
             ->withCount('items')
             ->latest()
             ->paginate(20);
@@ -33,7 +34,7 @@ class AdminFlashSaleController extends Controller
     public function show(int|string $id): JsonResponse
     {
         $sale = FlashSale::query()
-            ->with(['items.variant.product', 'creator:id,name'])
+            ->with(['items.variant.product', 'creator:id,name', 'histories.actor:id,name'])
             ->findOrFail($id);
 
         return response()->json(['data' => $sale]);
@@ -44,7 +45,11 @@ class AdminFlashSaleController extends Controller
         $query = ProductVariant::query()
             ->select(['id', 'product_id', 'sku', 'option_signature', 'price'])
             ->where('is_active', true)
-            ->whereHas('product', fn ($productQuery) => $productQuery->where('status', 'active'))
+            ->whereHas('product', function ($productQuery): void {
+                $productQuery->where('status', 'active')
+                    ->whereHas('brand', fn ($b) => $b->where('is_active', true))
+                    ->whereHas('category', fn ($c) => $c->where('is_active', true));
+            })
             ->with('product:id,name')
             ->orderBy('product_id')
             ->orderBy('id');
@@ -74,7 +79,20 @@ class AdminFlashSaleController extends Controller
             ]);
             $sale->items()->createMany(array_map(fn ($item) => $item + ['max_per_customer' => null], $items));
 
-            return $sale->load(['items.variant.product', 'creator:id,name']);
+            FlashSaleHistory::create([
+                'flash_sale_id' => $sale->id,
+                'actor_id' => $request->user()->id,
+                'action' => 'created',
+                'summary' => "Khởi tạo chiến dịch {$sale->name} ({$sale->status})",
+                'changes' => [
+                    'campaign_type' => $sale->campaign_type ?? 'flash_sale',
+                    'golden_hour_slot' => $sale->golden_hour_slot,
+                    'items_count' => count($items),
+                ],
+                'created_at' => now(),
+            ]);
+
+            return $sale->load(['items.variant.product', 'creator:id,name', 'histories.actor:id,name']);
         });
 
         $this->invalidateFlashSaleCache();
@@ -214,7 +232,16 @@ class AdminFlashSaleController extends Controller
 
             $lockedSale->update($validated);
 
-            return $lockedSale->fresh(['items.variant.product', 'creator:id,name']);
+            FlashSaleHistory::create([
+                'flash_sale_id' => $lockedSale->id,
+                'actor_id' => request()->user()?->id,
+                'action' => 'updated',
+                'summary' => "Cập nhật chiến dịch {$lockedSale->name} ({$lockedSale->status})",
+                'changes' => array_keys($validated),
+                'created_at' => now(),
+            ]);
+
+            return $lockedSale->fresh(['items.variant.product', 'creator:id,name', 'histories.actor:id,name']);
         });
 
         $this->invalidateFlashSaleCache();
@@ -261,30 +288,90 @@ class AdminFlashSaleController extends Controller
         });
     }
 
-    public function pause(int|string $id): JsonResponse
+    public function pause(Request $request, int|string $id): JsonResponse
     {
         $sale = FlashSale::query()->findOrFail($id);
         $sale->update(['status' => 'paused']);
+
+        FlashSaleHistory::create([
+            'flash_sale_id' => $sale->id,
+            'actor_id' => $request->user()?->id,
+            'action' => 'paused',
+            'summary' => "Tạm dừng chiến dịch {$sale->name}",
+            'created_at' => now(),
+        ]);
+
         $this->invalidateFlashSaleCache();
 
         return response()->json([
             'message' => 'Đã tạm dừng chiến dịch Flash Sale thành công.',
-            'data' => $sale->fresh(['items.variant.product']),
+            'data' => $sale->fresh(['items.variant.product', 'histories.actor:id,name']),
         ]);
     }
 
-    public function end(int|string $id): JsonResponse
+    public function resume(Request $request, int|string $id): JsonResponse
+    {
+        $sale = FlashSale::query()->with('items')->findOrFail($id);
+        if ($sale->status !== 'paused') {
+            throw ValidationException::withMessages([
+                'status' => 'Chỉ chiến dịch đang tạm dừng mới có thể kích hoạt lại.',
+            ]);
+        }
+
+        if ($sale->end_at && $sale->end_at->lte(now())) {
+            throw ValidationException::withMessages([
+                'end_at' => 'Chiến dịch đã quá thời gian kết thúc, hãy cập nhật lại lịch trước khi bật lại.',
+            ]);
+        }
+
+        $items = $sale->items->map(fn ($item) => [
+            'product_variant_id' => $item->product_variant_id,
+            'sale_price' => $item->sale_price,
+            'quantity_limit' => $item->quantity_limit,
+        ])->all();
+
+        $this->assertSaleConfiguration($items, $sale->start_at, $sale->end_at, $sale->id);
+
+        $nextStatus = ($sale->start_at && $sale->start_at->gt(now())) ? 'scheduled' : 'active';
+        $sale->update(['status' => $nextStatus]);
+
+        FlashSaleHistory::create([
+            'flash_sale_id' => $sale->id,
+            'actor_id' => $request->user()?->id,
+            'action' => 'resumed',
+            'summary' => "Kích hoạt lại chiến dịch {$sale->name} sang {$nextStatus}",
+            'created_at' => now(),
+        ]);
+
+        $this->invalidateFlashSaleCache();
+
+        return response()->json([
+            'message' => 'Đã kích hoạt lại chiến dịch Flash Sale thành công.',
+            'data' => $sale->fresh(['items.variant.product', 'histories.actor:id,name']),
+        ]);
+    }
+
+    public function end(Request $request, int|string $id): JsonResponse
     {
         $sale = FlashSale::query()->findOrFail($id);
         $sale->update([
             'status' => 'ended',
             'end_at' => now(),
         ]);
+
+        FlashSaleHistory::create([
+            'flash_sale_id' => $sale->id,
+            'actor_id' => $request->user()?->id,
+            'action' => 'ended',
+            'summary' => "Kết thúc chiến dịch {$sale->name}",
+            'created_at' => now(),
+        ]);
+
         $this->invalidateFlashSaleCache();
 
         return response()->json([
             'message' => 'Đã kết thúc chiến dịch Flash Sale thành công.',
-            'data' => $sale->fresh(['items.variant.product']),
+            'data' => $sale->fresh(['items.variant.product', 'histories.actor:id,name']),
         ]);
     }
 
@@ -315,10 +402,12 @@ class AdminFlashSaleController extends Controller
                 'max:255',
                 Rule::unique('flash_sales', 'slug')->ignore($ignoreId),
             ],
+            'campaign_type' => ['sometimes', Rule::in(['flash_sale', 'golden_hour'])],
+            'golden_hour_slot' => ['sometimes', 'nullable', 'string', 'max:40'],
             'description' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'start_at' => [$ignoreId === null ? 'required' : 'sometimes', 'date'],
             'end_at' => [$ignoreId === null ? 'required' : 'sometimes', 'date'],
-            'status' => ['sometimes', Rule::in(['draft', 'scheduled', 'active', 'ended', 'cancelled'])],
+            'status' => ['sometimes', Rule::in(['draft', 'scheduled', 'active', 'paused', 'ended', 'cancelled'])],
             'items' => [$ignoreId === null ? 'required' : 'sometimes', 'array', 'min:1'],
             'items.*.product_variant_id' => ['required_with:items', 'integer', 'distinct', 'exists:product_variants,id'],
             'items.*.sale_price' => ['required_with:items', 'numeric', 'gt:0'],
@@ -357,7 +446,7 @@ class AdminFlashSaleController extends Controller
             ->whereIn('id', $variantIds)
             ->orderBy('id')
             ->lockForUpdate()
-            ->with('product')
+            ->with(['product.brand', 'product.category', 'inventory'])
             ->get()
             ->keyBy('id');
         $start = Carbon::parse($startAt);
@@ -365,10 +454,17 @@ class AdminFlashSaleController extends Controller
 
         foreach ($items as $index => $item) {
             $variant = $variants->get((int) $item['product_variant_id']);
+            $product = $variant?->product;
 
-            if (! $variant || ! $variant->is_active || $variant->product?->status !== 'active') {
+            if (
+                ! $variant
+                || ! $variant->is_active
+                || $product?->status !== 'active'
+                || ($product->brand !== null && ! $product->brand->is_active)
+                || ($product->category !== null && ! $product->category->is_active)
+            ) {
                 throw new HttpResponseException(response()->json([
-                    'message' => 'Sản phẩm hoặc biến thể này không còn kinh doanh (TC-09.03).',
+                    'message' => 'Sản phẩm, thương hiệu hoặc biến thể này không còn kinh doanh (TC-09.03).',
                     'code' => 'INACTIVE_PRODUCT',
                     'errors' => ["items.{$index}.product_variant_id" => ['INACTIVE_PRODUCT: Sản phẩm hoặc biến thể này không còn kinh doanh.']],
                 ], 422));
@@ -420,7 +516,7 @@ class AdminFlashSaleController extends Controller
             $overlappingCampaign = DB::table('flash_sale_items')
                 ->join('flash_sales', 'flash_sales.id', '=', 'flash_sale_items.flash_sale_id')
                 ->where('flash_sale_items.product_variant_id', $variant->id)
-                ->whereIn('flash_sales.status', ['draft', 'scheduled', 'active'])
+                ->whereIn('flash_sales.status', ['draft', 'scheduled', 'active', 'paused'])
                 ->where('flash_sales.start_at', '<', $end)
                 ->where('flash_sales.end_at', '>', $start)
                 ->when($ignoreSaleId !== null, fn ($query) => $query->where('flash_sales.id', '!=', $ignoreSaleId))

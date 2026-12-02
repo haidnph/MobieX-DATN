@@ -343,9 +343,10 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
     {
         [$prod, $var] = $this->createProductWithVariant('Biến Thể Test Lịch', 'SKU-SCHED-TEST', 500000, 50, 0, 20);
 
-        $t20 = Carbon::parse('2026-12-01 20:00:00');
-        $t22 = Carbon::parse('2026-12-01 22:00:00');
-        $t23 = Carbon::parse('2026-12-01 23:00:00');
+        $futureDay = now()->addDays(5)->startOfDay();
+        $t20 = $futureDay->copy()->setTime(20, 0, 0);
+        $t22 = $futureDay->copy()->setTime(22, 0, 0);
+        $t23 = $futureDay->copy()->setTime(23, 0, 0);
 
         // 1. Tạo đợt 1: [20:00, 22:00)
         $res1 = $this->actingAs($this->admin, 'sanctum')->postJson('/api/admin/flash-sales', [
@@ -574,5 +575,103 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
         $item = $sale->items->first();
         $this->assertEquals(0, $item->quantity_sold);
         $this->assertEquals(0, $item->quantity_reserved);
+    }
+
+    public function test_paused_flash_sale_blocks_overlapping_variant_allows_update_and_resume(): void
+    {
+        [$prod, $var] = $this->createProductWithVariant('Sản Phẩm Tạm Dừng', 'SP-PAUSE-FS', 2000000, 30, 0, 20);
+        $start = now()->addHours(2);
+        $end = now()->addHours(4);
+
+        $createRes = $this->actingAs($this->admin, 'sanctum')->postJson('/api/admin/flash-sales', [
+            'name' => 'Giờ vàng 20h',
+            'slug' => 'gio-vang-20h',
+            'campaign_type' => 'golden_hour',
+            'golden_hour_slot' => '20:00-22:00',
+            'status' => 'scheduled',
+            'start_at' => $start->toIso8601String(),
+            'end_at' => $end->toIso8601String(),
+            'items' => [
+                ['product_variant_id' => $var->id, 'sale_price' => 1500000, 'quantity_limit' => 5],
+            ],
+        ]);
+        $createRes->assertCreated()
+            ->assertJsonPath('data.campaign_type', 'golden_hour')
+            ->assertJsonPath('data.golden_hour_slot', '20:00-22:00');
+        $saleId = $createRes->json('data.id');
+
+        // Pause campaign
+        $this->actingAs($this->admin, 'sanctum')
+            ->patchJson("/api/admin/flash-sales/{$saleId}/pause")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'paused');
+
+        // Editing paused campaign keeping status='paused' must succeed (previously rejected by validation)
+        $this->actingAs($this->admin, 'sanctum')
+            ->patchJson("/api/admin/flash-sales/{$saleId}", [
+                'name' => 'Giờ vàng 20h Updated',
+                'status' => 'paused',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'paused');
+
+        // Overlapping variant against paused campaign must still be blocked 409 FS_OVERLAP
+        $this->actingAs($this->admin, 'sanctum')->postJson('/api/admin/flash-sales', [
+            'name' => 'Chiến dịch trùng khi đang pause',
+            'slug' => 'trung-khi-pause',
+            'status' => 'scheduled',
+            'start_at' => $start->copy()->addMinutes(30)->toIso8601String(),
+            'end_at' => $end->copy()->addHour()->toIso8601String(),
+            'items' => [
+                ['product_variant_id' => $var->id, 'sale_price' => 1400000, 'quantity_limit' => 3],
+            ],
+        ])->assertStatus(409)->assertJsonPath('code', 'FS_OVERLAP');
+
+        // Resume transitions back cleanly to scheduled/active
+        $this->actingAs($this->admin, 'sanctum')
+            ->patchJson("/api/admin/flash-sales/{$saleId}/resume")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'scheduled');
+    }
+
+    public function test_lifecycle_sync_command_promotes_scheduled_and_ends_overdue_campaigns(): void
+    {
+        [$prod, $var] = $this->createProductWithVariant('Sản Phẩm Auto Sync', 'SP-SYNC-FS', 1000000, 20, 0, 20);
+
+        $dueToActivate = FlashSale::create([
+            'created_by_user_id' => $this->admin->id,
+            'name' => 'Chiến dịch đến giờ mở',
+            'slug' => 'den-gio-mo',
+            'status' => 'scheduled',
+            'start_at' => now()->subMinutes(5),
+            'end_at' => now()->addHours(2),
+        ]);
+        $dueToActivate->items()->create([
+            'product_variant_id' => $var->id,
+            'sale_price' => 800000,
+            'quantity_limit' => 5,
+        ]);
+
+        $dueToEnd = FlashSale::create([
+            'created_by_user_id' => $this->admin->id,
+            'name' => 'Chiến dịch đã quá hạn',
+            'slug' => 'da-qua-han',
+            'status' => 'active',
+            'start_at' => now()->subHours(4),
+            'end_at' => now()->subMinute(),
+        ]);
+
+        $this->artisan('flash-sales:sync-lifecycle')->assertExitCode(0);
+
+        $this->assertEquals('active', $dueToActivate->fresh()->status);
+        $this->assertEquals('ended', $dueToEnd->fresh()->status);
+        $this->assertDatabaseHas('flash_sale_histories', [
+            'flash_sale_id' => $dueToActivate->id,
+            'action' => 'auto_activated',
+        ]);
+        $this->assertDatabaseHas('flash_sale_histories', [
+            'flash_sale_id' => $dueToEnd->id,
+            'action' => 'auto_ended',
+        ]);
     }
 }

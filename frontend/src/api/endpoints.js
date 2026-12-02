@@ -117,6 +117,7 @@ const EP = {
   ADMIN_FLASH_SALES: '/admin/flash-sales',
   ADMIN_FLASH_SALE_DETAIL: (id) => `/admin/flash-sales/${id}`,
   ADMIN_FLASH_SALE_PAUSE: (id) => `/admin/flash-sales/${id}/pause`,
+  ADMIN_FLASH_SALE_RESUME: (id) => `/admin/flash-sales/${id}/resume`,
   ADMIN_FLASH_SALE_END: (id) => `/admin/flash-sales/${id}/end`,
   ADMIN_FLASH_SALE_VARIANTS: '/admin/flash-sales/variant-options',
 

@@ -28,3 +28,7 @@ Schedule::command('orders:expire-reservations')
 Schedule::command('orders:run-stale-automation')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+
+Schedule::command('flash-sales:sync-lifecycle')
+    ->everyMinute()
+    ->withoutOverlapping();

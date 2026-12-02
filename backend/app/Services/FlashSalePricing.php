@@ -25,16 +25,19 @@ class FlashSalePricing
                     ->where('start_at', '<=', now())
                     ->where('end_at', '>', now());
             })
-            ->with(['flashSale', 'variant.inventory'])
+            ->with(['flashSale', 'variant.inventory', 'variant.product.brand', 'variant.product.category'])
             ->orderBy('flash_sale_id')
             ->get()
             ->filter(function (FlashSaleItem $item) use ($userId): bool {
                 $variant = $item->variant;
                 $inventory = $variant?->inventory;
+                $product = $variant?->product;
 
                 return $variant
                     && $variant->is_active
-                    && $variant->product?->status === 'active'
+                    && $product?->status === 'active'
+                    && ($product->brand === null || $product->brand->is_active)
+                    && ($product->category === null || $product->category->is_active)
                     && $inventory
                     && (float) $item->sale_price < (float) $variant->price
                     && $this->remainingQuantity($item, $userId) > 0;

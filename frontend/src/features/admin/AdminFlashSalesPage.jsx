@@ -22,6 +22,8 @@ import {
 const EMPTY_FORM = {
   name: '',
   slug: '',
+  campaign_type: 'flash_sale',
+  golden_hour_slot: '',
   description: '',
   start_at: '',
   end_at: '',
@@ -29,12 +31,19 @@ const EMPTY_FORM = {
   items: [],
 }
 
+const GOLDEN_HOUR_SLOTS = [
+  { key: '12:00-14:00', label: 'Giờ vàng trưa (12:00 - 14:00)', startHour: 12, endHour: 14 },
+  { key: '20:00-22:00', label: 'Giờ vàng tối (20:00 - 22:00)', startHour: 20, endHour: 22 },
+  { key: '22:00-23:59', label: 'Giờ vàng đêm (22:00 - 23:59)', startHour: 22, endHour: 23 },
+]
+
 const STATUS_CONFIG = {
-  draft:     { label: 'Bản nháp',     variant: 'neutral' },
-  scheduled: { label: 'Sắp diễn ra',  variant: 'info' },
-  active:    { label: 'Đang diễn ra', variant: 'success' },
-  ended:     { label: 'Đã kết thúc',  variant: 'neutral' },
-  cancelled: { label: 'Đã hủy',       variant: 'error' },
+  draft:     { label: 'Bản nháp',       variant: 'neutral' },
+  scheduled: { label: 'Sắp diễn ra',    variant: 'info' },
+  active:    { label: 'Đang diễn ra',   variant: 'success' },
+  paused:    { label: 'Đang tạm dừng',  variant: 'warning' },
+  ended:     { label: 'Đã kết thúc',    variant: 'neutral' },
+  cancelled: { label: 'Đã hủy',         variant: 'error' },
 }
 
 function formatCampaignDate(value) {
@@ -78,6 +87,7 @@ export default function AdminFlashSalesPage() {
   const [editingId, setEditingId] = useState(null)
   const [originalItems, setOriginalItems] = useState('')
   const [variantSearch, setVariantSearch] = useState('')
+  const [viewMode, setViewMode] = useState('list')
 
   const pauseSale = async (sale) => {
     if (!window.confirm(`Tạm dừng chiến dịch “${sale.name}”?`)) return
@@ -87,6 +97,16 @@ export default function AdminFlashSalesPage() {
       await loadSales()
     } catch (error) {
       showToast(error.message || 'Không thể tạm dừng chiến dịch.', 'error')
+    }
+  }
+
+  const resumeSale = async (sale) => {
+    try {
+      await axiosClient.patch(EP.ADMIN_FLASH_SALE_RESUME(sale.id))
+      showToast('Đã kích hoạt lại chiến dịch Flash Sale.', 'success')
+      await loadSales()
+    } catch (error) {
+      showToast(error.message || 'Không thể kích hoạt lại chiến dịch.', 'error')
     }
   }
 
@@ -152,12 +172,39 @@ export default function AdminFlashSalesPage() {
     setForm({
       name: sale.name,
       slug: sale.slug,
+      campaign_type: sale.campaign_type || 'flash_sale',
+      golden_hour_slot: sale.golden_hour_slot ?? '',
       description: sale.description ?? '',
       start_at: toDateTimeLocal(sale.start_at),
       end_at: toDateTimeLocal(sale.end_at),
       status: sale.status,
       items,
     })
+  }
+
+  const applyGoldenSlot = (slotKey) => {
+    const slot = GOLDEN_HOUR_SLOTS.find((s) => s.key === slotKey)
+    if (!slot) {
+      setForm((cur) => ({ ...cur, golden_hour_slot: '' }))
+      return
+    }
+    const base = form.start_at ? new Date(form.start_at) : new Date()
+    if (Number.isNaN(base.getTime())) return
+    const start = new Date(base)
+    start.setHours(slot.startHour, 0, 0, 0)
+    const end = new Date(base)
+    end.setHours(slot.endHour, slot.endHour === 23 ? 59 : 0, 0, 0)
+    if (start.getTime() < Date.now() && !editingId) {
+      start.setDate(start.getDate() + 1)
+      end.setDate(end.getDate() + 1)
+    }
+    setForm((cur) => ({
+      ...cur,
+      campaign_type: 'golden_hour',
+      golden_hour_slot: slot.key,
+      start_at: toDateTimeLocal(start.toISOString()),
+      end_at: toDateTimeLocal(end.toISOString()),
+    }))
   }
 
   const updateItem = (index, field, value) => {
@@ -180,6 +227,8 @@ export default function AdminFlashSalesPage() {
       const payload = {
         name: form.name,
         slug: form.slug || slugify(form.name),
+        campaign_type: form.campaign_type || 'flash_sale',
+        golden_hour_slot: form.campaign_type === 'golden_hour' ? (form.golden_hour_slot || null) : null,
         description: form.description || null,
         start_at: toIsoDate(form.start_at),
         end_at: toIsoDate(form.end_at),
@@ -317,6 +366,34 @@ export default function AdminFlashSalesPage() {
               onChange={(e) => setForm((current) => ({ ...current, end_at: e.target.value }))}
             />
             <div>
+              <label className="text-xs font-semibold text-on-surface-variant block mb-1.5">Loại chương trình</label>
+              <select
+                className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface px-3 py-2.5 text-sm"
+                value={form.campaign_type}
+                onChange={(e) => setForm((current) => ({ ...current, campaign_type: e.target.value }))}
+              >
+                <option value="flash_sale">Flash Sale tiêu chuẩn</option>
+                <option value="golden_hour">Flash Sale Giờ vàng</option>
+              </select>
+            </div>
+            {form.campaign_type === 'golden_hour' && (
+              <div>
+                <label className="text-xs font-semibold text-on-surface-variant block mb-1.5">Khung Giờ vàng nhanh</label>
+                <select
+                  className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface px-3 py-2.5 text-sm"
+                  value={form.golden_hour_slot}
+                  onChange={(e) => applyGoldenSlot(e.target.value)}
+                >
+                  <option value="">-- Tùy chỉnh giờ --</option>
+                  {GOLDEN_HOUR_SLOTS.map((slot) => (
+                    <option key={slot.key} value={slot.key}>
+                      {slot.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
               <label className="text-xs font-semibold text-on-surface-variant block mb-1.5">Trạng thái</label>
               <select
                 className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low text-on-surface px-3 py-2.5 text-sm"
@@ -448,13 +525,31 @@ export default function AdminFlashSalesPage() {
 
       {/* Campaigns Listing */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-on-surface">Danh sách chiến dịch</h2>
-          {!loading && (
-            <span className="text-xs text-on-surface-variant font-medium">
-              {sales.length} chiến dịch
-            </span>
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg font-bold text-on-surface">Danh sách chiến dịch</h2>
+            {!loading && (
+              <span className="text-xs text-on-surface-variant font-medium">
+                {sales.length} chiến dịch
+              </span>
+            )}
+          </div>
+          <div className="inline-flex rounded-xl border border-outline-variant/30 bg-surface-container p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1.5 rounded-lg cursor-pointer ${viewMode === 'list' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'}`}
+            >
+              Thẻ chiến dịch
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('timeline')}
+              className={`px-3 py-1.5 rounded-lg cursor-pointer ${viewMode === 'timeline' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'}`}
+            >
+              Timeline lịch chạy
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -474,10 +569,45 @@ export default function AdminFlashSalesPage() {
               </Button>
             )}
           </div>
+        ) : viewMode === 'timeline' ? (
+          <div className="rounded-2xl border border-outline-variant/20 bg-surface-container p-5 space-y-4">
+            {[...sales]
+              .sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime())
+              .map((sale) => {
+                const cfg = STATUS_CONFIG[sale.status] || { label: sale.status, variant: 'neutral' }
+                const soldSum = (sale.items ?? []).reduce((s, it) => s + Number(it.quantity_sold ?? 0), 0)
+                const limitSum = (sale.items ?? []).reduce((s, it) => s + Number(it.quantity_limit ?? 0), 0)
+                return (
+                  <div key={sale.id} className="relative pl-6 border-l-2 border-primary/30 pb-4 last:pb-0">
+                    <span className="absolute -left-[7px] top-1 w-3 h-3 rounded-full bg-primary" />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <strong className="text-sm text-on-surface">{sale.name}</strong>
+                        {sale.campaign_type === 'golden_hour' && (
+                          <Badge variant="warning" size="sm">
+                            Giờ vàng {sale.golden_hour_slot || ''}
+                          </Badge>
+                        )}
+                        <Badge variant={cfg.variant} size="sm">{cfg.label}</Badge>
+                      </div>
+                      <span className="text-xs font-mono text-on-surface-variant">
+                        {formatCampaignDate(sale.start_at)} → {formatCampaignDate(sale.end_at)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-on-surface-variant mt-1">
+                      {sale.items_count ?? sale.items?.length ?? 0} phiên bản · Đã bán: <strong>{soldSum}</strong>{limitSum > 0 ? ` / ${limitSum} suất` : ''}
+                    </p>
+                  </div>
+                )
+              })}
+          </div>
         ) : (
           <div className="grid gap-4 xl:grid-cols-2">
             {sales.map((sale) => {
               const cfg = STATUS_CONFIG[sale.status] || { label: sale.status, variant: 'neutral' }
+              const soldTotal = (sale.items ?? []).reduce((s, it) => s + Number(it.quantity_sold ?? 0), 0)
+              const reservedTotal = (sale.items ?? []).reduce((s, it) => s + Number(it.quantity_reserved ?? 0), 0)
+              const limitTotal = (sale.items ?? []).reduce((s, it) => s + Number(it.quantity_limit ?? 0), 0)
               return (
                 <div
                   key={sale.id}
@@ -485,7 +615,14 @@ export default function AdminFlashSalesPage() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h3 className="font-bold text-on-surface text-base">{sale.name}</h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="font-bold text-on-surface text-base">{sale.name}</h3>
+                        {sale.campaign_type === 'golden_hour' && (
+                          <Badge variant="warning" size="sm">
+                            Giờ vàng {sale.golden_hour_slot || ''}
+                          </Badge>
+                        )}
+                      </div>
                       <p className="text-xs text-outline font-mono mt-0.5">{sale.slug}</p>
                     </div>
                     <Badge variant={cfg.variant} size="sm">
@@ -504,9 +641,14 @@ export default function AdminFlashSalesPage() {
                     </div>
                   </div>
 
-                  <p className="text-xs text-on-surface-variant">
-                    {sale.items_count ?? sale.items?.length ?? 0} phiên bản tham gia
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+                    <span>{sale.items_count ?? sale.items?.length ?? 0} phiên bản tham gia</span>
+                    <span>
+                      Đã bán: <strong className="text-on-surface">{soldTotal}</strong>
+                      {reservedTotal > 0 ? ` · Đang giữ: ${reservedTotal}` : ''}
+                      {limitTotal > 0 ? ` / ${limitTotal} suất` : ''}
+                    </span>
+                  </div>
 
                   {(sale.items ?? []).length > 0 && (
                     <div className="space-y-1.5 border-t border-outline-variant/15 pt-3">
@@ -544,6 +686,16 @@ export default function AdminFlashSalesPage() {
                           onClick={() => pauseSale(sale)}
                         >
                           Tạm dừng
+                        </Button>
+                      )}
+                      {sale.status === 'paused' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-emerald-600 border-emerald-600/30 hover:bg-emerald-500/10"
+                          onClick={() => resumeSale(sale)}
+                        >
+                          Tiếp tục chạy
                         </Button>
                       )}
                       {['scheduled', 'active', 'paused'].includes(sale.status) && (
