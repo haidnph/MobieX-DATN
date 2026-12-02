@@ -28,6 +28,10 @@ class Product extends Model
     protected $appends = [
         'min_price',
         'max_price',
+        'compare_price_max',
+        'discount_percent',
+        'rating_average',
+        'reviews_count',
         'thumbnail',
         'primary_image_url',
     ];
@@ -83,11 +87,9 @@ class Product extends Model
     {
         if ($this->relationLoaded('variants')) {
             if ($this->variants->isNotEmpty()) {
-                $maxCompare = $this->variants->max('compare_price');
-                if ($maxCompare && (float) $maxCompare > 0) {
-                    return (float) $maxCompare;
-                }
-                $maxPrice = $this->variants->max('price');
+                $activeVariants = $this->variants->where('is_active', true);
+                $pool = $activeVariants->isNotEmpty() ? $activeVariants : $this->variants;
+                $maxPrice = $pool->max(fn ($v) => (float) ($v->final_price ?? $v->price));
 
                 return ($maxPrice && (float) $maxPrice > 0) ? (float) $maxPrice : null;
             }
@@ -95,13 +97,118 @@ class Product extends Model
             return null;
         }
 
-        $maxCompare = $this->variants()->max('compare_price');
-        if ($maxCompare && (float) $maxCompare > 0) {
-            return (float) $maxCompare;
-        }
-        $maxPrice = $this->variants()->max('price');
+        $maxPrice = $this->variants()->where('is_active', true)->max('price')
+            ?? $this->variants()->max('price');
 
         return ($maxPrice && (float) $maxPrice > 0) ? (float) $maxPrice : null;
+    }
+
+    /**
+     * Giá niêm yết (so sánh) tối đa hợp lệ chỉ khi thực sự lớn hơn giá bán hoặc có Flash Sale.
+     */
+    public function getComparePriceMaxAttribute(): ?float
+    {
+        $flashSale = $this->attributes['flash_sale'] ?? ($this->relations['flash_sale'] ?? null);
+        if (is_array($flashSale) && (float) ($flashSale['original_price'] ?? 0) > (float) ($flashSale['sale_price'] ?? 0)) {
+            return (float) $flashSale['original_price'];
+        }
+
+        $variants = $this->relationLoaded('variants')
+            ? $this->variants
+            : $this->variants()->where('is_active', true)->get();
+
+        $activeVariants = $variants->where('is_active', true);
+        $pool = $activeVariants->isNotEmpty() ? $activeVariants : $variants;
+
+        $validCompares = $pool
+            ->filter(function ($variant) {
+                $compare = (float) ($variant->compare_price ?? 0);
+                $effective = (float) ($variant->final_price ?? $variant->price ?? 0);
+
+                return $compare > 0 && $compare > $effective;
+            })
+            ->map(fn ($variant) => (float) $variant->compare_price);
+
+        return $validCompares->isNotEmpty() ? (float) $validCompares->max() : null;
+    }
+
+    /**
+     * Phần trăm giảm giá thực tế tính từ Flash Sale hoặc compare_price hợp lệ.
+     */
+    public function getDiscountPercentAttribute(): int
+    {
+        $flashSale = $this->attributes['flash_sale'] ?? ($this->relations['flash_sale'] ?? null);
+        if (is_array($flashSale)) {
+            $sale = (float) ($flashSale['sale_price'] ?? 0);
+            $orig = (float) ($flashSale['original_price'] ?? 0);
+            if ($sale > 0 && $orig > $sale) {
+                return (int) round((($orig - $sale) / $orig) * 100);
+            }
+        }
+
+        $variants = $this->relationLoaded('variants')
+            ? $this->variants
+            : $this->variants()->where('is_active', true)->get();
+
+        $activeVariants = $variants->where('is_active', true);
+        $pool = $activeVariants->isNotEmpty() ? $activeVariants : $variants;
+
+        $maxPercent = 0;
+        foreach ($pool as $variant) {
+            $effective = (float) ($variant->final_price ?? $variant->price ?? 0);
+            $compare = (float) ($variant->compare_price ?? 0);
+            if ($compare > 0 && $compare > $effective) {
+                $pct = (int) round((($compare - $effective) / $compare) * 100);
+                if ($pct > $maxPercent) {
+                    $maxPercent = $pct;
+                }
+            }
+        }
+
+        return $maxPercent;
+    }
+
+    /**
+     * Số lượng đánh giá hợp lệ (đã duyệt).
+     */
+    public function getReviewsCountAttribute(): int
+    {
+        if (array_key_exists('reviews_count', $this->attributes)) {
+            return (int) $this->attributes['reviews_count'];
+        }
+
+        if ($this->relationLoaded('reviews')) {
+            return $this->reviews->where('status', 'approved')->count();
+        }
+
+        return (int) $this->reviews()->where('status', 'approved')->count();
+    }
+
+    /**
+     * Điểm trung bình thực tế từ đánh giá đã duyệt; trả null nếu chưa có đánh giá.
+     */
+    public function getRatingAverageAttribute(): ?float
+    {
+        if ($this->reviews_count <= 0) {
+            return null;
+        }
+
+        if (array_key_exists('reviews_avg_rating', $this->attributes) && $this->attributes['reviews_avg_rating'] !== null) {
+            return round((float) $this->attributes['reviews_avg_rating'], 1);
+        }
+
+        if ($this->relationLoaded('reviews')) {
+            $approved = $this->reviews->where('status', 'approved');
+            if ($approved->isEmpty()) {
+                return null;
+            }
+
+            return round((float) $approved->avg('rating'), 1);
+        }
+
+        $avg = $this->reviews()->where('status', 'approved')->avg('rating');
+
+        return $avg !== null ? round((float) $avg, 1) : null;
     }
 
     public function brand(): BelongsTo

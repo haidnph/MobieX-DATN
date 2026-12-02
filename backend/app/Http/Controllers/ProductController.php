@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\ProductSpecification;
 use App\Models\ProductSpecificationDefinition;
 use App\Models\ProductVariant;
+use App\Services\HomepageService;
 use App\Services\MediaStorageService;
 use App\Services\ProductComparisonService;
 use App\Services\Search\SearchIntentParser;
@@ -405,7 +406,9 @@ class ProductController extends Controller
             'variants.inventory',
             'variants.attributeValues.attribute',
             'images',
-        ]);
+        ])
+            ->withCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
+            ->withAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating');
 
         $intent = null;
         $excludeCriteria = ! empty($validated['exclude_criteria'])
@@ -731,7 +734,7 @@ class ProductController extends Controller
                 $query->oldest();
                 break;
             case 'popular':
-                $query->withCount('reviews')->orderByDesc('reviews_count')->latest();
+                $query->orderByDesc('reviews_count')->latest();
                 break;
             case 'newest':
             default:
@@ -771,7 +774,10 @@ class ProductController extends Controller
             'variants.inventory',
             'variants.images',
             'variants.attributeValues.attribute',
-        ])->find($id);
+        ])
+            ->withCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
+            ->withAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating')
+            ->find($id);
 
         if (! $product) {
             return response()->json([
@@ -832,7 +838,11 @@ class ProductController extends Controller
             'variants' => fn ($variantQuery) => $variantQuery->where('is_active', true),
             'variants.inventory',
             'variants.attributeValues.attribute',
-        ])->whereIn('id', $ids)->get();
+        ])
+            ->withCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
+            ->withAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating')
+            ->whereIn('id', $ids)
+            ->get();
 
         $groups = $products
             ->map(fn (Product $product) => $comparison->groupForCategory($product->category_id))
@@ -960,7 +970,9 @@ class ProductController extends Controller
                 'variants.inventory',
                 'variants.images',
                 'variants.attributeValues.attribute',
-            ]);
+            ])
+                ->withCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
+                ->withAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating');
 
             // Chấp nhận cả numeric ID lẫn slug (SEO-friendly URLs)
             if (is_numeric($id)) {
@@ -1093,7 +1105,7 @@ class ProductController extends Controller
             'category_id' => 'nullable|exists:categories,id',
             'status' => 'sometimes|in:draft,active,inactive,out_of_stock',
 
-            'price' => $isAccessory && ! $hasVariants
+            'price' => ! $hasVariants
                 ? 'required|numeric|min:0'
                 : 'nullable|numeric|min:0',
 
@@ -1154,6 +1166,11 @@ class ProductController extends Controller
                 $combinations = [];
 
                 foreach ($validated['variants'] as $index => $variantData) {
+                    $this->assertValidComparePrice(
+                        (float) $variantData['price'],
+                        isset($variantData['compare_price']) ? (float) $variantData['compare_price'] : null,
+                        "variants.{$index}.compare_price"
+                    );
                     $attributeValueIds = array_map(
                         'intval',
                         $variantData['attribute_value_ids']
@@ -1268,24 +1285,24 @@ class ProductController extends Controller
                     $createdVariants->push($variant);
                 }
             } else {
-                // Giữ nguyên cách tạo một biến thể mặc định cho luồng cũ.
+                // Tạo một biến thể mặc định từ dữ liệu hợp lệ (không gán giá hay tồn kho giả mặc định).
                 $sku = $this->generateVariantSku(
                     $product,
                     $validated['sku'] ?? null
                 );
 
-                $price = isset($validated['price'])
-                    ? (float) $validated['price']
-                    : ($isAccessory ? 0 : 15990000);
+                $price = (float) $validated['price'];
+                $comparePrice = isset($validated['compare_price']) ? (float) $validated['compare_price'] : null;
+                $this->assertValidComparePrice($price, $comparePrice, 'compare_price');
 
                 $stockQuantity = isset($validated['stock_quantity'])
                     ? (int) $validated['stock_quantity']
-                    : ($isAccessory ? 0 : 50);
+                    : 0;
 
                 $variant = $product->variants()->create([
                     'sku' => $sku,
                     'price' => $price,
-                    'compare_price' => $validated['compare_price'] ?? null,
+                    'compare_price' => $comparePrice,
                     'status' => 'active',
                 ]);
 
@@ -1358,6 +1375,8 @@ class ProductController extends Controller
             return $product;
         });
 
+        $this->invalidateProductCache();
+
         $product->load([
             'brand',
             'category',
@@ -1365,7 +1384,9 @@ class ProductController extends Controller
             'variants.inventory',
             'variants.attributeValues.attribute',
             'specifications.definition',
-        ]);
+        ])
+            ->loadCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
+            ->loadAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating');
 
         return response()->json([
             'status' => true,
@@ -1454,6 +1475,9 @@ class ProductController extends Controller
 
             if ($firstVariant) {
                 $variantData = [];
+                $effectivePrice = (array_key_exists('price', $validated) && $validated['price'] !== null)
+                    ? (float) $validated['price']
+                    : (float) $firstVariant->price;
 
                 if (
                     array_key_exists('price', $validated)
@@ -1463,7 +1487,11 @@ class ProductController extends Controller
                 }
 
                 if (array_key_exists('compare_price', $validated)) {
-                    $variantData['compare_price'] = $validated['compare_price'];
+                    $comparePrice = $validated['compare_price'] !== null ? (float) $validated['compare_price'] : null;
+                    $this->assertValidComparePrice($effectivePrice, $comparePrice, 'compare_price');
+                    $variantData['compare_price'] = $comparePrice;
+                } elseif (array_key_exists('price', $validated) && $firstVariant->compare_price !== null) {
+                    $this->assertValidComparePrice($effectivePrice, (float) $firstVariant->compare_price, 'price');
                 }
 
                 if (! empty($variantData)) {
@@ -1481,13 +1509,13 @@ class ProductController extends Controller
 
                     if (! $inventory) {
                         $inventory = $firstVariant->inventory()->create([
-                            'quantity' => 0,
+                            'on_hand_quantity' => 0,
                             'reserved_quantity' => 0,
                             'min_stock' => 5,
                         ]);
                     }
 
-                    $oldQuantity = (int) $inventory->quantity;
+                    $oldQuantity = (int) $inventory->on_hand_quantity;
                     $newQuantity = (int) $validated['stock_quantity'];
                     $reservedQuantity = (int) $inventory->reserved_quantity;
 
@@ -1503,7 +1531,7 @@ class ProductController extends Controller
 
                     if ($difference !== 0) {
                         $inventory->update([
-                            'quantity' => $newQuantity,
+                            'on_hand_quantity' => $newQuantity,
                         ]);
 
                         $this->createInventoryTransaction(
@@ -1601,13 +1629,17 @@ class ProductController extends Controller
             }
         });
 
+        $this->invalidateProductCache();
+
         $product->load([
             'brand',
             'category',
             'images',
             'variants.inventory',
             'specifications.definition',
-        ]);
+        ])
+            ->loadCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
+            ->loadAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating');
 
         return response()->json([
             'status' => true,
@@ -1835,5 +1867,20 @@ class ProductController extends Controller
                 ->orderBy('sort_order')
                 ->get(),
         ], 200);
+    }
+
+    private function assertValidComparePrice(float $price, ?float $comparePrice, string $field = 'compare_price'): void
+    {
+        if ($comparePrice !== null && $comparePrice > 0 && $comparePrice <= $price) {
+            throw ValidationException::withMessages([
+                $field => ['Giá niêm yết / so sánh phải lớn hơn giá bán hiện tại.'],
+            ]);
+        }
+    }
+
+    private function invalidateProductCache(): void
+    {
+        Cache::increment('product_cache_version');
+        app(HomepageService::class)->clearCache();
     }
 }

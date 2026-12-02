@@ -60,7 +60,7 @@ export default function ProductForm({
     description: '',
     price: '',
     compare_price: '',
-    stock_quantity: '50',
+    stock_quantity: '0',
     image_url: '',
   })
 
@@ -126,13 +126,11 @@ export default function ProductForm({
           : '',
         compare_price: firstVar?.compare_price
           ? String(firstVar.compare_price)
-          : initialData.max_price
-          ? String(initialData.max_price)
           : '',
         stock_quantity:
           firstVar?.inventory?.on_hand_quantity != null
             ? String(firstVar.inventory.on_hand_quantity)
-            : '50',
+            : '0',
         image_url: primaryImg?.image_path || initialData.thumbnail || '',
       })
       setAutoSlug(false)
@@ -565,6 +563,17 @@ if (categoryAttributes.length === 0) {
             return
           }
         }
+
+        if (
+          row.compare_price !== '' &&
+          Number(row.compare_price) > 0 &&
+          Number(row.compare_price) <= Number(row.price)
+        ) {
+          setVariantFormError(
+            `Giá niêm yết ở phiên bản ${i + 1} phải lớn hơn giá bán hiện tại.`,
+          )
+          return
+        }
       }
 
       // Không cho phép hai biến thể trùng tổ hợp thuộc tính
@@ -609,6 +618,16 @@ if (categoryAttributes.length === 0) {
       quantity: Number(row.quantity || 0),
       min_stock: Number(row.min_stock || 0),
     }))
+
+    if (
+      (isEdit || categoryAttributes.length === 0) &&
+      form.compare_price !== '' &&
+      Number(form.compare_price) > 0 &&
+      Number(form.compare_price) <= Number(form.price || 0)
+    ) {
+      setVariantFormError('Giá niêm yết / so sánh phải lớn hơn giá bán hiện tại.')
+      return
+    }
 
     const success = await onSubmit({
       form,
@@ -1380,9 +1399,14 @@ if (categoryAttributes.length === 0) {
                 min="0"
                 value={form.compare_price}
                 onChange={(e) => handleFieldChange('compare_price', e.target.value)}
-                placeholder="Ví dụ: 17990000"
+                placeholder="Để trống nếu không giảm giá"
                 error={errors.compare_price?.[0]}
               />
+              {Number(form.compare_price) > 0 && Number(form.price) > 0 && Number(form.compare_price) > Number(form.price) && (
+                <p className="text-[11px] font-semibold text-secondary">
+                  Mức giảm tự động: -{Math.round(((Number(form.compare_price) - Number(form.price)) / Number(form.compare_price)) * 100)}%
+                </p>
+              )}
 
               <Input
                 label="Số lượng tồn kho ban đầu"
@@ -1390,7 +1414,7 @@ if (categoryAttributes.length === 0) {
                 min="0"
                 value={form.stock_quantity}
                 onChange={(e) => handleFieldChange('stock_quantity', e.target.value)}
-                placeholder="Ví dụ: 50"
+                placeholder="0"
                 error={errors.stock_quantity?.[0]}
                 required
               />

@@ -729,8 +729,15 @@ export default function ProductDetailPage() {
         gallerySlot={gallerySlot}
         title={product.name}
         brandName={product.brand?.name}
-        ratingScore={product.rating_average || 4.8}
-        reviewCount={reviews.length}
+        ratingScore={
+          (product.reviews_count ?? reviews.length) > 0
+            ? (product.rating_average ??
+                (reviews.length > 0
+                  ? Number((reviews.reduce((s, r) => s + Number(r.rating || 0), 0) / reviews.length).toFixed(1))
+                  : null))
+            : null
+        }
+        reviewCount={product.reviews_count ?? reviews.length}
         priceDisplay={priceDisplay}
         stockStatusSlot={stockStatusSlot}
         variantSelectorsSlot={variantSelectorsSlot}

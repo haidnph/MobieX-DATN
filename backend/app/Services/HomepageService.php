@@ -588,7 +588,10 @@ class HomepageService
                     'variants.inventory',
                     'brand',
                     'category',
-                ])->where('status', 'active');
+                ])
+                    ->withCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
+                    ->withAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating')
+                    ->where('status', 'active');
 
                 if (! empty($productIds) && is_array($productIds)) {
                     $query->whereIn('id', $productIds);

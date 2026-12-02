@@ -78,6 +78,19 @@ class ProductVariantController extends Controller
             ]);
         }
 
+        if (
+            isset($validated['compare_price']) &&
+            $validated['compare_price'] !== null &&
+            (float) $validated['compare_price'] > 0 &&
+            (float) $validated['compare_price'] <= (float) $validated['price']
+        ) {
+            throw ValidationException::withMessages([
+                'compare_price' => [
+                    'Giá niêm yết / so sánh phải lớn hơn giá bán hiện tại.',
+                ],
+            ]);
+        }
+
         // Tạo biến thể và tồn kho trong một giao dịch
         $variant = DB::transaction(function () use ($validated) {
             $product = Product::findOrFail($validated['product_id']);
@@ -242,6 +255,21 @@ class ProductVariantController extends Controller
             throw ValidationException::withMessages([
                 'attribute_value_ids' => [
                     'Mỗi thuộc tính chỉ được chọn một giá trị cho mỗi biến thể.',
+                ],
+            ]);
+        }
+
+        $effectivePrice = array_key_exists('price', $validated)
+            ? (float) $validated['price']
+            : (float) $variant->price;
+        $effectiveCompare = array_key_exists('compare_price', $validated)
+            ? ($validated['compare_price'] !== null ? (float) $validated['compare_price'] : null)
+            : ($variant->compare_price !== null ? (float) $variant->compare_price : null);
+
+        if ($effectiveCompare !== null && $effectiveCompare > 0 && $effectiveCompare <= $effectivePrice) {
+            throw ValidationException::withMessages([
+                'compare_price' => [
+                    'Giá niêm yết / so sánh phải lớn hơn giá bán hiện tại.',
                 ],
             ]);
         }
@@ -721,13 +749,19 @@ class ProductVariantController extends Controller
                 }
             }
 
+            $comparePriceVal = isset($item['compare_price']) && is_numeric($item['compare_price']) ? (int) $item['compare_price'] : null;
+            $priceVal = (int) ($item['price'] ?? 0);
+            if ($comparePriceVal !== null && $comparePriceVal > 0 && $comparePriceVal <= $priceVal) {
+                $errors["variants.{$i}.compare_price"] = ['Giá niêm yết / so sánh phải lớn hơn giá bán hiện tại.'];
+            }
+
             $normalizedVariants[] = [
                 'id' => $matchedExisting?->id ?? ($item['id'] ?? null),
                 'attribute_value_ids' => $attrValueIds,
                 'combination_hash' => $comboHash,
                 'sku' => $sku,
-                'price' => (int) ($item['price'] ?? 0),
-                'compare_price' => isset($item['compare_price']) && is_numeric($item['compare_price']) ? (int) $item['compare_price'] : null,
+                'price' => $priceVal,
+                'compare_price' => $comparePriceVal,
                 'cost_price' => isset($item['cost_price']) && is_numeric($item['cost_price']) ? (int) $item['cost_price'] : null,
                 'stock' => (int) $stock,
                 'min_stock' => (int) ($item['min_stock'] ?? 0),

@@ -51,13 +51,20 @@ export function WishlistProvider({ children }) {
         product.images?.[0]?.image_url ||
         '/placeholder-phone.png'
 
+      const effectivePrice = Number(
+        product.flash_sale?.sale_price ?? product.min_price ?? product.base_price ?? product.variants?.[0]?.price ?? 0
+      )
+      const compareCandidate = Number(
+        product.flash_sale?.original_price ?? product.compare_price_max ?? product.variants?.[0]?.compare_price ?? 0
+      )
+
       const item = {
         id: product.id,
         name: product.name,
         slug: product.slug,
         brand_name: product.brand?.name || '',
-        price: product.base_price || product.variants?.[0]?.price || 0,
-        original_price: product.max_price || product.variants?.[0]?.compare_price || null,
+        price: effectivePrice,
+        original_price: compareCandidate > effectivePrice ? compareCandidate : null,
         image_url: primaryImg,
         variants: product.variants || [],
       }

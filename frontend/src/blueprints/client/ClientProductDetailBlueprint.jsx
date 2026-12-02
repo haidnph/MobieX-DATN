@@ -103,16 +103,23 @@ export default function ClientProductDetailBlueprint({
             </h1>
 
             {/* Rating & Reviews */}
-            {ratingScore !== undefined && (
+            {(ratingScore != null || reviewCount !== undefined) && (
               <div className="flex items-center gap-2 mt-2 text-xs">
-                <div className="flex items-center text-amber-400">
-                  <Icon name="star" size="xs" filled />
-                  <span className="font-bold text-on-surface ml-1">{ratingScore}</span>
-                </div>
-                {reviewCount !== undefined && (
-                  <span className="text-on-surface-variant">
-                    ({reviewCount} đánh giá)
-                  </span>
+                {Number(reviewCount ?? 0) > 0 && ratingScore != null ? (
+                  <>
+                    <div className="flex items-center text-amber-400">
+                      <Icon name="star" size="xs" filled />
+                      <span className="font-bold text-on-surface ml-1">{Number(ratingScore).toFixed(1)}</span>
+                    </div>
+                    <span className="text-on-surface-variant">
+                      ({reviewCount} đánh giá)
+                    </span>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-1 text-on-surface-variant">
+                    <Icon name="star_outline" size="xs" className="text-outline" />
+                    <span>Chưa có đánh giá</span>
+                  </div>
                 )}
               </div>
             )}

@@ -36,24 +36,59 @@ function ProductCard({ product, imagePriority = false }) {
     product.images?.[0]?.url ||
     null
 
-  const price =
+  const flashSale = product.flash_sale
+  const hasValidFlashSale = Boolean(
+    flashSale &&
+    flashSale.id &&
+    Number(flashSale.sale_price) > 0 &&
+    Number(flashSale.original_price) > Number(flashSale.sale_price)
+  )
+
+  const baseMinPrice =
     product.min_price && Number(product.min_price) > 0
       ? Number(product.min_price)
       : product.variants?.length
-        ? Math.min(...product.variants.map((v) => Number(v.price) || 0))
-        : Number(product.base_price) || 0
+        ? Math.min(...product.variants.map((v) => Number(v.final_price ?? v.price) || 0))
+        : Number(product.base_price ?? product.price) || 0
 
-  const originalPrice =
-    product.max_price && Number(product.max_price) > 0
-      ? Number(product.max_price)
-      : product.variants?.length
-        ? Math.max(...product.variants.map((v) => Number(v.compare_price) || 0))
+  const price = hasValidFlashSale ? Number(flashSale.sale_price) : baseMinPrice
+
+  // Chỉ lấy giá gốc gạch ngang khi có Flash Sale hoặc biến thể thực sự có compare_price > giá bán.
+  // Tuyệt đối không lấy product.max_price (giá của biến thể cao hơn) làm giá niêm yết gây giảm giá ảo.
+  const variantCompareMax = product.variants?.length
+    ? Math.max(
+        0,
+        ...product.variants.map((v) => {
+          const cmp = Number(v.compare_price) || 0
+          const eff = Number(v.final_price ?? v.price) || 0
+          return cmp > eff ? cmp : 0
+        })
+      )
+    : 0
+
+  const explicitCompare =
+    product.compare_price_max && Number(product.compare_price_max) > price
+      ? Number(product.compare_price_max)
+      : variantCompareMax > price
+        ? variantCompareMax
         : null
+
+  const originalPrice = hasValidFlashSale
+    ? Number(flashSale.original_price)
+    : explicitCompare
 
   const discountPercent =
     originalPrice && originalPrice > price
       ? Math.round(((originalPrice - price) / originalPrice) * 100)
-      : (product.discount_percent || 0)
+      : Number(product.discount_percent) > 0 && originalPrice
+        ? Number(product.discount_percent)
+        : 0
+
+  const reviewsCount = Number(product.reviews_count ?? 0)
+  const ratingAverage =
+    reviewsCount > 0 && product.rating_average != null && Number.isFinite(Number(product.rating_average))
+      ? Number(product.rating_average)
+      : null
 
   const totalStock = product.variants?.length
     ? product.variants.reduce(
@@ -186,6 +221,19 @@ function ProductCard({ product, imagePriority = false }) {
           >
             {product.name}
           </h3>
+          <div className="mt-1.5 flex items-center gap-1 text-[11px] text-on-surface-variant">
+            {ratingAverage !== null && reviewsCount > 0 ? (
+              <>
+                <span className="material-symbols-outlined text-amber-400 text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }}>
+                  star
+                </span>
+                <span className="font-bold text-on-surface">{ratingAverage.toFixed(1)}</span>
+                <span>({reviewsCount})</span>
+              </>
+            ) : (
+              <span>Chưa có đánh giá</span>
+            )}
+          </div>
         </div>
 
         <div className="pt-2 border-t border-outline-variant/10 flex items-baseline justify-between gap-2">

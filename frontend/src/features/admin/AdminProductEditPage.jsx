@@ -73,13 +73,13 @@ export default function AdminProductEditPage() {
       category_id: form.category_id ? Number(form.category_id) : null,
       status: form.status,
       description: form.description.trim() || null,
-      price: form.price ? Number(form.price) : 0,
+      price: form.price !== '' && form.price != null ? Number(form.price) : 0,
       compare_price: form.compare_price ? Number(form.compare_price) : null,
       image_url: form.image_url.trim() || null,
       specifications,
       ...(variantInventories.length > 0
         ? { variant_inventories: variantInventories }
-        : { stock_quantity: form.stock_quantity ? Number(form.stock_quantity) : 50 }),
+        : { stock_quantity: form.stock_quantity !== '' && form.stock_quantity != null ? Number(form.stock_quantity) : 0 }),
     }
 
     try {

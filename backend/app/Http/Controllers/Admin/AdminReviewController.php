@@ -79,6 +79,9 @@ class AdminReviewController extends Controller
 
         $review->save();
 
+        \Illuminate\Support\Facades\Cache::increment('product_cache_version');
+        app(\App\Services\HomepageService::class)->clearCache();
+
         return response()->json([
             'message' => 'Cập nhật trạng thái đánh giá thành công.',
             'data' => $review->fresh(['user:id,name', 'moderator:id,name']),
