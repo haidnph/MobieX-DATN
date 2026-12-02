@@ -14,6 +14,7 @@ use App\Models\OrderAssignmentHistory;
 use App\Models\OrderOperationAudit;
 use App\Models\OrderStatusHistory;
 use App\Models\Payment;
+use App\Models\ReturnRequest;
 use App\Models\User;
 use App\Services\FlashSaleOrderService;
 use Illuminate\Support\Facades\DB;
@@ -138,6 +139,34 @@ class OrderTransitionService
             ];
         }
 
+        if (($options['actor_type'] ?? 'admin') === 'automation' && $targetStatus === 'delivered') {
+            if (
+                $currentStatus === 'shipping'
+                && ($order->carrier_delivery_status !== 'carrier_delivered' || $order->carrier_delivered_at === null)
+            ) {
+                return [
+                    'bucket' => 'ineligible',
+                    'code' => 'MISSING_DELIVERY_PROOF',
+                    'message' => 'Tự động hoàn tất chỉ áp dụng cho đơn đã được khách nhận hàng hoặc có xác nhận giao hàng từ ĐVVC.',
+                    'http_status' => 409,
+                ];
+            }
+
+            $hasOpenReturn = ReturnRequest::query()
+                ->where('order_id', $order->id)
+                ->whereIn('status', ['pending', 'requested', 'approved', 'returning', 'received', 'refunding'])
+                ->exists();
+
+            if ($hasOpenReturn) {
+                return [
+                    'bucket' => 'ineligible',
+                    'code' => 'OPEN_RETURN_REQUEST',
+                    'message' => 'Đơn hàng đang có yêu cầu hoàn/trả hàng mở, không thể tự động hoàn tất.',
+                    'http_status' => 409,
+                ];
+            }
+        }
+
         if ($order->payment_method !== 'cod' && $order->payment_status !== 'paid') {
             return [
                 'bucket' => 'ineligible',
@@ -224,6 +253,7 @@ class OrderTransitionService
 
                 $validation = $this->validateTransition($lockedOrder, $targetStatus, [
                     'expected_status' => $expectedFrom,
+                    'actor_type' => $actorType,
                 ]);
 
                 if ($validation['bucket'] !== 'eligible') {
@@ -248,6 +278,7 @@ class OrderTransitionService
                 ];
 
                 if ($targetStatus === 'shipping') {
+                    $updateData['dispatched_at'] = $lockedOrder->dispatched_at ?? now();
                     foreach ($lockedOrder->items as $item) {
                         $inventory = Inventory::query()
                             ->where('product_variant_id', $item->product_variant_id)
@@ -296,6 +327,13 @@ class OrderTransitionService
                     }
                 } elseif ($targetStatus === 'delivered') {
                     $updateData['delivered_at'] = now();
+                    if ($actorType === 'automation') {
+                        $updateData['auto_completed_at'] = now();
+                        $updateData['auto_complete_reason'] = $context['auto_complete_reason']
+                            ?? ($fromStatus === 'received'
+                                ? 'Khách đã xác nhận nhận hàng và hết thời gian chờ tự động hoàn tất.'
+                                : 'ĐVVC đã xác nhận giao hàng và hết thời gian chờ không có khiếu nại/hoàn trả.');
+                    }
 
                     if ($lockedOrder->payment_method === 'cod' && $lockedOrder->payment_status !== 'paid') {
                         $codPayment = Payment::firstOrCreate(

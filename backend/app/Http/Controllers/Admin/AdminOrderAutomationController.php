@@ -227,10 +227,11 @@ class AdminOrderAutomationController extends Controller
     public function scanStale(Request $request): JsonResponse
     {
         $result = $this->automationEngine->scanStalePendingOrders($request->user()?->id);
+        $delivery = $this->automationEngine->runScheduledDeliveryLifecycle($request->user()?->id);
 
         return response()->json([
-            'message' => "Đã quét {$result['scanned']} đơn chờ quá hạn, gắn cờ cảnh báo {$result['flagged']} đơn.",
-            'data' => $result,
+            'message' => "Đã quét {$result['scanned']} đơn chờ quá hạn (gắn cờ {$result['flagged']} đơn), gửi thông báo {$delivery['notified']} đơn & tự động hoàn tất {$delivery['auto_completed']} đơn.",
+            'data' => array_merge($result, ['delivery_lifecycle' => $delivery]),
         ]);
     }
 

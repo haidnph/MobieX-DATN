@@ -1095,6 +1095,13 @@ Route::prefix('admin')
                 ->name('orders.confirm-bank-transfer');
 
             Route::post(
+                '/orders/{id}/confirm-carrier-delivery',
+                [AdminOrderController::class, 'confirmCarrierDelivery'],
+            )
+                ->whereNumber('id')
+                ->name('orders.confirm-carrier-delivery');
+
+            Route::post(
                 '/orders/{orderId}/verify-payment',
                 [PaymentController::class, 'adminVerifyOrderPaymentStatus'],
             )

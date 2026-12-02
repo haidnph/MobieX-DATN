@@ -303,6 +303,152 @@ class AutomationEngine
     }
 
     /**
+     * Item 7: Scheduled delivery lifecycle handler:
+     * 1) Sends pre-completion warning notice before auto-completion (never without prior notice).
+     * 2) Auto-completes overdue confirmed/carrier-delivered orders ONLY when no return/dispute exists.
+     * Never auto-completes plain `shipping` orders without carrier_delivered_at proof.
+     */
+    public function runScheduledDeliveryLifecycle(?int $actorId = null): array
+    {
+        $activeReturnStatuses = ['pending', 'requested', 'approved', 'returning', 'received', 'refunding'];
+        $notified = 0;
+        $autoCompleted = 0;
+        $skippedDisputed = 0;
+
+        // Step A: Pre-completion notification (24h prior to auto_complete_due_at or once due)
+        $noticeCandidates = Order::query()
+            ->whereIn('status', ['shipping', 'received'])
+            ->whereNull('auto_completed_at')
+            ->whereNull('auto_complete_notified_at')
+            ->whereNotNull('auto_complete_due_at')
+            ->where('auto_complete_due_at', '<=', now()->addHours(24))
+            ->where(function ($q): void {
+                $q->where('status', 'received')
+                    ->orWhere(function ($sq): void {
+                        $sq->where('status', 'shipping')
+                            ->where('carrier_delivery_status', 'carrier_delivered')
+                            ->whereNotNull('carrier_delivered_at');
+                    });
+            })
+            ->orderBy('id')
+            ->limit(100)
+            ->get();
+
+        foreach ($noticeCandidates as $candidate) {
+            $hasOpenDispute = $candidate->returnRequests()
+                ->whereIn('status', $activeReturnStatuses)
+                ->exists();
+
+            if ($hasOpenDispute) {
+                $skippedDisputed++;
+
+                continue;
+            }
+
+            $marked = DB::transaction(function () use ($candidate, $actorId): bool {
+                $locked = Order::query()->whereKey($candidate->id)->lockForUpdate()->first();
+                if (! $locked || $locked->auto_complete_notified_at !== null || $locked->auto_completed_at !== null) {
+                    return false;
+                }
+
+                $dueLabel = $locked->auto_complete_due_at?->format('d/m/Y H:i') ?? 'sắp tới';
+                $msg = "Nhắc nhở tự động hoàn tất: Đơn hàng sẽ được hệ thống hoàn tất vào {$dueLabel} nếu không phát sinh yêu cầu trả hàng hoặc khiếu nại.";
+
+                $locked->update(['auto_complete_notified_at' => now()]);
+
+                \App\Models\OrderStatusHistory::create([
+                    'order_id' => $locked->id,
+                    'user_id' => $actorId,
+                    'from_status' => $locked->status,
+                    'status' => $locked->status,
+                    'note' => $msg,
+                    'created_at' => now(),
+                ]);
+
+                $this->transitionService->recordOperationAudit(
+                    actorType: 'automation',
+                    actorId: $actorId,
+                    order: $locked,
+                    action: 'auto_complete_pre_notice',
+                    fromStatus: $locked->status,
+                    toStatus: $locked->status,
+                    status: 'success',
+                    reasonCode: null,
+                    message: $msg,
+                );
+
+                return true;
+            });
+
+            if ($marked) {
+                $notified++;
+            }
+        }
+
+        // Step B: Auto-complete orders strictly past due AFTER pre-notice and WITHOUT open returns
+        $dueCandidates = Order::query()
+            ->whereIn('status', ['shipping', 'received'])
+            ->whereNull('auto_completed_at')
+            ->whereNotNull('auto_complete_notified_at')
+            ->whereNotNull('auto_complete_due_at')
+            ->where('auto_complete_due_at', '<=', now())
+            ->where(function ($q): void {
+                $q->where('status', 'received')
+                    ->orWhere(function ($sq): void {
+                        $sq->where('status', 'shipping')
+                            ->where('carrier_delivery_status', 'carrier_delivered')
+                            ->whereNotNull('carrier_delivered_at');
+                    });
+            })
+            ->orderBy('id')
+            ->limit(100)
+            ->get();
+
+        foreach ($dueCandidates as $dueOrder) {
+            $hasOpenDispute = $dueOrder->returnRequests()
+                ->whereIn('status', $activeReturnStatuses)
+                ->exists();
+
+            if ($hasOpenDispute) {
+                $skippedDisputed++;
+
+                continue;
+            }
+
+            $reason = $dueOrder->status === 'received'
+                ? 'Tự động hoàn tất sau khi hết thời gian chờ đối soát kể từ lúc khách xác nhận nhận hàng.'
+                : 'Tự động hoàn tất sau khi hết thời gian chờ khách xác nhận kể từ ngày ĐVVC giao thành công (Căn cứ: '
+                    .($dueOrder->carrier_delivery_proof ?: 'Đã giao từ ĐVVC').').';
+
+            $res = $this->transitionService->executeTransition(
+                orderId: $dueOrder->id,
+                targetStatus: 'delivered',
+                actorId: $actorId,
+                actorType: 'automation',
+                note: $reason,
+                context: [
+                    'audit_action' => 'scheduled_auto_complete',
+                    'auto_complete_reason' => $reason,
+                ],
+            );
+
+            if (! empty($res['ok'])) {
+                Order::whereKey($dueOrder->id)->update([
+                    'auto_completed_at' => now(),
+                    'auto_complete_reason' => \Illuminate\Support\Str::limit($reason, 250, ''),
+                ]);
+                $autoCompleted++;
+            }
+        }
+
+        return [
+            'notified' => $notified,
+            'auto_completed' => $autoCompleted,
+            'skipped_disputed' => $skippedDisputed,
+        ];
+    }
+
+    /**
      * Runs a non-mutating Dry Run evaluation against recent orders.
      */
     public function dryRunRule(OrderAutomationRule $rule, int $limit = 25, ?int $actorId = null): array

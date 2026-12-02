@@ -245,6 +245,26 @@ export default function OrderDetailPage() {
           </Link>
         </div>
       )}
+      {order.status === 'shipping' && order.carrier_delivered_at && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="material-symbols-outlined text-2xl text-amber-500 shrink-0">local_shipping</span>
+            <div>
+              <p className="text-sm font-bold text-on-surface">
+                Đơn vị vận chuyển đã xác nhận giao hàng thành công ({formatDateTime(order.carrier_delivered_at)})
+              </p>
+              <p className="text-xs text-on-surface-variant mt-0.5">
+                Vui lòng nhấn <strong>Tôi đã nhận hàng</strong> nếu bạn đã nhận đủ hàng. Nếu không phát sinh khiếu nại/đổi trả trước{' '}
+                <strong>{order.auto_complete_due_at ? formatDateTime(order.auto_complete_due_at) : 'thời hạn chờ'}</strong>, hệ thống sẽ tự động hoàn tất đơn hàng.
+              </p>
+            </div>
+          </div>
+          <Button variant="primary" size="sm" onClick={handleConfirmReceived} loading={confirmingReceived}>
+            Tôi đã nhận hàng
+          </Button>
+        </div>
+      )}
+
       {/* Breadcrumb & Actions */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <nav className="flex items-center gap-2 text-sm text-on-surface-variant">

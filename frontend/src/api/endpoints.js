@@ -103,6 +103,7 @@ const EP = {
   ADMIN_ORDERS_AUDIT_LOGS: '/admin/orders/audit-logs',
   ADMIN_ORDER_VERIFY_PAYMENT: (id) => `/admin/orders/${id}/verify-payment`,
   ADMIN_CONFIRM_BANK_TRANSFER: (id) => `/admin/orders/${id}/confirm-bank-transfer`,
+  ADMIN_CONFIRM_CARRIER_DELIVERY: (id) => `/admin/orders/${id}/confirm-carrier-delivery`,
   ADMIN_CONFIRM_PAYMENT_REFUND: (paymentId) => `/admin/payments/${paymentId}/confirm-refund`,
   ADMIN_REQUEST_PAYMENT_REFUND: (paymentId) => `/admin/payments/${paymentId}/refund`,
   ADMIN_REFRESH_PAYMENT_REFUND: (paymentId) => `/admin/payments/${paymentId}/refund/status`,

@@ -62,6 +62,12 @@ export default function AdminOrderDetailPage() {
     confirm_amount_mismatch: false,
   })
   const [confirmingBankTransfer, setConfirmingBankTransfer] = useState(false)
+  const [carrierForm, setCarrierForm] = useState({
+    proof: '',
+    waiting_hours: '72',
+    note: '',
+  })
+  const [confirmingCarrierDelivery, setConfirmingCarrierDelivery] = useState(false)
   const [refundDrafts, setRefundDrafts] = useState({})
   const [savingRefundPaymentId, setSavingRefundPaymentId] = useState(null)
   const [gatewayRefundPaymentId, setGatewayRefundPaymentId] = useState(null)
@@ -212,6 +218,30 @@ export default function AdminOrderDetailPage() {
       showToast(msg, 'error')
     } finally {
       setConfirmingBankTransfer(false)
+    }
+  }
+
+  const handleConfirmCarrierDelivery = async (event) => {
+    event.preventDefault()
+    if (!carrierForm.proof.trim()) {
+      showToast('Vui lòng nhập căn cứ/mã vận đơn giao hàng thành công từ ĐVVC.', 'error')
+      return
+    }
+    setConfirmingCarrierDelivery(true)
+    try {
+      const { data } = await axiosClient.post(EP.ADMIN_CONFIRM_CARRIER_DELIVERY(order.id), {
+        proof: carrierForm.proof.trim(),
+        waiting_hours: Number(carrierForm.waiting_hours || 72),
+        note: carrierForm.note.trim() || undefined,
+      })
+      showToast(data.message || 'Đã ghi nhận giao hàng thành công từ ĐVVC.', 'success')
+      setCarrierForm({ proof: '', waiting_hours: '72', note: '' })
+      fetchOrder()
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Không thể ghi nhận giao hàng ĐVVC.'
+      showToast(msg, 'error')
+    } finally {
+      setConfirmingCarrierDelivery(false)
     }
   }
 
@@ -969,13 +999,84 @@ export default function AdminOrderDetailPage() {
             </div>
 
             {order.status === 'shipping' ? (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-center text-sm text-amber-900">
-                Đang chờ khách hàng xác nhận đã nhận hàng. Sau đó quản trị viên mới có thể chốt giao thành công.
+              <div className="space-y-4">
+                <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-xl p-4 text-sm text-amber-900 dark:text-amber-200 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <Icon name="local_shipping" className="text-[18px] shrink-0 mt-0.5" />
+                    <p>
+                      {order.carrier_delivered_at
+                        ? 'ĐVVC đã ghi nhận giao thành công. Đơn hàng đang chờ khách hàng xác nhận hoặc tự động hoàn tất khi hết hạn.'
+                        : 'Đơn đang giao vận. Chờ khách hàng xác nhận đã nhận hàng hoặc ghi nhận bằng chứng giao thành công từ ĐVVC.'}
+                    </p>
+                  </div>
+                  {order.carrier_delivered_at && (
+                    <div className="text-xs space-y-1 pt-2 border-t border-amber-200/70 dark:border-amber-800/40">
+                      <p>
+                        <span className="font-semibold">Căn cứ ĐVVC:</span> {order.carrier_delivery_proof || '—'}
+                      </p>
+                      <p>
+                        <span className="font-semibold">Thời điểm ĐVVC giao:</span> {formatDateTime(order.carrier_delivered_at)}
+                      </p>
+                      {order.auto_complete_due_at && (
+                        <p>
+                          <span className="font-semibold">Tự động hoàn tất dự kiến:</span> {formatDateTime(order.auto_complete_due_at)}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {!order.carrier_delivered_at && (
+                  <form onSubmit={handleConfirmCarrierDelivery} className="space-y-3 bg-surface-container-low rounded-xl p-4 border border-outline-variant/20">
+                    <p className="text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+                      <Icon name="verified" className="text-[16px] text-primary" />
+                      Ghi nhận giao thành công từ ĐVVC
+                    </p>
+                    <Input
+                      label="Mã vận đơn / bằng chứng ĐVVC *"
+                      placeholder="VD: POD-GHN-889214 (Ảnh chữ ký khách)"
+                      value={carrierForm.proof}
+                      onChange={(e) => setCarrierForm((prev) => ({ ...prev, proof: e.target.value }))}
+                      required
+                    />
+                    <Input
+                      label="Thời gian chờ khách xác nhận (giờ)"
+                      type="number"
+                      min={1}
+                      max={336}
+                      value={carrierForm.waiting_hours}
+                      onChange={(e) => setCarrierForm((prev) => ({ ...prev, waiting_hours: e.target.value }))}
+                    />
+                    <Input
+                      label="Ghi chú nội bộ"
+                      placeholder="Tùy chọn..."
+                      value={carrierForm.note}
+                      onChange={(e) => setCarrierForm((prev) => ({ ...prev, note: e.target.value }))}
+                    />
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="sm"
+                      fullWidth
+                      loading={confirmingCarrierDelivery}
+                      disabled={confirmingCarrierDelivery}
+                      icon={<Icon name="task_alt" className="text-[16px]" />}
+                    >
+                      Xác nhận ĐVVC đã giao
+                    </Button>
+                  </form>
+                )}
               </div>
             ) : allowedNext.length === 0 ? (
-              <div className="bg-surface-container-low rounded-xl p-4 text-center text-xs text-outline space-y-1">
-                <span className="material-symbols-outlined text-2xl text-secondary block">lock</span>
-                Đơn hàng đã ở trạng thái kết thúc (<strong>{cfg.label}</strong>). Không thể chuyển tiếp.
+              <div className="bg-surface-container-low rounded-xl p-4 text-center text-xs text-outline space-y-1.5">
+                <Icon name="lock" className="text-2xl text-secondary block mx-auto" />
+                <p>Đơn hàng đã ở trạng thái kết thúc (<strong>{cfg.label}</strong>). Không thể chuyển tiếp.</p>
+                {order.auto_completed_at && (
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                    Tự động hoàn tất lúc {formatDateTime(order.auto_completed_at)}
+                    {order.auto_complete_reason ? ` — ${order.auto_complete_reason}` : ''}
+                  </p>
+                )}
               </div>
             ) : (
               <form onSubmit={handleUpdateStatus} className="space-y-4">

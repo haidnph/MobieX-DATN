@@ -280,7 +280,12 @@ class OrderController extends Controller
                 ]);
             }
 
-            $order->update(['status' => 'received']);
+            $order->update([
+                'status' => 'received',
+                'customer_confirmed_received_at' => now(),
+                'carrier_delivery_status' => 'customer_confirmed',
+                'auto_complete_due_at' => $order->auto_complete_due_at ?? now()->addHours(48),
+            ]);
             OrderStatusHistory::create([
                 'order_id' => $order->id,
                 'user_id' => $request->user()->id,

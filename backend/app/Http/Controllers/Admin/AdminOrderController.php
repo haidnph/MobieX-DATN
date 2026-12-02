@@ -617,6 +617,84 @@ class AdminOrderController extends Controller
     }
 
     /**
+     * Admin/ĐVVC ghi nhận kết quả giao hàng thực tế (bắt đầu thời gian chờ khách xác nhận trước khi tự hoàn tất).
+     */
+    public function confirmCarrierDelivery(Request $request, int|string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'proof' => ['required', 'string', 'min:3', 'max:255'],
+            'waiting_hours' => ['nullable', 'integer', 'min:1', 'max:336'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $waitingHours = (int) ($validated['waiting_hours'] ?? 72);
+        $userId = (int) $request->user()->id;
+
+        $order = DB::transaction(function () use ($id, $validated, $waitingHours, $userId): Order {
+            $order = Order::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+
+            if ($order->status !== 'shipping') {
+                throw ValidationException::withMessages([
+                    'status' => 'Chỉ ghi nhận giao hàng thành công từ ĐVVC khi đơn hàng đang ở trạng thái Đang giao.',
+                ]);
+            }
+
+            if ($order->carrier_delivered_at !== null && $order->carrier_delivery_status === 'carrier_delivered') {
+                return $order->fresh(['items.variant.product', 'statusHistories.user']);
+            }
+
+            $now = now();
+            $dueAt = $now->copy()->addHours($waitingHours);
+
+            $order->update([
+                'carrier_delivery_status' => 'carrier_delivered',
+                'carrier_delivered_at' => $now,
+                'carrier_delivery_proof' => trim($validated['proof']),
+                'auto_complete_due_at' => $dueAt,
+            ]);
+
+            $note = trim((string) ($validated['note'] ?? ''));
+            $fullNote = "ĐVVC/Admin ghi nhận giao thành công (Căn cứ: {$validated['proof']})."
+                ." Hạn tự hoàn tất nếu khách không khiếu nại: {$dueAt->format('d/m/Y H:i')}."
+                .($note !== '' ? " Ghi chú: {$note}" : '');
+
+            OrderStatusHistory::create([
+                'order_id' => $order->id,
+                'user_id' => $userId,
+                'from_status' => 'shipping',
+                'status' => 'shipping',
+                'note' => $fullNote,
+                'created_at' => $now,
+            ]);
+
+            OrderOperationAudit::create([
+                'order_id' => $order->id,
+                'order_code' => $order->order_code,
+                'actor_type' => 'admin',
+                'actor_id' => $userId,
+                'action' => 'confirm_carrier_delivery',
+                'from_status' => 'shipping',
+                'to_status' => 'shipping',
+                'status' => 'success',
+                'message' => $fullNote,
+                'metadata' => [
+                    'proof' => $validated['proof'],
+                    'waiting_hours' => $waitingHours,
+                    'auto_complete_due_at' => $dueAt->toIso8601String(),
+                ],
+                'created_at' => $now,
+            ]);
+
+            return $order->fresh(['items.variant.product', 'statusHistories.user']);
+        });
+
+        return response()->json([
+            'message' => 'Đã ghi nhận kết quả giao hàng từ ĐVVC và đặt lịch chờ khách hàng xác nhận.',
+            'data' => $order,
+        ]);
+    }
+
+    /**
      * ADM-ORD-ASSIGN: Phân công hoặc đổi nhân viên vận chuyển (TC-03.05 & TC-03.06).
      */
     public function assignShipper(Request $request, int|string $id): JsonResponse

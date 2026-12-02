@@ -14,8 +14,12 @@ class RunStaleOrderAutomationCommand extends Command
     public function handle(AutomationEngine $engine): int
     {
         $result = $engine->scanStalePendingOrders();
+        $delivery = $engine->runScheduledDeliveryLifecycle();
 
-        $this->info("Scanned {$result['scanned']} stale pending order(s); flagged {$result['flagged']} order(s).");
+        $this->info(
+            "Scanned {$result['scanned']} stale pending order(s); flagged {$result['flagged']} order(s). "
+            ."Delivery pre-notified: {$delivery['notified']}; auto-completed: {$delivery['auto_completed']}; skipped (disputed): {$delivery['skipped_disputed']}."
+        );
 
         return self::SUCCESS;
     }
