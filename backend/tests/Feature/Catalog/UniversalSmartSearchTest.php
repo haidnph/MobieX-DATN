@@ -244,4 +244,30 @@ class UniversalSmartSearchTest extends TestCase
         $resp2->assertStatus(200);
         $this->assertEquals(3, $resp2->json('data.total'));
     }
+
+    public function test_accent_insensitive_vietnamese_search_matches_category_and_product_slug(): void
+    {
+        // Search "dien thoai duoi 15 trieu" without Vietnamese diacritics
+        $response = $this->getJson('/api/products?q=dien%20thoai%20duoi%2015%20trieu');
+
+        $response->assertOk();
+        $json = $response->json();
+
+        $this->assertEquals('Điện thoại', $json['intent']['category']['name'] ?? null);
+        $this->assertEquals(15000000, $json['intent']['max_price'] ?? null);
+
+        // Search unaccented "cu sac anker 65w" matches "Củ sạc Anker 65W GaN Type-C"
+        $chargerResp = $this->getJson('/api/products?q=cu%20sac%20anker');
+        $chargerResp->assertOk();
+        $chargerNames = array_column($chargerResp->json('data.data'), 'name');
+        $this->assertContains('Củ sạc Anker 65W GaN Type-C', $chargerNames);
+    }
+
+    public function test_search_typo_correction_supports_extended_vietnamese_mobile_typos(): void
+    {
+        $response = $this->getJson('/api/products?suggest=1&keyword=iphonne');
+        $response->assertOk();
+        $this->assertTrue($response->json('data.has_typo'));
+        $this->assertStringContainsString('iphone', strtolower($response->json('data.suggested_query')));
+    }
 }

@@ -83,8 +83,8 @@ class SearchIntentParser
      */
     private function extractPriceRange(string $text, SearchIntent $intent): string
     {
-        // Case: "từ X đến Y triệu" hoặc "X - Y triệu"
-        if (preg_match('/(?:từ\s*)?(\d+)\s*(?:triệu|tr)?\s*(?:đến|-)\s*(\d+)\s*(triệu|tr)/iu', $text, $m)) {
+        // Case: "từ X đến Y triệu" hoặc "X - Y triệu" (hỗ trợ cả tiếng Việt có dấu & không dấu)
+        if (preg_match('/(?:(?:từ|tu)\s*)?(\d+)\s*(?:triệu|trieu|tr)?\s*(?:đến|den|-)\s*(\d+)\s*(triệu|trieu|tr)/iu', $text, $m)) {
             $minVal = (float) $m[1] * 1000000;
             $maxVal = (float) $m[2] * 1000000;
             if ($minVal < $maxVal) {
@@ -102,8 +102,8 @@ class SearchIntentParser
             }
         }
 
-        // Case: "dưới X triệu" / "< X tr" / "<= X triệu"
-        if (preg_match('/(?:dưới|nhỏ hơn|<|<=)\s*(\d+)\s*(?:triệu|tr|m|k)/iu', $text, $m)) {
+        // Case: "dưới X triệu" / "duoi X trieu" / "< X tr" / "<= X triệu"
+        if (preg_match('/(?:dưới|duoi|nhỏ hơn|nho hon|<|<=)\s*(\d+)\s*(?:triệu|trieu|tr|m|k)/iu', $text, $m)) {
             $maxVal = (float) $m[1] * 1000000;
             $intent->maxPrice = $maxVal;
             $intent->criteria[] = [
@@ -116,8 +116,8 @@ class SearchIntentParser
             return preg_replace('/'.preg_quote($m[0], '/').'/iu', ' ', $text);
         }
 
-        // Case: "trên X triệu" / "> X tr"
-        if (preg_match('/(?:trên|lớn hơn|>|>=)\s*(\d+)\s*(?:triệu|tr|m|k)/iu', $text, $m)) {
+        // Case: "trên X triệu" / "tren X trieu" / "> X tr"
+        if (preg_match('/(?:trên|tren|lớn hơn|lon hon|>|>=)\s*(\d+)\s*(?:triệu|trieu|tr|m|k)/iu', $text, $m)) {
             $minVal = (float) $m[1] * 1000000;
             $intent->minPrice = $minVal;
             $intent->criteria[] = [
@@ -130,8 +130,8 @@ class SearchIntentParser
             return preg_replace('/'.preg_quote($m[0], '/').'/iu', ' ', $text);
         }
 
-        // Case: "khoảng / tầm X triệu"
-        if (preg_match('/(?:khoảng|tầm|cỡ)\s*(\d+)\s*(?:triệu|tr|m)/iu', $text, $m)) {
+        // Case: "khoảng / tầm X triệu" / "khoang / tam X trieu"
+        if (preg_match('/(?:khoảng|khoang|tầm|tam|cỡ|co)\s*(\d+)\s*(?:triệu|trieu|tr|m)/iu', $text, $m)) {
             $center = (float) $m[1] * 1000000;
             $minVal = max(0, $center * 0.8);
             $maxVal = $center * 1.2;
@@ -333,9 +333,14 @@ class SearchIntentParser
      */
     private function extractBrandAndCategory(string $text, SearchIntent $intent): string
     {
-        $brands = Cache::remember('search_all_brands_v2', 600, function () {
-            return Brand::where('is_active', true)->get(['id', 'name', 'slug'])->toArray();
+        $brands = Cache::remember('search_all_brands_v3', 60, function () {
+            return Brand::where('status', true)
+                ->where('is_active', true)
+                ->get(['id', 'name', 'slug'])
+                ->toArray();
         });
+
+        $asciiText = SearchSynonyms::stripAccents($text);
 
         foreach ($brands as $b) {
             $bName = is_array($b) ? ($b['name'] ?? '') : ($b->name ?? '');
@@ -343,7 +348,9 @@ class SearchIntentParser
             if (! $bName) {
                 continue;
             }
+            $bAscii = SearchSynonyms::stripAccents($bName);
             $pattern = '/\b'.preg_quote($bName, '/').'\b/iu';
+            $asciiPattern = '/\b'.preg_quote($bAscii, '/').'\b/iu';
             if (preg_match($pattern, $text)) {
                 $intent->brandId = $bId;
                 $intent->brandName = $bName;
@@ -356,11 +363,29 @@ class SearchIntentParser
                 $text = preg_replace($pattern, ' ', $text, 1);
                 break;
             }
+            if (preg_match($asciiPattern, $asciiText)) {
+                $intent->brandId = $bId;
+                $intent->brandName = $bName;
+                $intent->criteria[] = [
+                    'type' => 'brand',
+                    'label' => 'Thương hiệu',
+                    'value' => $bName,
+                    'id' => $bId,
+                ];
+                $text = trim(preg_replace($asciiPattern, ' ', $asciiText, 1));
+                $asciiText = $text;
+                break;
+            }
         }
 
-        $categories = Cache::remember('search_all_categories_v2', 600, function () {
-            return Category::where('is_active', true)->get(['id', 'name', 'slug'])->toArray();
+        $categories = Cache::remember('search_all_categories_v3', 60, function () {
+            return Category::where('status', true)
+                ->where('is_active', true)
+                ->get(['id', 'name', 'slug'])
+                ->toArray();
         });
+
+        $asciiText = SearchSynonyms::stripAccents($text);
 
         foreach ($categories as $c) {
             $cName = is_array($c) ? ($c['name'] ?? '') : ($c->name ?? '');
@@ -368,7 +393,9 @@ class SearchIntentParser
             if (! $cName) {
                 continue;
             }
+            $cAscii = SearchSynonyms::stripAccents($cName);
             $pattern = '/\b'.preg_quote($cName, '/').'\b/iu';
+            $asciiPattern = '/\b'.preg_quote($cAscii, '/').'\b/iu';
             if (preg_match($pattern, $text)) {
                 $intent->categoryId = $cId;
                 $intent->categoryName = $cName;
@@ -379,6 +406,18 @@ class SearchIntentParser
                     'id' => $cId,
                 ];
                 $text = preg_replace($pattern, ' ', $text, 1);
+                break;
+            }
+            if (preg_match($asciiPattern, $asciiText)) {
+                $intent->categoryId = $cId;
+                $intent->categoryName = $cName;
+                $intent->criteria[] = [
+                    'type' => 'category',
+                    'label' => 'Danh mục',
+                    'value' => $cName,
+                    'id' => $cId,
+                ];
+                $text = trim(preg_replace($asciiPattern, ' ', $asciiText, 1));
                 break;
             }
         }

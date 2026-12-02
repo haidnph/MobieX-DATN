@@ -293,33 +293,53 @@ class ProductController extends Controller
 
         // Apply search keyword matching
         if ($effectiveTerm !== '') {
-            $productQuery->where(function ($sub) use ($effectiveTerm, $tokens, $slugKeyword, $keyword) {
-                $sub->where(function ($phraseQuery) use ($effectiveTerm, $slugKeyword, $keyword) {
+            $asciiEffective = \App\Services\Search\SearchSynonyms::stripAccents($effectiveTerm);
+            $asciiSlug = Str::slug($asciiEffective);
+            $productQuery->where(function ($sub) use ($effectiveTerm, $tokens, $slugKeyword, $keyword, $asciiEffective, $asciiSlug) {
+                $sub->where(function ($phraseQuery) use ($effectiveTerm, $slugKeyword, $keyword, $asciiEffective, $asciiSlug) {
                     $phraseQuery->where('products.name', 'like', "%{$effectiveTerm}%")
                         ->orWhere('products.slug', 'like', "%{$effectiveTerm}%")
                         ->orWhere('products.description', 'like', "%{$effectiveTerm}%")
-                        ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', "%{$effectiveTerm}%"))
-                        ->orWhereHas('category', fn ($c) => $c->where('name', 'like', "%{$effectiveTerm}%"))
+                        ->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($effectiveTerm, $slugKeyword) {
+                            $bq->where('name', 'like', "%{$effectiveTerm}%")
+                                ->orWhere('slug', 'like', "%{$slugKeyword}%");
+                        }))
+                        ->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($effectiveTerm, $slugKeyword) {
+                            $cq->where('name', 'like', "%{$effectiveTerm}%")
+                                ->orWhere('slug', 'like', "%{$slugKeyword}%");
+                        }))
                         ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$effectiveTerm}%"));
 
                     if ($keyword !== $effectiveTerm) {
                         $phraseQuery->orWhere('products.name', 'like', "%{$keyword}%");
                     }
+                    if ($asciiEffective && $asciiEffective !== $effectiveTerm) {
+                        $phraseQuery->orWhere('products.name', 'like', "%{$asciiEffective}%");
+                    }
                     if ($slugKeyword && $slugKeyword !== $effectiveTerm) {
                         $phraseQuery->orWhere('products.slug', 'like', "%{$slugKeyword}%");
+                    }
+                    if ($asciiSlug && $asciiSlug !== $slugKeyword) {
+                        $phraseQuery->orWhere('products.slug', 'like', "%{$asciiSlug}%");
                     }
                 });
 
                 if (count($tokens) > 1) {
                     $sub->orWhere(function ($tokenQuery) use ($tokens) {
                         foreach ($tokens as $token) {
-                            $tokenSlug = Str::slug($token);
+                            $tokenSlug = Str::slug(\App\Services\Search\SearchSynonyms::stripAccents($token));
                             $tokenQuery->where(function ($q) use ($token, $tokenSlug) {
                                 $q->where('products.name', 'like', "%{$token}%")
                                     ->orWhere('products.description', 'like', "%{$token}%")
                                     ->orWhere('products.slug', 'like', "%{$tokenSlug}%")
-                                    ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', "%{$token}%"))
-                                    ->orWhereHas('category', fn ($c) => $c->where('name', 'like', "%{$token}%"))
+                                    ->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($token, $tokenSlug) {
+                                        $bq->where('name', 'like', "%{$token}%")
+                                            ->orWhere('slug', 'like', "%{$tokenSlug}%");
+                                    }))
+                                    ->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($token, $tokenSlug) {
+                                        $cq->where('name', 'like', "%{$token}%")
+                                            ->orWhere('slug', 'like', "%{$tokenSlug}%");
+                                    }))
                                     ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$token}%"));
 
                                 if ($tokenSlug && $tokenSlug !== $token) {
@@ -461,21 +481,35 @@ class ProductController extends Controller
             $slugKeyword = Str::slug($effectiveTerm);
 
             if ($effectiveTerm !== '') {
-                $query->where(function ($sub) use ($effectiveTerm, $tokens, $slugKeyword, $rawKeyword) {
-                    // Khớp nguyên cụm từ với Tên, Slug, Mô tả, Brand, Category, SKU
-                    $sub->where(function ($phraseQuery) use ($effectiveTerm, $slugKeyword, $rawKeyword) {
+                $asciiEffective = \App\Services\Search\SearchSynonyms::stripAccents($effectiveTerm);
+                $asciiSlug = Str::slug($asciiEffective);
+                $query->where(function ($sub) use ($effectiveTerm, $tokens, $slugKeyword, $rawKeyword, $asciiEffective, $asciiSlug) {
+                    // Khớp nguyên cụm từ với Tên, Slug, Mô tả, Brand, Category, SKU (có & không dấu)
+                    $sub->where(function ($phraseQuery) use ($effectiveTerm, $slugKeyword, $rawKeyword, $asciiEffective, $asciiSlug) {
                         $phraseQuery->where('products.name', 'like', "%{$effectiveTerm}%")
                             ->orWhere('products.slug', 'like', "%{$effectiveTerm}%")
                             ->orWhere('products.description', 'like', "%{$effectiveTerm}%")
-                            ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', "%{$effectiveTerm}%"))
-                            ->orWhereHas('category', fn ($c) => $c->where('name', 'like', "%{$effectiveTerm}%"))
+                            ->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($effectiveTerm, $slugKeyword) {
+                                $bq->where('name', 'like', "%{$effectiveTerm}%")
+                                    ->orWhere('slug', 'like', "%{$slugKeyword}%");
+                            }))
+                            ->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($effectiveTerm, $slugKeyword) {
+                                $cq->where('name', 'like', "%{$effectiveTerm}%")
+                                    ->orWhere('slug', 'like', "%{$slugKeyword}%");
+                            }))
                             ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$effectiveTerm}%"));
 
                         if ($rawKeyword !== $effectiveTerm) {
                             $phraseQuery->orWhere('products.name', 'like', "%{$rawKeyword}%");
                         }
+                        if ($asciiEffective && $asciiEffective !== $effectiveTerm) {
+                            $phraseQuery->orWhere('products.name', 'like', "%{$asciiEffective}%");
+                        }
                         if ($slugKeyword && $slugKeyword !== $effectiveTerm) {
                             $phraseQuery->orWhere('products.slug', 'like', "%{$slugKeyword}%");
+                        }
+                        if ($asciiSlug && $asciiSlug !== $slugKeyword) {
+                            $phraseQuery->orWhere('products.slug', 'like', "%{$asciiSlug}%");
                         }
                     });
 
@@ -483,13 +517,19 @@ class ProductController extends Controller
                     if (count($tokens) > 1) {
                         $sub->orWhere(function ($tokenQuery) use ($tokens) {
                             foreach ($tokens as $token) {
-                                $tokenSlug = Str::slug($token);
+                                $tokenSlug = Str::slug(\App\Services\Search\SearchSynonyms::stripAccents($token));
                                 $tokenQuery->where(function ($q) use ($token, $tokenSlug) {
                                     $q->where('products.name', 'like', "%{$token}%")
                                         ->orWhere('products.description', 'like', "%{$token}%")
                                         ->orWhere('products.slug', 'like', "%{$tokenSlug}%")
-                                        ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', "%{$token}%"))
-                                        ->orWhereHas('category', fn ($c) => $c->where('name', 'like', "%{$token}%"))
+                                        ->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($token, $tokenSlug) {
+                                            $bq->where('name', 'like', "%{$token}%")
+                                                ->orWhere('slug', 'like', "%{$tokenSlug}%");
+                                        }))
+                                        ->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($token, $tokenSlug) {
+                                            $cq->where('name', 'like', "%{$token}%")
+                                                ->orWhere('slug', 'like', "%{$tokenSlug}%");
+                                        }))
                                         ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$token}%"));
 
                                     if ($tokenSlug && $tokenSlug !== $token) {
