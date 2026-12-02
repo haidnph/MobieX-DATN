@@ -8,13 +8,13 @@ import EP from '../../api/endpoints'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDateTime } from '../../utils/formatDate'
 import { formatVariantLabel } from '../../utils/formatVariantLabel'
-import { useCart } from '../../contexts/CartContext'
 import { useToast } from '../../contexts/ToastContext'
 import { getGatewayConfig, isOnlineGateway, subscribePaymentResult } from '../../utils/paymentTabSync'
 import Badge from '../../components/common/Badge'
 import Button from '../../components/common/Button'
 import Modal from '../../components/common/Modal'
 import Spinner from '../../components/common/Spinner'
+import ReorderModal, { useReorderFlow } from '../../components/orders/ReorderModal'
 import ReviewModal from './ReviewModal'
 
 const STATUS_CONFIG = {
@@ -31,15 +31,21 @@ export default function OrderDetailPage() {
   const { id } = useParams()
   const [searchParams] = useSearchParams()
   const { showToast } = useToast()
-  const { addToCart } = useCart()
   const navigate = useNavigate()
 
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
   const [verifyingPayment, setVerifyingPayment] = useState(false)
 
-  // Reorder state
-  const [reordering, setReordering] = useState(false)
+  const {
+    reorderingOrderId,
+    confirming: reorderingConfirming,
+    previewData: reorderPreview,
+    startReorder,
+    confirmAddAvailable: confirmReorderAdd,
+    closeModal: closeReorderModal,
+  } = useReorderFlow()
+  const reordering = Boolean(reorderingOrderId)
 
   // Cancel order modal
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -50,32 +56,8 @@ export default function OrderDetailPage() {
   // Review modal
   const [reviewItem, setReviewItem] = useState(null)
 
-  const handleReorder = async () => {
-    if (!order?.items || order.items.length === 0) return
-
-    setReordering(true)
-    let addedCount = 0
-
-    for (const item of order.items) {
-      const variantId = item.product_variant_id || item.variant?.id
-      if (variantId) {
-        try {
-          await addToCart(variantId, item.quantity || 1)
-          addedCount++
-        } catch {
-          // Skip unavailable items
-        }
-      }
-    }
-
-    setReordering(false)
-
-    if (addedCount > 0) {
-      showToast(`Đã thêm ${addedCount} sản phẩm vào giỏ hàng!`, 'success')
-      navigate('/cart')
-    } else {
-      showToast('Sản phẩm trong đơn hiện không còn khả dụng.', 'warning')
-    }
+  const handleReorder = () => {
+    if (order) startReorder(order)
   }
 
   const fetchOrderDetail = useCallback((silent = false) => {
@@ -586,6 +568,15 @@ export default function OrderDetailPage() {
           onSuccess={fetchOrderDetail}
         />
       )}
+
+      {/* Reorder Preview & Confirmation Modal */}
+      <ReorderModal
+        open={Boolean(reorderPreview)}
+        onClose={closeReorderModal}
+        previewData={reorderPreview}
+        confirming={reorderingConfirming}
+        onConfirmAdd={confirmReorderAdd}
+      />
     </div>
   )
 }

@@ -50,6 +50,7 @@ const EP = {
   ORDER_DETAIL: (id) => `/orders/${id}`,
   ORDER_CANCEL: (id) => `/orders/${id}/cancel`,
   ORDER_CONFIRM_RECEIVED: (id) => `/orders/${id}/confirm-received`,
+  ORDER_REORDER: (id) => `/orders/${id}/reorder`,
 
   // ── Returns & Refunds (Customer) ───────────────────────
   RETURNS: '/returns',

@@ -9,10 +9,9 @@ import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDate } from '../../utils/formatDate'
 import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import { useAuth } from '../../contexts/AuthContext'
-import { useCart } from '../../contexts/CartContext'
-import { useToast } from '../../contexts/ToastContext'
 import { ClientAccountBlueprint } from '../../blueprints'
 import { Badge, Button, Card, Icon, Spinner, Tabs, Pagination } from '../../design-system'
+import ReorderModal, { useReorderFlow } from '../../components/orders/ReorderModal'
 
 const STATUS_TABS = [
   { key: '', label: 'Tất cả' },
@@ -40,43 +39,20 @@ export default function OrderHistoryPage() {
   const pageParam = Number(searchParams.get('page')) || 1
 
   const { user } = useAuth()
-  const { addToCart } = useCart()
-  const { showToast } = useToast()
-  const navigate = useNavigate()
+  const {
+    reorderingOrderId,
+    confirming,
+    previewData,
+    startReorder,
+    confirmAddAvailable,
+    closeModal,
+  } = useReorderFlow()
 
   const [orders, setOrders] = useState([])
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [loading, setLoading] = useState(true)
-  const [reorderingOrderId, setReorderingOrderId] = useState(null)
 
-  const handleReorder = async (order) => {
-    const items = order?.items || []
-    if (items.length === 0) return
-
-    setReorderingOrderId(order.id)
-    let addedCount = 0
-
-    for (const item of items) {
-      const variantId = item.product_variant_id || item.variant?.id
-      if (variantId) {
-        try {
-          await addToCart(variantId, item.quantity || 1)
-          addedCount++
-        } catch {
-          // Skip out-of-stock items
-        }
-      }
-    }
-
-    setReorderingOrderId(null)
-
-    if (addedCount > 0) {
-      showToast(`Đã thêm ${addedCount} sản phẩm vào giỏ hàng!`, 'success')
-      navigate('/cart')
-    } else {
-      showToast('Sản phẩm trong đơn hiện không còn khả dụng.', 'warning')
-    }
-  }
+  const handleReorder = (order) => startReorder(order)
 
   useEffect(() => {
     setLoading(true)
@@ -244,15 +220,17 @@ export default function OrderHistoryPage() {
                     </span>
 
                     <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        leftIcon="replay"
-                        loading={reorderingOrderId === order.id}
-                        onClick={() => handleReorder(order)}
-                      >
-                        Mua lại
-                      </Button>
+                      {(order.status === 'delivered' || order.status === 'cancelled') && (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          leftIcon="replay"
+                          loading={reorderingOrderId === order.id}
+                          onClick={() => handleReorder(order)}
+                        >
+                          Mua lại
+                        </Button>
+                      )}
 
                       <Link to={`/orders/${order.id}`}>
                         <Button
@@ -282,6 +260,14 @@ export default function OrderHistoryPage() {
           </div>
         )}
       </div>
+
+      <ReorderModal
+        open={Boolean(previewData)}
+        onClose={closeModal}
+        previewData={previewData}
+        confirming={confirming}
+        onConfirmAdd={confirmAddAvailable}
+      />
     </ClientAccountBlueprint>
   )
 }

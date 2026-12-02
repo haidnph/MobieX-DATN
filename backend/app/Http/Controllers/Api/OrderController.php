@@ -7,6 +7,7 @@ use App\Events\Orders\OrderCreated;
 use App\Events\Orders\OrderDeliveryConfirmed;
 use App\Http\Controllers\Controller;
 use App\Models\Cart;
+use App\Models\CartItem;
 use App\Models\Coupon;
 use App\Models\CouponRedemption;
 use App\Models\FlashSaleItem;
@@ -303,6 +304,243 @@ class OrderController extends Controller
         return response()->json([
             'message' => 'Đã xác nhận nhận hàng. Quản trị viên có thể chốt giao hàng thành công.',
             'data' => $order->refresh()->load('statusHistories.user'),
+        ]);
+    }
+
+    /**
+     * Mua lại sản phẩm từ đơn hàng đã hoàn thành hoặc đã hủy:
+     * kiểm tra tình trạng kinh doanh, tồn kho, giá hiện tại (không dùng giá/mã giảm giá cũ).
+     */
+    public function reorder(Request $request, int|string $id): JsonResponse
+    {
+        $previewOnly = $request->boolean('preview', false);
+        $userId = (int) $request->user()->id;
+
+        $order = Order::with([
+            'items.variant.product.images',
+            'items.variant.inventory',
+            'items.variant.attributeValues.attribute',
+        ])->findOrFail($id);
+
+        if ((int) $order->user_id !== $userId) {
+            return response()->json([
+                'message' => 'Bạn không có quyền thao tác với đơn hàng này.',
+            ], 403);
+        }
+
+        if (! in_array($order->status, ['delivered', 'cancelled'], true)) {
+            return response()->json([
+                'message' => 'Chỉ hỗ trợ mua lại đối với đơn hàng đã hoàn thành hoặc đã hủy.',
+                'errors' => [
+                    'status' => ['Chỉ hỗ trợ mua lại đối với đơn hàng đã hoàn thành hoặc đã hủy.'],
+                ],
+            ], 422);
+        }
+
+        $variantIds = $order->items
+            ->pluck('product_variant_id')
+            ->filter()
+            ->map(static fn ($vid): int => (int) $vid)
+            ->unique()
+            ->values()
+            ->all();
+
+        $activeFlashSales = app(FlashSalePricing::class)->activeItemsForVariants($variantIds, $userId);
+
+        $existingCart = Cart::where('user_id', $userId)->where('status', 'active')->first();
+        $cartQtyByProduct = [];
+        $cartQtyByVariant = [];
+
+        if ($existingCart) {
+            $existingItems = CartItem::with('variant')->where('cart_id', $existingCart->id)->get();
+            foreach ($existingItems as $ci) {
+                $pid = (int) ($ci->variant?->product_id ?? 0);
+                if ($pid > 0) {
+                    $cartQtyByProduct[$pid] = ($cartQtyByProduct[$pid] ?? 0) + (int) $ci->quantity;
+                }
+                $cartQtyByVariant[(int) $ci->product_variant_id] = ($cartQtyByVariant[(int) $ci->product_variant_id] ?? 0) + (int) $ci->quantity;
+            }
+        }
+
+        $eligibleItems = [];
+        $unavailableItems = [];
+        $plannedQtyByProduct = $cartQtyByProduct;
+
+        foreach ($order->items as $item) {
+            $variant = $item->variant;
+            $product = $variant?->product;
+            $requestedQty = max(1, (int) $item->quantity);
+
+            if (! $variant || ! $product) {
+                $unavailableItems[] = [
+                    'order_item_id' => $item->id,
+                    'product_id' => $item->product_id,
+                    'variant_id' => $item->product_variant_id,
+                    'product_name' => $item->product_name,
+                    'variant_label' => $item->variant_name,
+                    'requested_quantity' => $requestedQty,
+                    'reason' => 'Sản phẩm hoặc phiên bản này không còn tồn tại trên hệ thống.',
+                ];
+
+                continue;
+            }
+
+            if ($product->status !== 'active') {
+                $unavailableItems[] = [
+                    'order_item_id' => $item->id,
+                    'product_id' => $product->id,
+                    'variant_id' => $variant->id,
+                    'product_name' => $product->name ?: $item->product_name,
+                    'variant_label' => $variant->option_signature ?: $item->variant_name,
+                    'requested_quantity' => $requestedQty,
+                    'reason' => 'Sản phẩm hiện đã ngừng kinh doanh.',
+                ];
+
+                continue;
+            }
+
+            if (! $variant->is_active) {
+                $unavailableItems[] = [
+                    'order_item_id' => $item->id,
+                    'product_id' => $product->id,
+                    'variant_id' => $variant->id,
+                    'product_name' => $product->name,
+                    'variant_label' => $variant->option_signature ?: $item->variant_name,
+                    'requested_quantity' => $requestedQty,
+                    'reason' => 'Phiên bản sản phẩm đã ngừng bán.',
+                ];
+
+                continue;
+            }
+
+            $availableStock = (int) ($variant->inventory?->available_quantity ?? 0);
+            if ($availableStock <= 0) {
+                $unavailableItems[] = [
+                    'order_item_id' => $item->id,
+                    'product_id' => $product->id,
+                    'variant_id' => $variant->id,
+                    'product_name' => $product->name,
+                    'variant_label' => $variant->option_signature ?: $item->variant_name,
+                    'requested_quantity' => $requestedQty,
+                    'reason' => 'Sản phẩm tạm hết hàng trong kho.',
+                ];
+
+                continue;
+            }
+
+            $alreadyInCartForVariant = $cartQtyByVariant[$variant->id] ?? 0;
+            $remainingProductCap = max(0, self::MAX_PRODUCT_QUANTITY - ($plannedQtyByProduct[$product->id] ?? 0));
+            $remainingVariantStock = max(0, $availableStock - $alreadyInCartForVariant);
+            $addableQty = min($requestedQty, $remainingProductCap, $remainingVariantStock);
+
+            if ($addableQty <= 0) {
+                $unavailableItems[] = [
+                    'order_item_id' => $item->id,
+                    'product_id' => $product->id,
+                    'variant_id' => $variant->id,
+                    'product_name' => $product->name,
+                    'variant_label' => $variant->option_signature ?: $item->variant_name,
+                    'requested_quantity' => $requestedQty,
+                    'reason' => $remainingProductCap <= 0
+                        ? 'Bạn đã đạt giới hạn tối đa 4 chiếc cho sản phẩm này trong giỏ hàng.'
+                        : 'Số lượng còn lại trong kho đã nằm trong giỏ hàng của bạn.',
+                ];
+
+                continue;
+            }
+
+            $plannedQtyByProduct[$product->id] = ($plannedQtyByProduct[$product->id] ?? 0) + $addableQty;
+
+            $flashItem = $activeFlashSales->get($variant->id);
+            $currentPrice = $flashItem ? (float) $flashItem->sale_price : (float) $variant->price;
+            $oldPrice = (float) $item->price;
+            $currentVariantLabel = $variant->option_signature ?: ($variant->name ?: $item->variant_name);
+            $oldVariantLabel = (string) ($item->variant_name ?? '');
+
+            $eligibleItems[] = [
+                'order_item_id' => $item->id,
+                'product_id' => $product->id,
+                'variant_id' => $variant->id,
+                'product_name' => $product->name,
+                'variant_label' => $currentVariantLabel,
+                'old_variant_name' => $oldVariantLabel,
+                'variant_changed' => $oldVariantLabel !== '' && $currentVariantLabel !== $oldVariantLabel,
+                'old_price' => $oldPrice,
+                'current_price' => $currentPrice,
+                'price_changed' => abs($currentPrice - $oldPrice) >= 1.0,
+                'is_flash_sale' => (bool) $flashItem,
+                'requested_quantity' => $requestedQty,
+                'addable_quantity' => $addableQty,
+                'available_quantity' => $availableStock,
+            ];
+        }
+
+        $hasPartialOrPriceOrVariantDiff = collect($eligibleItems)->contains(
+            fn (array $row): bool => $row['price_changed']
+                || $row['variant_changed']
+                || $row['addable_quantity'] < $row['requested_quantity']
+        );
+
+        $requiresConfirmation = ! empty($unavailableItems) || $hasPartialOrPriceOrVariantDiff;
+
+        if ($previewOnly) {
+            return response()->json([
+                'status' => true,
+                'data' => [
+                    'preview' => true,
+                    'order_id' => $order->id,
+                    'order_code' => $order->order_code,
+                    'eligible_items' => $eligibleItems,
+                    'unavailable_items' => $unavailableItems,
+                    'requires_confirmation' => $requiresConfirmation,
+                    'can_proceed' => ! empty($eligibleItems),
+                ],
+            ]);
+        }
+
+        $addedCount = 0;
+
+        if (! empty($eligibleItems)) {
+            DB::transaction(function () use ($userId, $eligibleItems, &$addedCount): void {
+                $cart = Cart::firstOrCreate(
+                    ['user_id' => $userId, 'status' => 'active'],
+                    ['user_id' => $userId, 'status' => 'active']
+                );
+
+                foreach ($eligibleItems as $row) {
+                    $cartItem = CartItem::query()
+                        ->where('cart_id', $cart->id)
+                        ->where('product_variant_id', $row['variant_id'])
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($cartItem) {
+                        $cartItem->quantity += (int) $row['addable_quantity'];
+                        $cartItem->save();
+                    } else {
+                        CartItem::create([
+                            'cart_id' => $cart->id,
+                            'product_variant_id' => $row['variant_id'],
+                            'quantity' => (int) $row['addable_quantity'],
+                        ]);
+                    }
+
+                    $addedCount++;
+                }
+            });
+        }
+
+        return response()->json([
+            'status' => true,
+            'message' => $addedCount > 0
+                ? "Đã thêm {$addedCount} sản phẩm khả dụng vào giỏ hàng theo giá hiện tại."
+                : 'Hiện không còn sản phẩm nào khả dụng trong đơn hàng này để mua lại.',
+            'data' => [
+                'preview' => false,
+                'added_count' => $addedCount,
+                'added_items' => $eligibleItems,
+                'unavailable_items' => $unavailableItems,
+            ],
         ]);
     }
 

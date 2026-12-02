@@ -738,6 +738,10 @@ Route::middleware([
         ->whereNumber('id')
         ->name('api.orders.confirm-received');
 
+    Route::post('/orders/{id}/reorder', [OrderController::class, 'reorder'])
+        ->whereNumber('id')
+        ->name('api.orders.reorder');
+
     // Product review submission
     Route::post('/products/{id}/reviews', [ReviewController::class, 'store'])
         ->whereNumber('id')
