@@ -7,21 +7,24 @@ import Spinner from '../../components/common/Spinner'
 
 const STATUS_CONFIG = {
   pending: { label: 'Chờ duyệt', color: 'bg-amber-100 text-amber-800 border-amber-200' },
+  needs_info: { label: 'Cần bổ sung thông tin', color: 'bg-orange-100 text-orange-800 border-orange-200' },
   approved: { label: 'Đã duyệt — Chờ gửi hàng', color: 'bg-blue-100 text-blue-800 border-blue-200' },
   shipping_back: { label: 'Đang gửi hàng về kho', color: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
   received: { label: 'Kho đã nhận hàng', color: 'bg-cyan-100 text-cyan-800 border-cyan-200' },
   inspecting: { label: 'Đang kiểm tra / thẩm định', color: 'bg-violet-100 text-violet-800 border-violet-200' },
+  refunding: { label: 'Đang xử lý hoàn tiền', color: 'bg-teal-100 text-teal-800 border-teal-200' },
   completed: { label: 'Hoàn tất', color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   rejected: { label: 'Bị từ chối', color: 'bg-red-100 text-red-800 border-red-200' },
   cancelled: { label: 'Đã hủy', color: 'bg-gray-100 text-gray-700 border-gray-200' },
 }
 
 const STEPS = [
-  { key: 'pending', label: 'Gửi yêu cầu' },
+  { key: 'pending', label: 'Tiếp nhận' },
   { key: 'approved', label: 'Duyệt yêu cầu' },
   { key: 'shipping_back', label: 'Gửi hàng về' },
   { key: 'received', label: 'Kho nhận hàng' },
   { key: 'inspecting', label: 'Thẩm định' },
+  { key: 'refunding', label: 'Hoàn tiền' },
   { key: 'completed', label: 'Hoàn tất' },
 ]
 
@@ -30,6 +33,7 @@ export default function ReturnCenterPage() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [shippingDrafts, setShippingDrafts] = useState({})
+  const [supplementDrafts, setSupplementDrafts] = useState({})
   const [submittingId, setSubmittingId] = useState(null)
   const [expandedHistories, setExpandedHistories] = useState({})
   const { showToast } = useToast()
@@ -69,6 +73,39 @@ export default function ReturnCenterPage() {
       load()
     } catch (error) {
       showToast(error.response?.data?.message || 'Không thể cập nhật thông tin vận chuyển.', 'error')
+    } finally {
+      setSubmittingId(null)
+    }
+  }
+
+  const updateSupplementDraft = (id, field, value) => {
+    setSupplementDrafts((old) => ({
+      ...old,
+      [id]: { ...(old[id] || {}), [field]: value },
+    }))
+  }
+
+  const submitSupplement = async (id) => {
+    const draft = supplementDrafts[id] || {}
+    if (!draft.customer_note?.trim() || draft.customer_note.trim().length < 3) {
+      return showToast('Vui lòng nhập nội dung phản hồi bổ sung (ít nhất 3 ký tự).', 'warning')
+    }
+    const form = new FormData()
+    form.append('customer_note', draft.customer_note.trim())
+    ;(draft.photos || []).forEach((file) => form.append('photos[]', file))
+
+    setSubmittingId(id)
+    try {
+      const { data } = await axiosClient.post(EP.RETURN_SUPPLEMENT(id), form)
+      showToast(data.message || 'Đã gửi thông tin bổ sung thành công.', 'success')
+      setSupplementDrafts((old) => {
+        const next = { ...old }
+        delete next[id]
+        return next
+      })
+      load()
+    } catch (error) {
+      showToast(error.response?.data?.message || 'Không thể gửi thông tin bổ sung.', 'error')
     } finally {
       setSubmittingId(null)
     }
@@ -218,9 +255,10 @@ export default function ReturnCenterPage() {
                   <div className="py-2 overflow-x-auto">
                     <div className="flex items-center justify-between min-w-[500px] text-xs">
                       {STEPS.map((step, idx) => {
-                        const stepOrder = ['pending', 'approved', 'shipping_back', 'received', 'inspecting', 'completed']
-                        const currentIndex = stepOrder.indexOf(row.status)
-                        const isCurrent = row.status === step.key
+                        const stepOrder = ['pending', 'approved', 'shipping_back', 'received', 'inspecting', 'refunding', 'completed']
+                        const effectiveStatus = row.status === 'needs_info' ? 'pending' : row.status
+                        const currentIndex = stepOrder.indexOf(effectiveStatus)
+                        const isCurrent = effectiveStatus === step.key
                         const isPast = currentIndex >= idx
 
                         return (
@@ -402,8 +440,40 @@ export default function ReturnCenterPage() {
                   </div>
                 )}
 
-                {/* Action: Cancel request (when pending) */}
-                {row.status === 'pending' && (
+                {/* Action: Provide supplemental info when admin requested details */}
+                {row.status === 'needs_info' && (
+                  <div className="p-4 rounded-xl border border-orange-300 bg-orange-50/70 space-y-3">
+                    <p className="text-xs font-bold text-orange-900">
+                      Cửa hàng yêu cầu bổ sung thông tin/hình ảnh:
+                    </p>
+                    <textarea
+                      rows={2}
+                      value={(supplementDrafts[row.id] || {}).customer_note || ''}
+                      onChange={(e) => updateSupplementDraft(row.id, 'customer_note', e.target.value)}
+                      placeholder="Nhập giải trình bổ sung..."
+                      className="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(e) =>
+                        updateSupplementDraft(row.id, 'photos', Array.from(e.target.files || []).slice(0, 5))
+                      }
+                      className="block w-full text-xs text-on-surface-variant"
+                    />
+                    <button
+                      onClick={() => submitSupplement(row.id)}
+                      disabled={submittingId === row.id}
+                      className="rounded-lg bg-primary text-on-primary px-4 py-2 text-xs font-bold hover:opacity-95 disabled:opacity-50"
+                    >
+                      {submittingId === row.id ? 'Đang gửi...' : 'Gửi bổ sung thông tin'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Action: Cancel request (when pending or needs_info) */}
+                {['pending', 'needs_info'].includes(row.status) && (
                   <div className="flex justify-end pt-2">
                     <button
                       onClick={() => cancel(row.id)}

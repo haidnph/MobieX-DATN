@@ -404,4 +404,64 @@ class AdminReturnManagementTest extends TestCase
         $response->assertStatus(422)
             ->assertJsonValidationErrors(['refund_amount']);
     }
+
+    public function test_admin_request_info_start_refund_and_partial_refund_guard(): void
+    {
+        // Admin requests additional info on pending return
+        $infoRes = $this->actingAs($this->admin, 'sanctum')
+            ->patchJson("/api/admin/returns/{$this->returnRequest->id}/request-info", [
+                'admin_note' => 'Vui lòng chụp thêm ảnh serial hộp.',
+            ]);
+        $infoRes->assertStatus(200)
+            ->assertJsonPath('data.status', 'needs_info');
+
+        // Prepare order worth 10,000,000 for partial refund validation
+        $this->order->update(['total_amount' => 10000000]);
+        $this->returnRequest->update(['status' => 'inspecting']);
+        $this->returnItem->update(['inspection_condition' => 'good', 'is_restocked' => false]);
+
+        $startRes = $this->actingAs($this->admin, 'sanctum')
+            ->patchJson("/api/admin/returns/{$this->returnRequest->id}/start-refund", [
+                'admin_note' => 'Chuyển bộ phận kế toán giải ngân 5 triệu.',
+            ]);
+        $startRes->assertStatus(200)
+            ->assertJsonPath('data.status', 'refunding')
+            ->assertJsonPath('data.refund_status', 'processing');
+
+        // Partial refund 5,000,000 of 10,000,000 must keep order payment_status as 'paid'
+        $partialComplete = $this->actingAs($this->admin, 'sanctum')
+            ->patchJson("/api/admin/returns/{$this->returnRequest->id}/complete", [
+                'refund_amount' => 5000000,
+                'refund_method' => 'bank_transfer',
+                'refund_transaction_id' => 'FT_PARTIAL_01',
+            ]);
+        $partialComplete->assertStatus(200)
+            ->assertJsonPath('data.status', 'completed');
+        $this->assertEquals(5000000, (float) $partialComplete->json('data.refund_amount'));
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $this->order->id,
+            'payment_status' => 'paid',
+        ]);
+
+        // Second refund request attempting 6,000,000 (> remaining 5,000,000) must be blocked
+        $second = ReturnRequest::create([
+            'return_code' => 'RTN-ADM-PARTIAL-02',
+            'order_id' => $this->order->id,
+            'user_id' => $this->customer->id,
+            'status' => 'inspecting',
+            'reason' => 'Lỗi lần 2',
+            'return_type' => 'refund',
+            'refund_amount' => 5000000,
+        ]);
+
+        $overRefund = $this->actingAs($this->admin, 'sanctum')
+            ->patchJson("/api/admin/returns/{$second->id}/complete", [
+                'refund_amount' => 6000000,
+                'refund_method' => 'bank_transfer',
+                'refund_transaction_id' => 'FT_OVER_02',
+            ]);
+        $overRefund->assertStatus(422)
+            ->assertJsonValidationErrors(['refund_amount']);
+    }
 }

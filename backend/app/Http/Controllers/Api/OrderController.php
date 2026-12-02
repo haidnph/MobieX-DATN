@@ -80,6 +80,49 @@ class OrderController extends Controller
             ], 403);
         }
 
+        $returnedMap = DB::table('return_request_items')
+            ->join('return_requests', 'return_requests.id', '=', 'return_request_items.return_request_id')
+            ->where('return_requests.order_id', $order->id)
+            ->whereNotIn('return_requests.status', ['rejected', 'cancelled'])
+            ->groupBy('return_request_items.order_item_id')
+            ->selectRaw('return_request_items.order_item_id, SUM(return_request_items.quantity) as total_returned')
+            ->pluck('total_returned', 'return_request_items.order_item_id');
+
+        $netFactor = ((float) $order->subtotal > 0 && (float) $order->discount_amount > 0)
+            ? max(0.0, ((float) $order->subtotal - (float) $order->discount_amount) / (float) $order->subtotal)
+            : 1.0;
+
+        $totalReturnableQty = 0;
+        foreach ($order->items as $item) {
+            $alreadyReturned = (int) ($returnedMap[$item->id] ?? 0);
+            $returnable = max(0, (int) $item->quantity - $alreadyReturned);
+            $totalReturnableQty += $returnable;
+
+            $item->setAttribute('already_returned_quantity', $alreadyReturned);
+            $item->setAttribute('returnable_quantity', $returnable);
+            $item->setAttribute('estimated_unit_refund', (int) round(((float) $item->price) * $netFactor));
+        }
+
+        $returnWindowDays = (int) config('orders.return_window_days', 7);
+        $deliveryRef = $order->delivered_at ?? $order->updated_at ?? $order->created_at;
+        $deadlineAt = $deliveryRef ? $deliveryRef->copy()->addDays($returnWindowDays) : null;
+        $withinWindow = $deliveryRef ? $deliveryRef->diffInDays(now()) <= $returnWindowDays : true;
+
+        $returnIneligibleReason = null;
+        if (! in_array($order->status, ['delivered', 'received'], true)) {
+            $returnIneligibleReason = 'Chỉ đơn hàng đã nhận hoặc giao thành công mới đủ điều kiện đổi trả.';
+        } elseif (! $withinWindow) {
+            $returnIneligibleReason = "Đơn hàng đã quá hạn đổi trả ({$returnWindowDays} ngày kể từ khi nhận hàng).";
+        } elseif ($totalReturnableQty <= 0) {
+            $returnIneligibleReason = 'Toàn bộ sản phẩm trong đơn hàng này đã được tạo yêu cầu đổi trả trước đó.';
+        }
+
+        $order->setAttribute('return_window_days', $returnWindowDays);
+        $order->setAttribute('return_deadline_at', $deadlineAt?->toIso8601String());
+        $order->setAttribute('total_returnable_quantity', $totalReturnableQty);
+        $order->setAttribute('return_eligible', $returnIneligibleReason === null);
+        $order->setAttribute('return_ineligible_reason', $returnIneligibleReason);
+
         return response()->json([
             'data' => $order,
         ]);

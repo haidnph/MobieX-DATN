@@ -56,6 +56,7 @@ const EP = {
   RETURNS: '/returns',
   RETURN_DETAIL: (id) => `/returns/${id}`,
   RETURN_SHIPPING: (id) => `/returns/${id}/shipping`,
+  RETURN_SUPPLEMENT: (id) => `/returns/${id}/supplement`,
   RETURN_CANCEL: (id) => `/returns/${id}/cancel`,
 
   // ── Shipping ──────────────────────────────────────────
@@ -142,9 +143,11 @@ const EP = {
   ADMIN_RETURNS: '/admin/returns',
   ADMIN_RETURN_DETAIL: (id) => `/admin/returns/${id}`,
   ADMIN_RETURN_APPROVE: (id) => `/admin/returns/${id}/approve`,
+  ADMIN_RETURN_REQUEST_INFO: (id) => `/admin/returns/${id}/request-info`,
   ADMIN_RETURN_REJECT: (id) => `/admin/returns/${id}/reject`,
   ADMIN_RETURN_RECEIVE: (id) => `/admin/returns/${id}/receive`,
   ADMIN_RETURN_INSPECT: (id) => `/admin/returns/${id}/inspect`,
+  ADMIN_RETURN_START_REFUND: (id) => `/admin/returns/${id}/start-refund`,
   ADMIN_RETURN_COMPLETE: (id) => `/admin/returns/${id}/complete`,
 
 

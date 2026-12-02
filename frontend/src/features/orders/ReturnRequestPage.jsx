@@ -47,6 +47,7 @@ export default function ReturnRequestPage() {
   const [photoPreviews, setPhotoPreviews] = useState([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [reviewStep, setReviewStep] = useState(false)
 
   useEffect(() => {
     axiosClient
@@ -73,34 +74,52 @@ export default function ReturnRequestPage() {
     setPhotoPreviews(previews)
   }
 
-  // Calculate estimated refund total
+  // Calculate estimated refund total (discount-aware from backend item.estimated_unit_refund)
   const estimatedRefundTotal = Object.entries(selected).reduce((acc, [itemId, qty]) => {
     if (qty <= 0) return acc
     const item = (order?.items || []).find((i) => i.id === Number(itemId))
-    return acc + (item ? Number(item.price || 0) * qty : 0)
+    const unitRefund = item ? Number(item.estimated_unit_refund ?? item.price ?? 0) : 0
+    return acc + unitRefund * qty
   }, 0)
+
+  const selectedLines = Object.entries(selected)
+    .filter(([, quantity]) => Number(quantity) > 0)
+    .map(([itemId, quantity]) => ({
+      item: (order?.items || []).find((i) => i.id === Number(itemId)),
+      quantity: Number(quantity),
+    }))
+    .filter((entry) => Boolean(entry.item))
 
   const isCODOrBankTransfer = order?.payment_method === 'cod' || order?.payment_method === 'bank_transfer'
 
-  const submit = async (event) => {
-    event.preventDefault()
-
-    const lines = Object.entries(selected).filter(([, quantity]) => Number(quantity) > 0)
-    if (!lines.length) {
-      return showToast('Vui lòng chọn ít nhất một sản phẩm và số lượng cần đổi trả.', 'warning')
+  const validateBeforeReview = () => {
+    if (!selectedLines.length) {
+      showToast('Vui lòng chọn ít nhất một sản phẩm và số lượng cần đổi trả.', 'warning')
+      return false
     }
-
     if (!description.trim()) {
-      return showToast('Vui lòng mô tả chi tiết tình trạng sản phẩm gặp lỗi hoặc hư hỏng.', 'warning')
+      showToast('Vui lòng mô tả chi tiết tình trạng sản phẩm gặp lỗi hoặc hư hỏng.', 'warning')
+      return false
     }
-
     if (returnType === 'refund' && isCODOrBankTransfer) {
       const effectiveBank = bankName === 'Khác' ? customBankName.trim() : bankName
       if (!effectiveBank || !bankAccountNumber.trim() || !bankAccountName.trim()) {
-        return showToast('Vui lòng nhập đầy đủ thông tin tài khoản ngân hàng để nhận tiền hoàn.', 'warning')
+        showToast('Vui lòng nhập đầy đủ thông tin tài khoản ngân hàng để nhận tiền hoàn.', 'warning')
+        return false
       }
     }
+    return true
+  }
 
+  const submit = async (event) => {
+    event.preventDefault()
+    if (!validateBeforeReview()) return
+    if (!reviewStep) {
+      setReviewStep(true)
+      return
+    }
+
+    const lines = selectedLines.map(({ item, quantity }) => [item.id, quantity])
     const form = new FormData()
     form.append('order_id', order.id)
     form.append('return_type', returnType)
@@ -149,7 +168,10 @@ export default function ReturnRequestPage() {
     return <div className="max-w-3xl mx-auto p-8 text-center text-on-surface-variant">Không tìm thấy đơn hàng.</div>
   }
 
-  const eligible = ['delivered', 'received'].includes(order.status)
+  const eligible =
+    order.return_eligible !== undefined
+      ? Boolean(order.return_eligible)
+      : ['delivered', 'received'].includes(order.status)
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
@@ -163,6 +185,14 @@ export default function ReturnRequestPage() {
           <p className="text-xs text-on-surface-variant">
             Đơn hàng #{order.order_code || order.id} · Phương thức thanh toán:{' '}
             <span className="font-semibold uppercase">{order.payment_method || 'COD'}</span>
+            {order.return_deadline_at && (
+              <>
+                {' '}· Hạn gửi yêu cầu:{' '}
+                <span className="font-semibold text-on-surface">
+                  {new Date(order.return_deadline_at).toLocaleDateString('vi-VN')}
+                </span>
+              </>
+            )}
           </p>
         </div>
         <Link
@@ -180,8 +210,8 @@ export default function ReturnRequestPage() {
             Đơn hàng chưa đủ điều kiện gửi yêu cầu đổi trả
           </div>
           <p className="text-sm text-on-surface-variant">
-            Chính sách MobieX chỉ hỗ trợ gửi yêu cầu đổi trả đối với những đơn hàng đã giao thành công hoặc khách hàng đã
-            xác nhận nhận hàng.
+            {order.return_ineligible_reason ||
+              'Chính sách MobieX chỉ hỗ trợ gửi yêu cầu đổi trả đối với những đơn hàng đã giao thành công hoặc khách hàng đã xác nhận nhận hàng trong thời hạn quy định.'}
           </p>
           <div className="pt-2">
             <Link to="/orders" className="text-primary text-sm font-semibold hover:underline">
@@ -248,23 +278,41 @@ export default function ReturnRequestPage() {
 
           {/* Section 2: Choose Products & Quantities */}
           <section className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-1.5 h-4 bg-primary rounded-full" />
                 <h2 className="font-bold text-on-surface text-base">2. Chọn sản phẩm và số lượng cần đổi trả</h2>
               </div>
-              {returnType === 'refund' && estimatedRefundTotal > 0 && (
-                <div className="text-xs font-semibold text-primary">
-                  Tạm tính hoàn lại: {estimatedRefundTotal.toLocaleString('vi-VN')} đ
-                </div>
-              )}
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = {}
+                    ;(order.items || []).forEach((item) => {
+                      next[item.id] = item.returnable_quantity ?? item.quantity
+                    })
+                    setSelected(next)
+                  }}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  Chọn tất cả khả dụng
+                </button>
+                {returnType === 'refund' && estimatedRefundTotal > 0 && (
+                  <div className="text-xs font-semibold text-primary">
+                    Tạm tính hoàn lại: {estimatedRefundTotal.toLocaleString('vi-VN')} đ
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="divide-y divide-outline-variant/15 border border-outline-variant/20 rounded-xl overflow-hidden bg-surface">
               {(order.items || []).map((item) => {
-                const qty = selected[item.id] ?? 0
+                const maxReturnable = item.returnable_quantity ?? item.quantity
+                const alreadyReturned = Number(item.already_returned_quantity || 0)
+                const qty = Math.min(selected[item.id] ?? 0, maxReturnable)
+                const isExhausted = maxReturnable <= 0
                 return (
-                  <div key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div key={item.id} className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isExhausted ? 'opacity-60' : ''}`}>
                     <div className="flex items-center gap-3 min-w-0">
                       {item.image_path ? (
                         <img
@@ -280,28 +328,32 @@ export default function ReturnRequestPage() {
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-on-surface truncate">{item.product_name}</p>
                         <p className="text-xs text-on-surface-variant">
-                          {item.variant_name || item.sku || 'Mặc định'} · Đơn giá: {Number(item.price || 0).toLocaleString('vi-VN')} đ · Đã mua: {item.quantity}
+                          {item.variant_name || item.sku || 'Mặc định'} · Đơn giá:{' '}
+                          {Number(item.price || 0).toLocaleString('vi-VN')} đ · Đã mua: {item.quantity}
+                          {alreadyReturned > 0 && <> · Đã yêu cầu/trả: {alreadyReturned}</>}
+                          {' '}· <strong className="text-primary">Còn được trả: {maxReturnable}</strong>
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3 self-end sm:self-center">
                       <label htmlFor={`qty-${item.id}`} className="text-xs text-on-surface-variant font-medium">
-                        Số lượng trả:
+                        {isExhausted ? 'Đã trả hết' : 'Số lượng trả:'}
                       </label>
                       <input
                         id={`qty-${item.id}`}
                         type="number"
                         min="0"
-                        max={item.quantity}
+                        max={maxReturnable}
+                        disabled={isExhausted || reviewStep}
                         value={qty}
                         onChange={(e) =>
                           setSelected((old) => ({
                             ...old,
-                            [item.id]: Math.min(item.quantity, Math.max(0, Number(e.target.value))),
+                            [item.id]: Math.min(maxReturnable, Math.max(0, Number(e.target.value) || 0)),
                           }))
                         }
-                        className="w-20 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-sm font-semibold text-center focus:ring-1 focus:ring-primary"
+                        className="w-20 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-sm font-semibold text-center focus:ring-1 focus:ring-primary disabled:opacity-50"
                       />
                     </div>
                   </div>
@@ -464,6 +516,46 @@ export default function ReturnRequestPage() {
             )}
           </section>
 
+          {/* Review Summary Panel before final submission */}
+          {reviewStep && (
+            <section className="rounded-2xl border-2 border-primary/40 bg-primary/5 p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-primary flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-lg">fact_check</span>
+                  Xem lại thông tin yêu cầu trước khi gửi
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setReviewStep(false)}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  Chỉnh sửa lại
+                </button>
+              </div>
+              <div className="text-xs space-y-1.5 text-on-surface">
+                <p>
+                  <strong>Phương án:</strong> {returnType === 'refund' ? 'Trả hàng & Hoàn tiền' : 'Đổi sản phẩm mới'}
+                </p>
+                <p>
+                  <strong>Lý do:</strong> {reason}
+                </p>
+                <p>
+                  <strong>Sản phẩm đã chọn:</strong>{' '}
+                  {selectedLines.map(({ item, quantity }) => `${item.product_name} (SL: ${quantity})`).join(', ')}
+                </p>
+                {returnType === 'refund' && (
+                  <p>
+                    <strong>Tiền hoàn dự kiến:</strong>{' '}
+                    <span className="font-bold text-primary">{estimatedRefundTotal.toLocaleString('vi-VN')} đ</span>
+                  </p>
+                )}
+                <p>
+                  <strong>Ảnh minh chứng đính kèm:</strong> {photos.length} ảnh
+                </p>
+              </div>
+            </section>
+          )}
+
           {/* Policy Note & Action */}
           <div className="rounded-xl bg-surface p-4 text-xs text-on-surface-variant border border-outline-variant/20 space-y-1">
             <p className="font-semibold text-on-surface">Lưu ý khi gửi yêu cầu đổi trả:</p>
@@ -475,15 +567,29 @@ export default function ReturnRequestPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-            <Link to={`/orders/${id}`} className="text-sm font-semibold text-on-surface-variant hover:text-on-surface">
-              Hủy bỏ
-            </Link>
+            {reviewStep ? (
+              <button
+                type="button"
+                onClick={() => setReviewStep(false)}
+                className="text-sm font-semibold text-on-surface-variant hover:text-on-surface"
+              >
+                ← Quay lại chỉnh sửa
+              </button>
+            ) : (
+              <Link to={`/orders/${id}`} className="text-sm font-semibold text-on-surface-variant hover:text-on-surface">
+                Hủy bỏ
+              </Link>
+            )}
             <button
               type="submit"
               disabled={submitting}
               className="rounded-xl bg-primary text-on-primary px-8 py-3 text-sm font-bold shadow hover:opacity-95 disabled:opacity-50 transition-all"
             >
-              {submitting ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu đổi/trả ngay'}
+              {submitting
+                ? 'Đang gửi yêu cầu...'
+                : reviewStep
+                ? 'Xác nhận gửi yêu cầu ngay'
+                : 'Xem lại thông tin trước khi gửi'}
             </button>
           </div>
         </form>

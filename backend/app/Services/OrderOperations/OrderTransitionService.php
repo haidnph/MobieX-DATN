@@ -154,7 +154,17 @@ class OrderTransitionService
 
             $hasOpenReturn = ReturnRequest::query()
                 ->where('order_id', $order->id)
-                ->whereIn('status', ['pending', 'requested', 'approved', 'returning', 'received', 'refunding'])
+                ->whereIn('status', [
+                    'pending',
+                    'requested',
+                    'needs_info',
+                    'approved',
+                    'shipping_back',
+                    'returning',
+                    'received',
+                    'inspecting',
+                    'refunding',
+                ])
                 ->exists();
 
             if ($hasOpenReturn) {

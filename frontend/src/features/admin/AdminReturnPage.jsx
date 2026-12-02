@@ -7,10 +7,12 @@ import { Spinner, Icon } from '../../design-system'
 
 const STATUS = {
   pending: { label: 'Chờ duyệt', color: 'bg-amber-100 text-amber-800 border-amber-200' },
+  needs_info: { label: 'Chờ khách bổ sung', color: 'bg-orange-100 text-orange-800 border-orange-200' },
   approved: { label: 'Đã duyệt — Chờ hàng', color: 'bg-blue-100 text-blue-800 border-blue-200' },
   shipping_back: { label: 'Đang gửi về kho', color: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
   received: { label: 'Kho đã nhận', color: 'bg-cyan-100 text-cyan-800 border-cyan-200' },
   inspecting: { label: 'Đang kiểm tra', color: 'bg-violet-100 text-violet-800 border-violet-200' },
+  refunding: { label: 'Đang hoàn tiền', color: 'bg-teal-100 text-teal-800 border-teal-200' },
   completed: { label: 'Hoàn tất', color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   rejected: { label: 'Từ chối', color: 'bg-red-100 text-red-800 border-red-200' },
   cancelled: { label: 'Đã hủy', color: 'bg-gray-100 text-gray-700 border-gray-200' },
@@ -137,11 +139,24 @@ export default function AdminReturnPage() {
     })
   }
 
+  const handleRequestInfo = () => {
+    if (!actionNote.trim() || actionNote.trim().length < 5) {
+      return showToast('Vui lòng nhập nội dung yêu cầu khách hàng bổ sung (tối thiểu 5 ký tự).', 'warning')
+    }
+    act(EP.ADMIN_RETURN_REQUEST_INFO(selected.id), { admin_note: actionNote.trim() })
+  }
+
   const handleReject = () => {
     if (!actionNote.trim()) {
       return showToast('Vui lòng nhập lý do từ chối yêu cầu đổi trả.', 'warning')
     }
     act(EP.ADMIN_RETURN_REJECT(selected.id), { admin_note: actionNote.trim() })
+  }
+
+  const handleStartRefund = () => {
+    act(EP.ADMIN_RETURN_START_REFUND(selected.id), {
+      admin_note: refundNote.trim() || undefined,
+    })
   }
 
   const handleReceive = () => {
@@ -507,18 +522,18 @@ export default function AdminReturnPage() {
               <div className="border-t border-outline-variant/20 pt-4 space-y-4">
                 <h3 className="text-xs font-bold text-on-surface uppercase tracking-wider">Thao tác xử lý</h3>
 
-                {/* 1. If Pending: Approve or Reject */}
-                {selected.status === 'pending' && (
+                {/* 1. If Pending or Needs Info: Approve, Request Info, or Reject */}
+                {['pending', 'needs_info'].includes(selected.status) && (
                   <div className="p-4 rounded-xl border border-outline-variant/30 bg-surface space-y-3">
                     <div>
                       <label className="block text-xs font-semibold text-on-surface mb-1">
-                        Ghi chú phê duyệt / Hướng dẫn gửi hàng (hoặc Lý do từ chối nếu từ chối):
+                        Ghi chú phê duyệt / Yêu cầu bổ sung thông tin / Lý do từ chối:
                       </label>
                       <textarea
                         value={actionNote}
                         onChange={(e) => setActionNote(e.target.value)}
                         rows={2}
-                        placeholder="Nhập hướng dẫn địa chỉ kho nhận hàng, hoặc ghi chú lý do..."
+                        placeholder="Nhập hướng dẫn địa chỉ kho, nội dung cần bổ sung, hoặc lý do từ chối..."
                         className="w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 text-xs"
                       />
                     </div>
@@ -530,6 +545,15 @@ export default function AdminReturnPage() {
                       >
                         Duyệt yêu cầu (Chấp thuận trả hàng)
                       </button>
+                      {selected.status === 'pending' && (
+                        <button
+                          disabled={busy}
+                          onClick={handleRequestInfo}
+                          className="rounded-xl bg-amber-600 text-white px-4 py-2 text-xs font-bold hover:bg-amber-700 disabled:opacity-50"
+                        >
+                          Yêu cầu bổ sung thông tin
+                        </button>
+                      )}
                       <button
                         disabled={busy}
                         onClick={handleReject}
@@ -564,8 +588,8 @@ export default function AdminReturnPage() {
                   </div>
                 )}
 
-                {/* 3. If Received / Inspecting: Save Inspection & Complete */}
-                {['received', 'inspecting'].includes(selected.status) && (
+                {/* 3. If Received / Inspecting / Refunding: Save Inspection, Start Refund & Complete */}
+                {['received', 'inspecting', 'refunding'].includes(selected.status) && (
                   <div className="space-y-4">
                     {/* Inspection note & save */}
                     <div className="p-4 rounded-xl border border-outline-variant/30 bg-surface space-y-3">
@@ -699,13 +723,25 @@ export default function AdminReturnPage() {
                             />
                           </div>
                         </div>
-                        <button
-                          disabled={busy}
-                          onClick={handleCompleteRefund}
-                          className="rounded-xl bg-primary text-on-primary px-5 py-2.5 text-xs font-bold hover:opacity-95 disabled:opacity-50"
-                        >
-                          Xác nhận hoàn tiền & Hoàn tất
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                          {selected.status !== 'refunding' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={handleStartRefund}
+                              className="rounded-xl border border-primary/40 bg-surface text-primary px-4 py-2.5 text-xs font-bold hover:bg-primary/10 disabled:opacity-50"
+                            >
+                              Chuyển sang Đang hoàn tiền
+                            </button>
+                          )}
+                          <button
+                            disabled={busy}
+                            onClick={handleCompleteRefund}
+                            className="rounded-xl bg-primary text-on-primary px-5 py-2.5 text-xs font-bold hover:opacity-95 disabled:opacity-50"
+                          >
+                            Xác nhận hoàn tiền & Hoàn tất
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

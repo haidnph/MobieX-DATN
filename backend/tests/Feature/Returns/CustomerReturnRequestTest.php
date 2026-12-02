@@ -310,4 +310,59 @@ class CustomerReturnRequestTest extends TestCase
 
         $forbiddenRes->assertStatus(404);
     }
+
+    public function test_order_detail_exposes_auto_populated_returnable_quantities(): void
+    {
+        $ret = ReturnRequest::create([
+            'return_code' => 'RTN-AUTO-POP-01',
+            'order_id' => $this->deliveredOrder->id,
+            'user_id' => $this->customer->id,
+            'status' => 'pending',
+            'reason' => 'Sản phẩm bị lỗi',
+            'return_type' => 'refund',
+            'refund_amount' => 30000000,
+        ]);
+        \App\Models\ReturnItem::create([
+            'return_request_id' => $ret->id,
+            'order_item_id' => $this->orderItem->id,
+            'quantity' => 1,
+            'refund_amount' => 30000000,
+        ]);
+
+        $res = $this->actingAs($this->customer, 'sanctum')
+            ->getJson("/api/orders/{$this->deliveredOrder->id}");
+
+        $res->assertStatus(200)
+            ->assertJsonPath('data.return_eligible', true)
+            ->assertJsonPath('data.total_returnable_quantity', 1)
+            ->assertJsonPath('data.items.0.already_returned_quantity', 1)
+            ->assertJsonPath('data.items.0.returnable_quantity', 1);
+    }
+
+    public function test_customer_can_supplement_info_when_status_is_needs_info(): void
+    {
+        $return = ReturnRequest::create([
+            'return_code' => 'RTN-NEEDS-INFO-01',
+            'order_id' => $this->deliveredOrder->id,
+            'user_id' => $this->customer->id,
+            'status' => 'needs_info',
+            'reason' => 'Lỗi màn hình',
+            'return_type' => 'refund',
+            'admin_note' => 'Vui lòng gửi thêm ảnh số IMEI.',
+        ]);
+
+        $res = $this->actingAs($this->customer, 'sanctum')
+            ->postJson("/api/returns/{$return->id}/supplement", [
+                'customer_note' => 'Đã cập nhật đầy đủ ảnh số IMEI mặt lưng.',
+            ]);
+
+        $res->assertStatus(200)
+            ->assertJsonPath('data.status', 'pending');
+
+        $this->assertDatabaseHas('return_histories', [
+            'return_request_id' => $return->id,
+            'from_status' => 'needs_info',
+            'status' => 'pending',
+        ]);
+    }
 }

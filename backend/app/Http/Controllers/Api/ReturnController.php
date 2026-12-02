@@ -112,8 +112,19 @@ class ReturnController extends Controller
                 ]);
             }
 
-            // Check unreturned available quantity for each item
-            $calculatedRefundTotal = 0;
+            // Check unreturned available quantity & net refundable calculation
+            $netFactor = ((float) $order->subtotal > 0 && (float) $order->discount_amount > 0)
+                ? max(0.0, ((float) $order->subtotal - (float) $order->discount_amount) / (float) $order->subtotal)
+                : 1.0;
+
+            $alreadyRefundedTotal = (float) ReturnRequest::query()
+                ->where('order_id', $order->id)
+                ->where('return_type', 'refund')
+                ->whereNotIn('status', ['rejected', 'cancelled'])
+                ->sum('refund_amount');
+
+            $calculatedRefundTotal = 0.0;
+            $itemNetRefunds = [];
             foreach ($validated['items'] as $line) {
                 $orderItem = $orderItems->get($line['order_item_id']);
 
@@ -130,7 +141,9 @@ class ReturnController extends Controller
                     ]);
                 }
 
-                $calculatedRefundTotal += ((float) $orderItem->price) * (int) $line['quantity'];
+                $lineRefund = round(((float) $orderItem->price) * $netFactor) * (int) $line['quantity'];
+                $itemNetRefunds[$orderItem->id] = $lineRefund;
+                $calculatedRefundTotal += $lineRefund;
             }
 
             // Handle evidence photos upload
@@ -140,7 +153,10 @@ class ReturnController extends Controller
             }
 
             $returnType = $validated['return_type'];
-            $estimatedRefund = ($returnType === 'refund') ? min($calculatedRefundTotal, (float) $order->total_amount) : 0;
+            $remainingOrderRefundCap = max(0.0, (float) $order->total_amount - $alreadyRefundedTotal);
+            $estimatedRefund = ($returnType === 'refund')
+                ? min($calculatedRefundTotal, $remainingOrderRefundCap)
+                : 0.0;
 
             $return = ReturnRequest::create([
                 'return_code' => 'RTN-'.now()->format('ymd').'-'.Str::upper(Str::random(6)),
@@ -161,7 +177,7 @@ class ReturnController extends Controller
 
             foreach ($validated['items'] as $line) {
                 $orderItem = $orderItems->get($line['order_item_id']);
-                $itemRefund = ((float) $orderItem->price) * (int) $line['quantity'];
+                $itemRefund = $itemNetRefunds[$orderItem->id] ?? (((float) $orderItem->price) * (int) $line['quantity']);
 
                 $return->items()->create([
                     'order_item_id' => $line['order_item_id'],
@@ -236,21 +252,84 @@ class ReturnController extends Controller
     }
 
     /**
-     * Khách hàng hủy yêu cầu khi đang ở trạng thái pending.
+     * Khách hàng bổ sung thông tin / hình ảnh minh chứng khi cửa hàng yêu cầu (needs_info -> pending).
+     */
+    public function supplement(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'description' => ['nullable', 'string', 'max:3000'],
+            'customer_note' => ['required', 'string', 'min:3', 'max:1000'],
+            'photos' => ['nullable', 'array', 'max:5'],
+            'photos.*' => ['image', 'max:5120'],
+        ]);
+
+        $return = ReturnRequest::where('user_id', $request->user()->id)->findOrFail($id);
+
+        if ($return->status !== 'needs_info') {
+            throw ValidationException::withMessages([
+                'status' => 'Chỉ có thể bổ sung thông tin khi cửa hàng đang yêu cầu bổ sung (needs_info).',
+            ]);
+        }
+
+        DB::transaction(function () use ($request, $return, $validated): void {
+            $locked = ReturnRequest::whereKey($return->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'needs_info') {
+                throw ValidationException::withMessages([
+                    'status' => 'Trạng thái yêu cầu đã thay đổi. Vui lòng tải lại trang.',
+                ]);
+            }
+
+            $existing = is_array($locked->attachments) ? $locked->attachments : [];
+            foreach ($request->file('photos', []) as $photo) {
+                if (count($existing) >= 8) {
+                    break;
+                }
+                $existing[] = $photo->store('returns', 'public');
+            }
+
+            $update = [
+                'status' => 'pending',
+                'customer_note' => trim($validated['customer_note']),
+                'attachments' => $existing,
+            ];
+            if (! empty($validated['description'])) {
+                $update['description'] = trim($validated['description']);
+            }
+
+            $locked->update($update);
+
+            $locked->histories()->create([
+                'user_id' => $request->user()->id,
+                'from_status' => 'needs_info',
+                'status' => 'pending',
+                'note' => 'Khách hàng đã bổ sung thông tin/hình ảnh: '.trim($validated['customer_note']),
+                'created_at' => now(),
+            ]);
+        });
+
+        return response()->json([
+            'message' => 'Đã gửi thông tin bổ sung thành công.',
+            'data' => $return->fresh()->load(['order', 'items.orderItem', 'histories']),
+        ]);
+    }
+
+    /**
+     * Khách hàng hủy yêu cầu khi đang ở trạng thái chờ duyệt hoặc chờ bổ sung thông tin.
      */
     public function cancel(Request $request, int $id): JsonResponse
     {
         $return = ReturnRequest::where('user_id', $request->user()->id)->findOrFail($id);
 
-        if ($return->status !== 'pending') {
+        if (! in_array($return->status, ['pending', 'needs_info'], true)) {
             throw ValidationException::withMessages([
-                'status' => 'Chỉ có thể hủy yêu cầu khi đang ở trạng thái chờ duyệt.',
+                'status' => 'Chỉ có thể hủy yêu cầu khi đang ở trạng thái chờ duyệt hoặc chờ bổ sung thông tin.',
             ]);
         }
 
         DB::transaction(function () use ($request, $return) {
             $locked = ReturnRequest::whereKey($return->id)->lockForUpdate()->firstOrFail();
-            if ($locked->status !== 'pending') {
+            $fromStatus = $locked->status;
+            if (! in_array($fromStatus, ['pending', 'needs_info'], true)) {
                 throw ValidationException::withMessages([
                     'status' => 'Trạng thái yêu cầu đã thay đổi. Không thể hủy lúc này.',
                 ]);
@@ -263,7 +342,7 @@ class ReturnController extends Controller
 
             $locked->histories()->create([
                 'user_id' => $request->user()->id,
-                'from_status' => 'pending',
+                'from_status' => $fromStatus,
                 'status' => 'cancelled',
                 'note' => 'Khách hàng đã chủ động hủy yêu cầu đổi/trả hàng.',
                 'created_at' => now(),

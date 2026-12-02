@@ -752,6 +752,7 @@ Route::middleware([
     Route::get('/returns/{id}', [ReturnController::class, 'show'])->whereNumber('id')->name('api.returns.show');
     Route::post('/returns', [ReturnController::class, 'store'])->name('api.returns.store');
     Route::patch('/returns/{id}/shipping', [ReturnController::class, 'shippingBack'])->whereNumber('id')->name('api.returns.shipping');
+    Route::post('/returns/{id}/supplement', [ReturnController::class, 'supplement'])->whereNumber('id')->name('api.returns.supplement');
     Route::patch('/returns/{id}/cancel', [ReturnController::class, 'cancel'])->whereNumber('id')->name('api.returns.cancel');
 
     // Online Payments
@@ -1133,9 +1134,11 @@ Route::prefix('admin')
 
             // Admin Return Management (Process)
             Route::patch('/returns/{id}/approve', [AdminReturnController::class, 'approve'])->whereNumber('id')->name('admin.returns.approve');
+            Route::patch('/returns/{id}/request-info', [AdminReturnController::class, 'requestInfo'])->whereNumber('id')->name('admin.returns.request-info');
             Route::patch('/returns/{id}/reject', [AdminReturnController::class, 'reject'])->whereNumber('id')->name('admin.returns.reject');
             Route::patch('/returns/{id}/receive', [AdminReturnController::class, 'receive'])->whereNumber('id')->name('admin.returns.receive');
             Route::patch('/returns/{id}/inspect', [AdminReturnController::class, 'inspect'])->whereNumber('id')->name('admin.returns.inspect');
+            Route::patch('/returns/{id}/start-refund', [AdminReturnController::class, 'startRefund'])->whereNumber('id')->name('admin.returns.start-refund');
             Route::patch('/returns/{id}/complete', [AdminReturnController::class, 'complete'])->whereNumber('id')->name('admin.returns.complete');
         });
 

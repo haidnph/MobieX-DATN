@@ -8,6 +8,7 @@ use App\Models\InventoryTransaction;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\Payment;
+use App\Models\PaymentStatusHistory;
 use App\Models\ReturnRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -87,9 +88,30 @@ class AdminReturnController extends Controller
             $request,
             $id,
             'approved',
-            ['pending'],
+            ['pending', 'needs_info'],
             $note,
             ['approved_at' => now(), 'admin_note' => $note]
+        );
+    }
+
+    /**
+     * Admin yêu cầu khách hàng bổ sung thông tin / minh chứng.
+     */
+    public function requestInfo(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'admin_note' => ['required', 'string', 'min:5', 'max:1000'],
+        ]);
+
+        $note = 'Yêu cầu bổ sung thông tin: '.$validated['admin_note'];
+
+        return $this->transition(
+            $request,
+            $id,
+            'needs_info',
+            ['pending', 'inspecting'],
+            $note,
+            ['admin_note' => $validated['admin_note']]
         );
     }
 
@@ -108,7 +130,7 @@ class AdminReturnController extends Controller
             $request,
             $id,
             'rejected',
-            ['pending', 'approved'],
+            ['pending', 'needs_info', 'approved', 'received', 'inspecting'],
             $note,
             ['rejected_at' => now(), 'admin_note' => $validated['admin_note']]
         );
@@ -192,13 +214,41 @@ class AdminReturnController extends Controller
     }
 
     /**
+     * Đánh dấu yêu cầu trả hàng đã thẩm định xong và đang xử lý hoàn tiền.
+     */
+    public function startRefund(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'admin_note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $return = ReturnRequest::findOrFail($id);
+        if ($return->return_type !== 'refund') {
+            throw ValidationException::withMessages([
+                'return_type' => 'Chỉ yêu cầu hoàn tiền mới chuyển sang trạng thái đang xử lý hoàn tiền.',
+            ]);
+        }
+
+        $note = trim((string) ($validated['admin_note'] ?? '')) ?: 'Đơn hàng đủ điều kiện hoàn tiền, kế toán đang xử lý giao dịch hoàn trả.';
+
+        return $this->transition(
+            $request,
+            $id,
+            'refunding',
+            ['received', 'inspecting'],
+            $note,
+            ['refund_status' => 'processing', 'admin_note' => $note]
+        );
+    }
+
+    /**
      * Hoàn tất yêu cầu đổi trả (Xử lý hoàn tiền hoặc gửi đổi hàng mới).
      */
     public function complete(Request $request, int $id): JsonResponse
     {
         $return = ReturnRequest::with(['order', 'items.orderItem.variant'])->findOrFail($id);
 
-        if (! in_array($return->status, ['inspecting', 'received'], true)) {
+        if (! in_array($return->status, ['inspecting', 'received', 'refunding'], true)) {
             throw ValidationException::withMessages([
                 'status' => 'Chỉ có thể hoàn tất khi yêu cầu đã được nhận hàng và thẩm định.',
             ]);
@@ -270,13 +320,31 @@ class AdminReturnController extends Controller
                 ]);
             }
 
+            $order = Order::query()->whereKey($locked->order_id)->lockForUpdate()->first();
+            $refundAmount = (float) $validated['refund_amount'];
+            $previouslyRefunded = (float) ReturnRequest::query()
+                ->where('order_id', $locked->order_id)
+                ->where('id', '!=', $locked->id)
+                ->where('return_type', 'refund')
+                ->where('refund_status', 'refunded')
+                ->sum('refund_amount');
+
+            if ($order && ($previouslyRefunded + $refundAmount) > ((float) $order->total_amount + 0.01)) {
+                $remainingCap = max(0, (float) $order->total_amount - $previouslyRefunded);
+                throw ValidationException::withMessages([
+                    'refund_amount' => 'Tổng số tiền hoàn vượt quá giá trị đơn hàng (Còn có thể hoàn tối đa: '.number_format($remainingCap, 0, ',', '.').' VND).',
+                ]);
+            }
+
+            $isFullRefund = $order ? (($previouslyRefunded + $refundAmount + 0.01) >= (float) $order->total_amount) : true;
+            $refundScopeLabel = $isFullRefund ? 'Hoàn tiền toàn bộ' : 'Hoàn tiền một phần';
+
             // Restock inventory for items marked restockable
             $this->restockEligibleItems($locked, (int) $request->user()->id);
 
-            $refundAmount = (float) $validated['refund_amount'];
             $refundMethod = $validated['refund_method'];
             $refundTxId = $validated['refund_transaction_id'];
-            $note = 'Đã xác nhận hoàn tiền '.number_format($refundAmount, 0, ',', '.')." VND qua {$refundMethod} (Mã GD: {$refundTxId}).";
+            $note = "{$refundScopeLabel}: Đã xác nhận hoàn tiền ".number_format($refundAmount, 0, ',', '.')." VND qua {$refundMethod} (Mã GD: {$refundTxId}).";
             if (! empty($validated['admin_note'])) {
                 $note .= ' Ghi chú: '.$validated['admin_note'];
             }
@@ -292,18 +360,17 @@ class AdminReturnController extends Controller
                 'admin_note' => $note,
             ]);
 
-            // Synchronize with Order & Payment
-            $order = Order::query()->whereKey($locked->order_id)->lockForUpdate()->first();
             if ($order) {
-                // Update order payment status to refunded
-                $order->update(['payment_status' => 'refunded']);
+                if ($isFullRefund) {
+                    $order->update(['payment_status' => 'refunded']);
+                }
 
                 OrderStatusHistory::create([
                     'order_id' => $order->id,
                     'user_id' => $request->user()->id,
                     'from_status' => $order->status,
                     'status' => $order->status,
-                    'note' => 'Hoàn tiền '.number_format($refundAmount, 0, ',', '.')." VND theo yêu cầu đổi trả {$locked->return_code} (Mã GD: {$refundTxId}).",
+                    'note' => "{$refundScopeLabel} ".number_format($refundAmount, 0, ',', '.')." VND theo yêu cầu đổi trả {$locked->return_code} (Mã GD: {$refundTxId}).",
                     'created_at' => now(),
                 ]);
 
@@ -315,12 +382,28 @@ class AdminReturnController extends Controller
                     ->first();
 
                 if ($payment && ! $payment->refunded_at) {
-                    $payment->update([
-                        'status' => 'refunded',
-                        'refunded_at' => now(),
-                        'refund_transaction_id' => $refundTxId,
-                        'refund_note' => "Hoàn tiền theo yêu cầu đổi trả {$locked->return_code}",
-                        'refund_confirmed_by' => $request->user()->id,
+                    $oldPayStatus = (string) $payment->status;
+                    if ($isFullRefund) {
+                        $payment->update([
+                            'status' => 'refunded',
+                            'refunded_at' => now(),
+                            'refund_transaction_id' => $refundTxId,
+                            'refund_note' => "{$refundScopeLabel} theo yêu cầu đổi trả {$locked->return_code}",
+                            'refund_confirmed_by' => $request->user()->id,
+                        ]);
+                    }
+
+                    PaymentStatusHistory::create([
+                        'payment_id' => $payment->id,
+                        'order_id' => $order->id,
+                        'actor_id' => $request->user()->id,
+                        'from_status' => $oldPayStatus,
+                        'to_status' => $isFullRefund ? 'refunded' : $oldPayStatus,
+                        'verification_mode' => 'return_refund',
+                        'transaction_no' => $refundTxId,
+                        'amount' => $refundAmount,
+                        'note' => "{$refundScopeLabel} cho yêu cầu {$locked->return_code}",
+                        'created_at' => now(),
                     ]);
                 }
             }

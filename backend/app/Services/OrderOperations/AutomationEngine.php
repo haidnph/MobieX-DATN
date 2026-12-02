@@ -310,7 +310,17 @@ class AutomationEngine
      */
     public function runScheduledDeliveryLifecycle(?int $actorId = null): array
     {
-        $activeReturnStatuses = ['pending', 'requested', 'approved', 'returning', 'received', 'refunding'];
+        $activeReturnStatuses = [
+            'pending',
+            'requested',
+            'needs_info',
+            'approved',
+            'shipping_back',
+            'returning',
+            'received',
+            'inspecting',
+            'refunding',
+        ];
         $notified = 0;
         $autoCompleted = 0;
         $skippedDisputed = 0;
