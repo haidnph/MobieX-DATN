@@ -1,20 +1,20 @@
 // src/features/admin/AdminTrashPage.jsx
-// Admin Recycle Bin (Thùng rác) management: view trashed items, restore single/all, force delete permanently.
+// Admin Recycle Bin powered by AdminDataListBlueprint & MobieX Design System.
+// Provides automatic STT, multi-row checkboxes, single/bulk restore & force-delete with FK safety.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
+import { useAuth } from '../../contexts/AuthContext'
+import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
+import { AdminDataListBlueprint } from '../../blueprints'
 import {
-  Button,
-  Input,
   Badge,
+  Button,
   ConfirmModal,
-  Spinner,
   Icon,
 } from '../../design-system'
-import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
-import { useAuth } from '../../contexts/AuthContext'
 
 const TRASH_TYPES = [
   { key: 'products',   label: 'Sản phẩm',     icon: 'inventory_2' },
@@ -34,6 +34,7 @@ export default function AdminTrashPage() {
   const [summary, setSummary] = useState({})
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [selectedIds, setSelectedIds] = useState([])
 
   // Dialog actions
   const [actionLoading, setActionLoading] = useState(false)
@@ -41,8 +42,9 @@ export default function AdminTrashPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [confirmRestoreAll, setConfirmRestoreAll] = useState(false)
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false)
+  const [confirmBulkRestore, setConfirmBulkRestore] = useState(false)
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
 
-  // ── Fetch Summary ──────────────────────────────────────────────────────────
   const fetchSummary = useCallback(async () => {
     try {
       const { data } = await axiosClient.get(EP.ADMIN_TRASH_SUMMARY)
@@ -52,12 +54,12 @@ export default function AdminTrashPage() {
     }
   }, [])
 
-  // ── Fetch Trashed Items ────────────────────────────────────────────────────
   const fetchItems = useCallback(async () => {
     setLoading(true)
     try {
       const { data } = await axiosClient.get(EP.ADMIN_TRASH_LIST(activeType))
       setItems(data.data ?? [])
+      setSelectedIds([])
     } catch (err) {
       const msg = err.response?.data?.message || 'Không thể tải danh sách thùng rác.'
       showToast(msg, 'error')
@@ -71,7 +73,6 @@ export default function AdminTrashPage() {
     fetchSummary()
   }, [fetchItems, fetchSummary])
 
-  // ── Filtered items ─────────────────────────────────────────────────────────
   const filteredItems = useMemo(() => {
     if (!search.trim()) return items
     const q = search.toLowerCase()
@@ -82,7 +83,6 @@ export default function AdminTrashPage() {
     })
   }, [items, search])
 
-  // ── Action: Restore single ─────────────────────────────────────────────────
   const handleRestore = async (item) => {
     setActionLoading(true)
     try {
@@ -98,7 +98,6 @@ export default function AdminTrashPage() {
     }
   }
 
-  // ── Action: Restore All ────────────────────────────────────────────────────
   const handleRestoreAll = async () => {
     setActionLoading(true)
     try {
@@ -114,7 +113,6 @@ export default function AdminTrashPage() {
     }
   }
 
-  // ── Action: Force Delete single ────────────────────────────────────────────
   const handleForceDelete = async (item) => {
     setActionLoading(true)
     try {
@@ -130,7 +128,6 @@ export default function AdminTrashPage() {
     }
   }
 
-  // ── Action: Empty Trash ────────────────────────────────────────────────────
   const handleEmptyTrash = async () => {
     setActionLoading(true)
     try {
@@ -146,245 +143,268 @@ export default function AdminTrashPage() {
     }
   }
 
+  const handleBulkRestore = async () => {
+    if (selectedIds.length === 0) return
+    setActionLoading(true)
+    let ok = 0
+    for (const id of selectedIds) {
+      try {
+        await axiosClient.post(EP.ADMIN_TRASH_RESTORE(activeType, id))
+        ok++
+      } catch {
+        // ignore single failures
+      }
+    }
+    setActionLoading(false)
+    setConfirmBulkRestore(false)
+    setSelectedIds([])
+    showToast(ok > 0 ? `Đã khôi phục ${ok} mục thành công.` : 'Khôi phục thất bại.', ok > 0 ? 'success' : 'error')
+    fetchItems()
+    fetchSummary()
+  }
+
+  const handleBulkForceDelete = async () => {
+    if (selectedIds.length === 0) return
+    setActionLoading(true)
+    let ok = 0
+    let lastErr = ''
+    for (const id of selectedIds) {
+      try {
+        await axiosClient.delete(EP.ADMIN_TRASH_FORCE_DELETE(activeType, id))
+        ok++
+      } catch (err) {
+        lastErr = err.response?.data?.message || lastErr
+      }
+    }
+    setActionLoading(false)
+    setConfirmBulkDelete(false)
+    setSelectedIds([])
+    if (ok > 0) {
+      showToast(`Đã xóa vĩnh viễn ${ok} mục.${lastErr ? ` Một số mục bị chặn: ${lastErr}` : ''}`, ok === selectedIds.length ? 'success' : 'warning')
+    } else {
+      showToast(lastErr || 'Không thể xóa vĩnh viễn các mục đã chọn.', 'error')
+    }
+    fetchItems()
+    fetchSummary()
+  }
+
+  const handleSelectRow = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((k) => k !== id) : [...prev, id]))
+  }
+
+  const handleSelectAll = () => {
+    const visibleIds = filteredItems.map((i) => i.id)
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id))
+    setSelectedIds(allSelected ? [] : visibleIds)
+  }
+
   const currentTypeConfig = TRASH_TYPES.find((t) => t.key === activeType) || TRASH_TYPES[0]
   const currentCount = items.length
 
-  return (
-    <div className="p-6 space-y-6">
-      {/* ── Page Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+  const tabs = TRASH_TYPES.map((type) => ({
+    key: type.key,
+    label: type.label,
+    count: summary[type.key] ?? undefined,
+  }))
+
+  const columns = [
+    {
+      key: 'item',
+      header: 'Mục',
+      render: (item) => {
+        const title = item.name || item.title || item.code || `#${item.id}`
+        return (
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-error-container/20 text-error flex items-center justify-center">
-              <span className="material-symbols-outlined text-2xl">auto_delete</span>
+            <div className="w-9 h-9 rounded-lg bg-surface-container-high flex items-center justify-center shrink-0 text-on-surface-variant">
+              <Icon name={currentTypeConfig.icon} size="sm" />
             </div>
-            <div>
-              <h1 className="text-xl font-bold text-on-surface">Thùng rác hệ thống</h1>
-              <p className="text-xs text-on-surface-variant">
-                Quản lý và khôi phục các dữ liệu đã xóa, hoặc xóa vĩnh viễn để giải phóng bộ nhớ.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Global actions for current tab */}
-        {canManageTrash && currentCount > 0 && (
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setConfirmRestoreAll(true)}
-              className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary-container/20"
-            >
-              <span className="material-symbols-outlined text-base">restore</span>
-              Khôi phục tất cả ({currentCount})
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => setConfirmEmptyTrash(true)}
-              className="gap-1.5 text-xs"
-            >
-              <span className="material-symbols-outlined text-base">delete_forever</span>
-              Dọn sạch thùng rác
-            </Button>
-          </div>
-        )}
-      </div>
-
-      {/* ── Tabs Navigation ── */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-outline-variant/20">
-        {TRASH_TYPES.map((type) => {
-          const isActive = activeType === type.key
-          const count = summary[type.key] ?? 0
-          return (
-            <button
-              key={type.key}
-              type="button"
-              onClick={() => {
-                setActiveType(type.key)
-                setSearch('')
-              }}
-              className={[
-                'flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all shrink-0 cursor-pointer active:scale-95 focus-visible:outline-none',
-                isActive
-                  ? 'bg-primary text-on-primary shadow-sm'
-                  : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface',
-              ].join(' ')}
-            >
-              <span className="material-symbols-outlined text-lg">{type.icon}</span>
-              <span>{type.label}</span>
-              {count > 0 && (
-                <span
-                  className={[
-                    'px-2 py-0.5 rounded-full text-xs font-semibold',
-                    isActive
-                      ? 'bg-on-primary/20 text-on-primary'
-                      : 'bg-error-container text-on-error-container',
-                  ].join(' ')}
-                >
-                  {count}
-                </span>
+            <div className="min-w-0">
+              <div className="font-semibold text-on-surface truncate max-w-xs sm:max-w-md">{title}</div>
+              {item.slug && (
+                <div className="text-xs text-on-surface-variant font-mono truncate max-w-xs">{item.slug}</div>
               )}
-            </button>
-          )
-        })}
-      </div>
-
-      {/* ── Toolbar & Search ── */}
-      <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-4">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="w-full sm:w-80">
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={`Tìm trong thùng rác ${currentTypeConfig.label.toLowerCase()}...`}
-              icon="search"
-              size="sm"
-            />
-          </div>
-          <div className="text-xs text-on-surface-variant flex items-center gap-1.5 self-end sm:self-center">
-            <span className="material-symbols-outlined text-sm">info</span>
-            Mục trong thùng rác sẽ không hiển thị trên giao diện người dùng.
-          </div>
-        </div>
-      </div>
-
-      {/* ── Table Content ── */}
-      <div className="bg-surface-container rounded-2xl border border-outline-variant/20 overflow-hidden">
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3">
-            <Spinner size="lg" />
-            <p className="text-xs text-on-surface-variant">Đang tải dữ liệu thùng rác...</p>
-          </div>
-        ) : filteredItems.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-surface-container-high flex items-center justify-center text-on-surface-variant/40 mb-3">
-              <span className="material-symbols-outlined text-3xl">delete_outline</span>
             </div>
-            <h3 className="text-base font-semibold text-on-surface">Thùng rác trống</h3>
-            <p className="text-xs text-on-surface-variant mt-1 max-w-sm">
-              {search
-                ? 'Không tìm thấy kết quả phù hợp với từ khóa tìm kiếm.'
-                : `Không có ${currentTypeConfig.label.toLowerCase()} nào trong thùng rác.`}
-            </p>
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-surface-container-high/60 text-xs text-on-surface-variant uppercase tracking-wider border-b border-outline-variant/20">
-                <tr>
-                  <th className="px-5 py-3.5">Mục</th>
-                  <th className="px-5 py-3.5">Thông tin chi tiết</th>
-                  <th className="px-5 py-3.5">Thời gian xóa</th>
-                  <th className="px-5 py-3.5 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/10 text-on-surface">
-                {filteredItems.map((item) => {
-                  const title = item.name || item.title || item.code || `#${item.id}`
-                  const deletedDate = item.deleted_at
-                    ? new Date(item.deleted_at).toLocaleString('vi-VN')
-                    : '—'
+        )
+      },
+    },
+    {
+      key: 'details',
+      header: 'Thông tin chi tiết',
+      render: (item) => (
+        <div className="text-xs text-on-surface-variant">
+          {activeType === 'products' && (
+            <div className="space-y-0.5">
+              <div>
+                Loại:{' '}
+                <span className="font-medium text-on-surface">
+                  {item.product_type === 'phone' ? 'Điện thoại' : 'Phụ kiện'}
+                </span>
+              </div>
+              <div>
+                Giá: <span className="font-semibold text-primary">{formatCurrencyVND(item.base_price || 0)}</span>
+              </div>
+            </div>
+          )}
+          {activeType === 'categories' && (
+            <div>{item.parent_id ? `Danh mục con của #${item.parent_id}` : 'Danh mục gốc'}</div>
+          )}
+          {activeType === 'brands' && (
+            <div>
+              Trạng thái: <Badge variant={item.status ? 'success' : 'neutral'}>{item.status ? 'Hiện' : 'Ẩn'}</Badge>
+            </div>
+          )}
+          {activeType === 'banners' && (
+            <div className="space-y-0.5">
+              <div>
+                Vị trí: <span className="font-mono text-on-surface">{item.position}</span>
+              </div>
+              <div>Thứ tự: {item.sort_order ?? 0}</div>
+            </div>
+          )}
+          {activeType === 'coupons' && (
+            <div className="space-y-0.5">
+              <div>Loại: {item.discount_type === 'percent' ? 'Giảm %' : 'Giảm tiền mặt'}</div>
+              <div>
+                Giá trị:{' '}
+                <span className="font-semibold text-primary">
+                  {item.discount_type === 'percent'
+                    ? `${item.discount_value}%`
+                    : formatCurrencyVND(item.discount_value)}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'deleted_at',
+      header: 'Thời gian xóa',
+      render: (item) => (
+        <div className="flex items-center gap-1.5 text-xs text-on-surface-variant whitespace-nowrap">
+          <Icon name="delete" size="xs" className="text-error/70" />
+          <span>{item.deleted_at ? new Date(item.deleted_at).toLocaleString('vi-VN') : '—'}</span>
+        </div>
+      ),
+    },
+    ...(canManageTrash
+      ? [
+          {
+            key: 'actions',
+            header: 'Thao tác',
+            align: 'right',
+            render: (item) => {
+              const title = item.name || item.title || item.code || `#${item.id}`
+              return (
+                <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-primary hover:bg-primary-container/30 text-xs px-2.5"
+                    leftIcon="restore"
+                    onClick={() => setRestoreTarget(item)}
+                    aria-label={`Khôi phục ${title}`}
+                  >
+                    Khôi phục
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-error hover:bg-error-container/30 text-xs px-2.5"
+                    leftIcon="delete_forever"
+                    onClick={() => setDeleteTarget(item)}
+                    aria-label={`Xóa vĩnh viễn ${title}`}
+                  >
+                    Xóa vĩnh viễn
+                  </Button>
+                </div>
+              )
+            },
+          },
+        ]
+      : []),
+  ]
 
-                  return (
-                    <tr key={item.id} className="hover:bg-surface-container-high/40 transition-colors">
-                      {/* Name / Title */}
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-lg bg-surface-container-high flex items-center justify-center shrink-0 text-on-surface-variant">
-                            <span className="material-symbols-outlined text-xl">
-                              {currentTypeConfig.icon}
-                            </span>
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-on-surface truncate max-w-xs sm:max-w-md">
-                              {title}
-                            </div>
-                            {item.slug && (
-                              <div className="text-xs text-on-surface-variant font-mono truncate max-w-xs">
-                                {item.slug}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </td>
+  return (
+    <>
+      <AdminDataListBlueprint
+        title="Thùng rác hệ thống"
+        subtitle="Quản lý và khôi phục dữ liệu đã xóa mềm hoặc xóa vĩnh viễn an toàn."
+        breadcrumbItems={[
+          { label: 'Admin', to: '/admin' },
+          { label: 'Thùng rác' },
+        ]}
+        primaryAction={
+          canManageTrash && currentCount > 0 ? (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon="restore"
+                onClick={() => setConfirmRestoreAll(true)}
+              >
+                Khôi phục tất cả ({currentCount})
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                leftIcon="delete_forever"
+                onClick={() => setConfirmEmptyTrash(true)}
+              >
+                Dọn sạch thùng rác
+              </Button>
+            </div>
+          ) : null
+        }
+        tabs={tabs}
+        activeTab={activeType}
+        onTabChange={(nextType) => {
+          setActiveType(nextType)
+          setSearch('')
+          setSelectedIds([])
+        }}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={`Tìm trong thùng rác ${currentTypeConfig.label.toLowerCase()}...`}
+        selectable={canManageTrash}
+        selectedKeys={selectedIds}
+        selectedCount={selectedIds.length}
+        onSelectRow={handleSelectRow}
+        onSelectAll={handleSelectAll}
+        onClearSelection={() => setSelectedIds([])}
+        bulkActions={
+          canManageTrash ? (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon="restore"
+                onClick={() => setConfirmBulkRestore(true)}
+              >
+                Khôi phục ({selectedIds.length})
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                leftIcon="delete_forever"
+                onClick={() => setConfirmBulkDelete(true)}
+              >
+                Xóa vĩnh viễn ({selectedIds.length})
+              </Button>
+            </>
+          ) : null
+        }
+        columns={columns}
+        data={filteredItems}
+        keyField="id"
+        loading={loading}
+        emptyMessage={`Không có ${currentTypeConfig.label.toLowerCase()} nào trong thùng rác.`}
+      />
 
-                      {/* Details depending on type */}
-                      <td className="px-5 py-4 text-xs text-on-surface-variant">
-                        {activeType === 'products' && (
-                          <div className="space-y-0.5">
-                            <div>Loại: <span className="font-medium text-on-surface">{item.product_type === 'phone' ? 'Điện thoại' : 'Phụ kiện'}</span></div>
-                            <div>Giá: <span className="font-semibold text-primary">{formatCurrencyVND(item.base_price || 0)}</span></div>
-                          </div>
-                        )}
-                        {activeType === 'categories' && (
-                          <div>
-                            {item.parent_id ? `Danh mục con của #${item.parent_id}` : 'Danh mục gốc'}
-                          </div>
-                        )}
-                        {activeType === 'brands' && (
-                          <div>
-                            Trạng thái: <Badge variant={item.status ? 'success' : 'neutral'}>{item.status ? 'Hiện' : 'Ẩn'}</Badge>
-                          </div>
-                        )}
-                        {activeType === 'banners' && (
-                          <div className="space-y-0.5">
-                            <div>Vị trí: <span className="font-mono text-on-surface">{item.position}</span></div>
-                            <div>Thứ tự: {item.sort_order ?? 0}</div>
-                          </div>
-                        )}
-                        {activeType === 'coupons' && (
-                          <div className="space-y-0.5">
-                            <div>Loại: {item.discount_type === 'percent' ? 'Giảm %' : 'Giảm tiền mặt'}</div>
-                            <div>Giá trị: <span className="font-semibold text-primary">{item.discount_type === 'percent' ? `${item.discount_value}%` : formatCurrencyVND(item.discount_value)}</span></div>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Deleted Date */}
-                      <td className="px-5 py-4 text-xs text-on-surface-variant whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <span className="material-symbols-outlined text-sm text-error/70">delete</span>
-                          <span>{deletedDate}</span>
-                        </div>
-                      </td>
-
-                      {/* Actions */}
-                      <td className="px-5 py-4 text-right whitespace-nowrap">
-                        {canManageTrash && <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setRestoreTarget(item)}
-                            title="Khôi phục lại mục này"
-                            aria-label={`Khôi phục ${title}`}
-                            className="p-1.5 rounded-lg text-primary hover:bg-primary-container/30 transition-all cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none flex items-center gap-1 text-xs font-medium px-2.5"
-                          >
-                            <span className="material-symbols-outlined text-base">restore</span>
-                            <span>Khôi phục</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(item)}
-                            title="Xóa vĩnh viễn không thể khôi phục"
-                            aria-label={`Xóa vĩnh viễn ${title}`}
-                            className="p-1.5 rounded-lg text-error hover:bg-error-container/30 transition-all cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-error focus-visible:outline-none flex items-center gap-1 text-xs font-medium px-2.5"
-                          >
-                            <span className="material-symbols-outlined text-base">delete_forever</span>
-                            <span>Xóa vĩnh viễn</span>
-                          </button>
-                        </div>}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* ── Dialog: Confirm Restore Single ── */}
+      {/* Confirm Restore Single */}
       <ConfirmModal
         open={Boolean(restoreTarget)}
         title="Khôi phục mục này?"
@@ -397,7 +417,7 @@ export default function AdminTrashPage() {
         onClose={() => setRestoreTarget(null)}
       />
 
-      {/* ── Dialog: Confirm Force Delete Single ── */}
+      {/* Confirm Force Delete Single */}
       <ConfirmModal
         open={Boolean(deleteTarget)}
         title="Xóa vĩnh viễn?"
@@ -410,7 +430,7 @@ export default function AdminTrashPage() {
         onClose={() => setDeleteTarget(null)}
       />
 
-      {/* ── Dialog: Confirm Restore All ── */}
+      {/* Confirm Restore All */}
       <ConfirmModal
         open={confirmRestoreAll}
         title={`Khôi phục toàn bộ ${currentTypeConfig.label.toLowerCase()}?`}
@@ -423,11 +443,11 @@ export default function AdminTrashPage() {
         onClose={() => setConfirmRestoreAll(false)}
       />
 
-      {/* ── Dialog: Confirm Empty Trash ── */}
+      {/* Confirm Empty Trash */}
       <ConfirmModal
         open={confirmEmptyTrash}
         title={`Dọn sạch thùng rác ${currentTypeConfig.label.toLowerCase()}?`}
-        message={`NGUY HIỂM: Tất cả ${currentCount} ${currentTypeConfig.label.toLowerCase()} trong thùng rác sẽ bị xóa hoàn toàn khỏi cơ sở dữ liệu. Hành động này không thể hoàn tác!`}
+        message={`NGUY HIỂM: Tất cả ${currentCount} ${currentTypeConfig.label.toLowerCase()} trong thùng rác sẽ bị xóa hoàn toàn khỏi cơ sở dữ liệu.`}
         confirmText="Dọn sạch thùng rác"
         cancelText="Hủy"
         variant="danger"
@@ -435,6 +455,32 @@ export default function AdminTrashPage() {
         onConfirm={handleEmptyTrash}
         onClose={() => setConfirmEmptyTrash(false)}
       />
-    </div>
+
+      {/* Confirm Bulk Restore */}
+      <ConfirmModal
+        open={confirmBulkRestore}
+        title={`Khôi phục ${selectedIds.length} mục đã chọn?`}
+        message={`Hệ thống sẽ khôi phục ${selectedIds.length} ${currentTypeConfig.label.toLowerCase()} trở lại danh sách hoạt động.`}
+        confirmText="Khôi phục đã chọn"
+        cancelText="Hủy"
+        variant="primary"
+        loading={actionLoading}
+        onConfirm={handleBulkRestore}
+        onClose={() => setConfirmBulkRestore(false)}
+      />
+
+      {/* Confirm Bulk Force Delete */}
+      <ConfirmModal
+        open={confirmBulkDelete}
+        title={`Xóa vĩnh viễn ${selectedIds.length} mục đã chọn?`}
+        message={`NGUY HIỂM: ${selectedIds.length} mục sẽ bị xóa vĩnh viễn (các mục đang có ràng buộc đơn hàng/sản phẩm sẽ được bảo vệ tự động).`}
+        confirmText="Xóa vĩnh viễn"
+        cancelText="Hủy"
+        variant="danger"
+        loading={actionLoading}
+        onConfirm={handleBulkForceDelete}
+        onClose={() => setConfirmBulkDelete(false)}
+      />
+    </>
   )
 }

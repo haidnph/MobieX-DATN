@@ -87,6 +87,8 @@ export default function AdminDataListBlueprint({
   sortKey,
   sortOrder = 'asc',
   onSort,
+  showRowIndex = true,
+  pageSize = 15,
   currentPage = 1,
   lastPage = 1,
   total,
@@ -256,6 +258,8 @@ export default function AdminDataListBlueprint({
         selectedKeys={selectedKeys}
         onSelectRow={onSelectRow}
         onSelectAll={onSelectAll}
+        showRowIndex={showRowIndex}
+        pageSize={pageSize}
         sortKey={sortKey}
         sortOrder={sortOrder}
         onSort={onSort}

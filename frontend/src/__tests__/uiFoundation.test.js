@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import { TOKENS } from '../design-system/tokens'
 import * as DesignSystem from '../design-system'
+import { computeRowStt } from '../design-system/DataTable'
 import * as Blueprints from '../blueprints'
 
 describe('MobieX UI Foundation — Design Tokens', () => {
@@ -156,5 +157,12 @@ describe('MobieX UI Foundation — Template-First Governance Rules', () => {
       expect(tab.to).toMatch(/^\/shipper/)
       expect(tab.label.length).toBeGreaterThan(0)
     })
+  })
+
+  it('computes sequential STT row indices across paginated admin data tables', () => {
+    expect(computeRowStt(1, 15, 0)).toBe(1)
+    expect(computeRowStt(1, 15, 14)).toBe(15)
+    expect(computeRowStt(2, 15, 0)).toBe(16)
+    expect(computeRowStt(3, 20, 4)).toBe(45)
   })
 })

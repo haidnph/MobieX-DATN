@@ -1100,6 +1100,7 @@ export default function AdminUserPage() {
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-outline-variant/20 bg-surface-container-high/50 text-xs font-semibold text-outline uppercase tracking-wider">
+                      <th className="py-3.5 px-3 text-center w-14">STT</th>
                       <th className="py-3.5 px-4">Tài khoản</th>
                       <th className="py-3.5 px-4">Thông tin liên hệ</th>
                       <th className="py-3.5 px-4">Vai trò (Roles)</th>
@@ -1109,17 +1110,21 @@ export default function AdminUserPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-outline-variant/10 text-on-surface-variant">
-                    {users.map((u) => {
+                    {users.map((u, idx) => {
                       const isActive = Boolean(u.is_active)
                       const isCurrentAuth = Number(u.id) === Number(currentAuthUser?.id)
                       const canManageAccount = canManageUserAccount(currentAuthUser, u)
                       const userRoles = u.roles || []
+                      const stt = (page - 1) * 15 + idx + 1
 
                       return (
                         <tr
                           key={u.id}
                           className="hover:bg-surface-container-high/30 transition-colors group"
                         >
+                          <td className="py-3.5 px-3 text-center font-mono text-xs text-outline">
+                            {stt}
+                          </td>
                           {/* User info */}
                           <td className="py-3.5 px-4">
                             <div className="flex items-center gap-3">

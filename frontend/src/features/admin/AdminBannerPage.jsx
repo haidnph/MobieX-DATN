@@ -1,22 +1,21 @@
 // src/features/admin/AdminBannerPage.jsx
-// Enterprise banner list management interface with search, filters, preview, and dedicated page workflows.
+// Enterprise banner list management powered by AdminDataListBlueprint & MobieX Design System.
+// Includes automatic STT, multi-row checkbox selection, bulk move-to-trash, CTR metrics, and responsive preview.
 
-import { useEffect, useState, useCallback } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { formatDate } from '../../utils/formatDate'
 import { resolveImageUrl } from '../../utils/resolveImageUrl'
 import { useToast } from '../../contexts/ToastContext'
+import { AdminDataListBlueprint } from '../../blueprints'
 import {
-  Button,
-  Input,
-  Select,
   Badge,
-  Modal,
+  Button,
   ConfirmModal,
-  Spinner,
   Icon,
+  Modal,
 } from '../../design-system'
 
 function BannerThumbnail({ banner, onPreview }) {
@@ -34,7 +33,7 @@ function BannerThumbnail({ banner, onPreview }) {
           onPreview(banner)
         }
       }}
-      className="w-36 h-20 rounded-xl overflow-hidden bg-surface-container-low border border-outline-variant/30 flex items-center justify-center cursor-pointer relative group/img"
+      className="w-32 h-18 rounded-xl overflow-hidden bg-surface-container-low border border-outline-variant/30 flex items-center justify-center cursor-pointer relative group/img shrink-0"
     >
       {previewUrl && !imgFailed ? (
         <img
@@ -44,14 +43,21 @@ function BannerThumbnail({ banner, onPreview }) {
           className="w-full h-full object-cover group-hover/img:scale-105 transition-transform"
         />
       ) : (
-        <span className="material-symbols-outlined text-outline text-2xl">image</span>
+        <Icon name="image" size="md" className="text-outline" />
       )}
       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-white">
-        <span className="material-symbols-outlined text-lg">visibility</span>
+        <Icon name="visibility" size="sm" />
       </div>
     </div>
   )
 }
+
+const STATUS_TABS = [
+  { key: '', label: 'Tất cả' },
+  { key: 'published', label: 'Đang xuất bản' },
+  { key: 'draft', label: 'Bản nháp' },
+  { key: 'inactive', label: 'Tạm ngừng' },
+]
 
 export default function AdminBannerPage() {
   const navigate = useNavigate()
@@ -66,46 +72,52 @@ export default function AdminBannerPage() {
     perPage: 15,
   })
 
-  // Filters
+  // Filters & Selection
   const [search, setSearch] = useState('')
   const [positionFilter, setPositionFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [selectedIds, setSelectedIds] = useState([])
 
-  // Delete target
+  // Delete / Bulk Delete targets
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
   // Preview target modal
   const [previewBanner, setPreviewBanner] = useState(null)
   const [previewDevice, setPreviewDevice] = useState('desktop')
 
-  const fetchBanners = useCallback((page = 1) => {
-    setLoading(true)
-    const params = { page, per_page: 15 }
-    if (search.trim()) params.search = search.trim()
-    if (positionFilter) params.position = positionFilter
-    if (statusFilter) params.status = statusFilter
+  const fetchBanners = useCallback(
+    (page = 1) => {
+      setLoading(true)
+      const params = { page, per_page: 15 }
+      if (search.trim()) params.search = search.trim()
+      if (positionFilter) params.position = positionFilter
+      if (statusFilter) params.status = statusFilter
 
-    axiosClient
-      .get(EP.ADMIN_BANNERS, { params })
-      .then(({ data }) => {
-        if (data.data && Array.isArray(data.data)) {
-          setBanners(data.data)
-          setPagination({
-            currentPage: data.current_page || 1,
-            lastPage: data.last_page || 1,
-            total: data.total || data.data.length,
-            perPage: data.per_page || 15,
-          })
-        } else {
-          const list = Array.isArray(data) ? data : []
-          setBanners(list)
-          setPagination({ currentPage: 1, lastPage: 1, total: list.length, perPage: 15 })
-        }
-      })
-      .catch((err) => showToast(err.message || 'Không thể tải danh sách banner', 'error'))
-      .finally(() => setLoading(false))
-  }, [search, positionFilter, statusFilter, showToast])
+      axiosClient
+        .get(EP.ADMIN_BANNERS, { params })
+        .then(({ data }) => {
+          if (data.data && Array.isArray(data.data)) {
+            setBanners(data.data)
+            setPagination({
+              currentPage: data.current_page || 1,
+              lastPage: data.last_page || 1,
+              total: data.total || data.data.length,
+              perPage: data.per_page || 15,
+            })
+          } else {
+            const list = Array.isArray(data) ? data : []
+            setBanners(list)
+            setPagination({ currentPage: 1, lastPage: 1, total: list.length, perPage: 15 })
+          }
+          setSelectedIds([])
+        })
+        .catch((err) => showToast(err.message || 'Không thể tải danh sách banner', 'error'))
+        .finally(() => setLoading(false))
+    },
+    [search, positionFilter, statusFilter, showToast],
+  )
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -129,6 +141,39 @@ export default function AdminBannerPage() {
     }
   }
 
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return
+    setDeleting(true)
+    let successCount = 0
+    for (const id of selectedIds) {
+      try {
+        await axiosClient.delete(EP.ADMIN_BANNER_DETAIL(id))
+        successCount++
+      } catch {
+        // continue remaining
+      }
+    }
+    setDeleting(false)
+    setConfirmBulkDelete(false)
+    setSelectedIds([])
+    if (successCount > 0) {
+      showToast(`Đã chuyển ${successCount} banner vào thùng rác.`, 'success')
+    } else {
+      showToast('Không thể xóa các banner đã chọn.', 'error')
+    }
+    fetchBanners(pagination.currentPage)
+  }
+
+  const handleSelectRow = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((k) => k !== id) : [...prev, id]))
+  }
+
+  const handleSelectAll = () => {
+    const pageIds = banners.map((b) => b.id)
+    const allChecked = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id))
+    setSelectedIds(allChecked ? [] : pageIds)
+  }
+
   const renderStatusBadge = (banner) => {
     const status = banner.status || (banner.is_active ? 'published' : 'inactive')
     if (status === 'published' && banner.is_active) {
@@ -146,56 +191,163 @@ export default function AdminBannerPage() {
     }
     return (
       <div className="text-xs space-y-0.5">
-        {banner.start_at && (
-          <div className="text-on-surface">Từ: {formatDate(banner.start_at)}</div>
-        )}
-        {banner.end_at && (
-          <div className="text-on-surface-variant">Đến: {formatDate(banner.end_at)}</div>
-        )}
+        {banner.start_at && <div className="text-on-surface">Từ: {formatDate(banner.start_at)}</div>}
+        {banner.end_at && <div className="text-on-surface-variant">Đến: {formatDate(banner.end_at)}</div>}
       </div>
     )
   }
 
+  const activeFilters = useMemo(() => {
+    const list = []
+    if (positionFilter) {
+      list.push({
+        key: 'position',
+        label: `Vị trí: ${positionFilter}`,
+        onRemove: () => setPositionFilter(''),
+      })
+    }
+    return list
+  }, [positionFilter])
+
+  const columns = [
+    {
+      key: 'sort_order',
+      header: 'Thứ tự',
+      align: 'center',
+      render: (b) => <span className="font-mono text-xs font-bold text-on-surface-variant">#{b.sort_order ?? 0}</span>,
+    },
+    {
+      key: 'preview',
+      header: 'Ảnh xem trước',
+      render: (b) => <BannerThumbnail banner={b} onPreview={setPreviewBanner} />,
+    },
+    {
+      key: 'title',
+      header: 'Tiêu đề & Hiệu suất',
+      render: (b) => {
+        const impressions = Number(b.impressions_count ?? 0)
+        const clicks = Number(b.clicks_count ?? 0)
+        const ctr = impressions > 0 ? `${((clicks / impressions) * 100).toFixed(1)}%` : '0%'
+        return (
+          <div className="min-w-0 max-w-xs">
+            <div className="font-bold text-on-surface line-clamp-1">{b.title}</div>
+            {b.name && b.name !== b.title && (
+              <div className="text-xs text-on-surface-variant mt-0.5 line-clamp-1">Quản trị: {b.name}</div>
+            )}
+            {b.target_url && (
+              <div className="text-[11px] text-outline font-mono mt-1 flex items-center gap-1 line-clamp-1">
+                <Icon name="link" size="xs" />
+                {b.target_url}
+              </div>
+            )}
+            <div className="flex items-center gap-3 mt-1.5 text-[11px] text-on-surface-variant">
+              <span>
+                Hiển thị: <strong className="text-on-surface">{impressions.toLocaleString('vi-VN')}</strong>
+              </span>
+              <span>
+                Nhấp: <strong className="text-primary">{clicks.toLocaleString('vi-VN')}</strong>
+              </span>
+              <span>
+                CTR: <strong>{ctr}</strong>
+              </span>
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      key: 'position',
+      header: 'Vị trí',
+      render: (b) => (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-high text-xs font-medium text-on-surface whitespace-nowrap">
+          <Icon name="view_carousel" size="xs" className="text-primary" />
+          {b.position === 'home' ? 'Trang chủ' : b.position}
+        </span>
+      ),
+    },
+    {
+      key: 'schedule',
+      header: 'Lịch hiển thị',
+      render: (b) => renderSchedule(b),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      align: 'center',
+      render: (b) => renderStatusBadge(b),
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      render: (b) => (
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="p-1.5"
+            title="Xem trước"
+            onClick={() => setPreviewBanner(b)}
+          >
+            <Icon name="visibility" size="xs" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="p-1.5"
+            title="Chỉnh sửa"
+            onClick={() => navigate(`/admin/banners/${b.id}/edit`)}
+          >
+            <Icon name="edit" size="xs" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="p-1.5 text-error hover:bg-error/15"
+            title="Xóa vào thùng rác"
+            onClick={() => setDeleteTarget(b)}
+          >
+            <Icon name="delete" size="xs" />
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Page Title & Add Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-on-surface">Quản lý Banner quảng cáo</h1>
-          <p className="text-sm text-on-surface-variant">
-            Điều chỉnh hình ảnh hero slider, banner phụ và các chiến dịch quảng cáo ngoài storefront.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button as={Link} to="/admin/homepage" variant="outline" className="whitespace-nowrap">
-            <span className="material-symbols-outlined text-base">view_quilt</span>
-            Quản lý Trang chủ
-          </Button>
-          <Button variant="primary" onClick={() => navigate('/admin/banners/create')} className="whitespace-nowrap">
-            <span className="material-symbols-outlined text-base">add</span>
-            Thêm banner mới
-          </Button>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-4 flex flex-col md:flex-row items-center justify-between gap-4">
-        {/* Search Input */}
-        <div className="relative w-full md:w-80">
-          <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-outline text-lg pointer-events-none">
-            search
-          </span>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm theo tiêu đề hoặc tên..."
-            className="w-full bg-surface-container-low text-on-surface rounded-xl pl-10 pr-4 py-2 text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-        </div>
-
-        {/* Filter Dropdowns */}
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+    <>
+      <AdminDataListBlueprint
+        title="Quản lý Banner quảng cáo"
+        subtitle="Điều chỉnh hình ảnh hero slider, banner phụ và theo dõi tỷ lệ nhấp (CTR) ngoài storefront."
+        breadcrumbItems={[
+          { label: 'Admin', to: '/admin' },
+          { label: 'Banner' },
+        ]}
+        primaryAction={
+          <div className="flex items-center gap-2">
+            <Button as={Link} to="/admin/homepage" variant="outline" size="sm" leftIcon="view_quilt">
+              Trang chủ CMS
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon="add"
+              onClick={() => navigate('/admin/banners/create')}
+            >
+              Thêm banner mới
+            </Button>
+          </div>
+        }
+        tabs={STATUS_TABS}
+        activeTab={statusFilter}
+        onTabChange={setStatusFilter}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Tìm theo tiêu đề hoặc tên..."
+        filterControls={
           <select
             value={positionFilter}
             onChange={(e) => setPositionFilter(e.target.value)}
@@ -206,167 +358,40 @@ export default function AdminBannerPage() {
             <option value="catalog">Trang danh mục</option>
             <option value="sidebar">Thanh bên</option>
           </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-xs border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary"
+        }
+        activeFilters={activeFilters}
+        onClearFilters={() => {
+          setSearch('')
+          setPositionFilter('')
+          setStatusFilter('')
+        }}
+        selectable
+        selectedKeys={selectedIds}
+        selectedCount={selectedIds.length}
+        onSelectRow={handleSelectRow}
+        onSelectAll={handleSelectAll}
+        onClearSelection={() => setSelectedIds([])}
+        bulkActions={
+          <Button
+            variant="danger"
+            size="sm"
+            leftIcon="delete"
+            onClick={() => setConfirmBulkDelete(true)}
           >
-            <option value="">Tất cả trạng thái</option>
-            <option value="published">Đang xuất bản</option>
-            <option value="draft">Bản nháp</option>
-            <option value="inactive">Tạm ngừng</option>
-          </select>
-
-          {(search || positionFilter || statusFilter) && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('')
-                setPositionFilter('')
-                setStatusFilter('')
-              }}
-              className="text-xs text-primary hover:underline font-semibold cursor-pointer px-2"
-            >
-              Đặt lại
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Table */}
-      <div className="bg-surface-container rounded-2xl border border-outline-variant/20 overflow-hidden shadow-xs">
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-24 gap-3">
-            <Spinner size="lg" />
-            <span className="text-sm text-on-surface-variant font-medium">Đang tải danh sách banner...</span>
-          </div>
-        ) : banners.length === 0 ? (
-          <div className="text-center py-20 px-4 space-y-3">
-            <span className="material-symbols-outlined text-5xl text-outline">photo_library</span>
-            <p className="text-base font-semibold text-on-surface">Không tìm thấy banner nào</p>
-            <p className="text-sm text-on-surface-variant max-w-sm mx-auto">
-              Chưa có banner nào phù hợp với bộ lọc hoặc hệ thống chưa có dữ liệu banner.
-            </p>
-            <Button variant="primary" onClick={() => navigate('/admin/banners/create')}>
-              Tạo banner đầu tiên
-            </Button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-outline-variant/20 bg-surface-container-high/40 text-xs font-semibold text-on-surface-variant uppercase tracking-wider">
-                  <th className="py-3.5 px-4 w-16 text-center">Thứ tự</th>
-                  <th className="py-3.5 px-4 w-44">Ảnh xem trước</th>
-                  <th className="py-3.5 px-4">Tiêu đề & Chiến dịch</th>
-                  <th className="py-3.5 px-4 w-32">Vị trí</th>
-                  <th className="py-3.5 px-4 w-40">Lịch hiển thị</th>
-                  <th className="py-3.5 px-4 w-32 text-center">Trạng thái</th>
-                  <th className="py-3.5 px-4 w-36 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/10 text-sm">
-                {banners.map((b) => (
-                    <tr
-                      key={b.id}
-                      className="hover:bg-surface-container-high/40 transition-colors group"
-                    >
-                      {/* Sort Order */}
-                      <td className="py-4 px-4 text-center font-mono text-xs font-bold text-on-surface-variant">
-                        #{b.sort_order ?? 0}
-                      </td>
-
-                      {/* Thumbnail */}
-                      <td className="py-4 px-4">
-                        <BannerThumbnail banner={b} onPreview={setPreviewBanner} />
-                      </td>
-
-                      {/* Title & Campaign Name */}
-                      <td className="py-4 px-4">
-                        <div className="font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-1">
-                          {b.title}
-                        </div>
-                        {b.name && b.name !== b.title && (
-                          <div className="text-xs text-on-surface-variant mt-0.5 line-clamp-1">
-                            Quản trị: {b.name}
-                          </div>
-                        )}
-                        {b.target_url && (
-                          <div className="text-[11px] text-outline font-mono mt-1 flex items-center gap-1 line-clamp-1">
-                            <span className="material-symbols-outlined text-xs">link</span>
-                            {b.target_url}
-                          </div>
-                        )}
-                        <div className="flex items-center gap-3 mt-1.5 text-[11px] text-on-surface-variant">
-                          <span>Hiển thị: <strong className="text-on-surface">{Number(b.impressions_count ?? 0).toLocaleString('vi-VN')}</strong></span>
-                          <span>Nhấp: <strong className="text-primary">{Number(b.clicks_count ?? 0).toLocaleString('vi-VN')}</strong></span>
-                          <span>
-                            CTR:{' '}
-                            <strong>
-                              {Number(b.impressions_count ?? 0) > 0
-                                ? `${((Number(b.clicks_count ?? 0) / Number(b.impressions_count)) * 100).toFixed(1)}%`
-                                : '0%'}
-                            </strong>
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Position */}
-                      <td className="py-4 px-4">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-high text-xs font-medium text-on-surface whitespace-nowrap">
-                          <span className="material-symbols-outlined text-sm text-primary">view_carousel</span>
-                          {b.position === 'home' ? 'Trang chủ' : b.position}
-                        </span>
-                      </td>
-
-                      {/* Schedule */}
-                      <td className="py-4 px-4">
-                        {renderSchedule(b)}
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-4 px-4 text-center">
-                        {renderStatusBadge(b)}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-4 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            title="Xem trước"
-                            onClick={() => setPreviewBanner(b)}
-                            className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-container-high cursor-pointer transition-all"
-                          >
-                            <span className="material-symbols-outlined text-lg">visibility</span>
-                          </button>
-                          <button
-                            type="button"
-                            title="Chỉnh sửa"
-                            onClick={() => navigate(`/admin/banners/${b.id}/edit`)}
-                            className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-container-high cursor-pointer transition-all"
-                          >
-                            <span className="material-symbols-outlined text-lg">edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            title="Xóa vào thùng rác"
-                            onClick={() => setDeleteTarget(b)}
-                            className="p-1.5 rounded-lg text-error hover:bg-error-container/20 cursor-pointer transition-all"
-                          >
-                            <span className="material-symbols-outlined text-lg">delete</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+            Chuyển vào thùng rác ({selectedIds.length})
+          </Button>
+        }
+        columns={columns}
+        data={banners}
+        keyField="id"
+        loading={loading}
+        currentPage={pagination.currentPage}
+        lastPage={pagination.lastPage}
+        total={pagination.total}
+        pageSize={pagination.perPage}
+        onPageChange={(page) => fetchBanners(page)}
+        emptyMessage="Không tìm thấy banner nào phù hợp."
+      />
 
       {/* Preview Modal */}
       {previewBanner && (
@@ -382,24 +407,22 @@ export default function AdminBannerPage() {
                 Chế độ hiển thị mô phỏng thiết bị thực tế
               </span>
               <div className="flex items-center gap-1 bg-surface-container-low p-1 rounded-xl border border-outline-variant/30">
-                <button
+                <Button
                   type="button"
+                  size="sm"
+                  variant={previewDevice === 'desktop' ? 'primary' : 'ghost'}
                   onClick={() => setPreviewDevice('desktop')}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
-                    previewDevice === 'desktop' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'
-                  }`}
                 >
                   Desktop
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  size="sm"
+                  variant={previewDevice === 'mobile' ? 'primary' : 'ghost'}
                   onClick={() => setPreviewDevice('mobile')}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
-                    previewDevice === 'mobile' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'
-                  }`}
                 >
                   Mobile
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -433,7 +456,7 @@ export default function AdminBannerPage() {
                     <div className="mt-3">
                       <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-md">
                         {previewBanner.cta_label}
-                        <span className="material-symbols-outlined text-sm">arrow_forward</span>
+                        <Icon name="arrow_forward" size="xs" />
                       </span>
                     </div>
                   )}
@@ -445,11 +468,14 @@ export default function AdminBannerPage() {
               <span className="text-xs text-on-surface-variant">
                 Liên kết: <code className="font-mono text-primary">{previewBanner.target_url || 'Chưa thiết lập'}</code>
               </span>
-              <Button variant="primary" onClick={() => {
-                const bId = previewBanner.id
-                setPreviewBanner(null)
-                navigate(`/admin/banners/${bId}/edit`)
-              }}>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const bId = previewBanner.id
+                  setPreviewBanner(null)
+                  navigate(`/admin/banners/${bId}/edit`)
+                }}
+              >
                 Chỉnh sửa Banner này
               </Button>
             </div>
@@ -457,7 +483,7 @@ export default function AdminBannerPage() {
         </Modal>
       )}
 
-      {/* Delete Confirmation */}
+      {/* Single Delete Confirmation */}
       <ConfirmModal
         open={Boolean(deleteTarget)}
         title="Chuyển vào Thùng rác"
@@ -468,6 +494,18 @@ export default function AdminBannerPage() {
         variant="danger"
         loading={deleting}
       />
-    </div>
+
+      {/* Bulk Delete Confirmation */}
+      <ConfirmModal
+        open={confirmBulkDelete}
+        title="Chuyển nhiều Banner vào Thùng rác?"
+        message={`Bạn có chắc chắn muốn chuyển ${selectedIds.length} banner đã chọn vào Thùng rác?`}
+        confirmText={`Chuyển ${selectedIds.length} mục`}
+        onConfirm={handleBulkDelete}
+        onClose={() => setConfirmBulkDelete(false)}
+        variant="danger"
+        loading={deleting}
+      />
+    </>
   )
 }

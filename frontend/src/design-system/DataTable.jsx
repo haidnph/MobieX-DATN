@@ -40,6 +40,12 @@ import { Pagination } from './Navigation'
  *   className?: string,
  * }} props
  */
+export function computeRowStt(currentPage = 1, pageSize = 15, rowIdx = 0) {
+  const safePage = Math.max(1, Number(currentPage) || 1)
+  const safeSize = Math.max(1, Number(pageSize) || 15)
+  return (safePage - 1) * safeSize + rowIdx + 1
+}
+
 export default function DataTable({
   columns = [],
   data = [],
@@ -49,6 +55,8 @@ export default function DataTable({
   onSelectRow,
   onSelectAll,
   selectable = false,
+  showRowIndex = true,
+  pageSize = 15,
   sortKey,
   sortOrder = 'asc',
   onSort,
@@ -66,6 +74,7 @@ export default function DataTable({
     allCurrentKeys.every((k) => selectedKeys.includes(k))
   const isSomeSelected =
     allCurrentKeys.some((k) => selectedKeys.includes(k)) && !isAllSelected
+  const extraCols = (selectable ? 1 : 0) + (showRowIndex ? 1 : 0)
 
   return (
     <div
@@ -88,6 +97,10 @@ export default function DataTable({
                     aria-label="Chọn tất cả mục trang này"
                   />
                 </th>
+              )}
+
+              {showRowIndex && (
+                <th className="w-14 px-3 py-3.5 text-center whitespace-nowrap">STT</th>
               )}
 
               {columns.map((col) => {
@@ -143,12 +156,17 @@ export default function DataTable({
 
           {/* Table Body */}
           <tbody className="divide-y divide-outline-variant/10 text-on-surface text-xs sm:text-sm">
-            {loading ? (
+              {loading ? (
               Array.from({ length: 5 }).map((_, rIdx) => (
                 <tr key={`loading-${rIdx}`} className="animate-pulse">
                   {selectable && (
                     <td className="px-4 py-4 text-center">
                       <Skeleton className="h-4 w-4 mx-auto rounded" />
+                    </td>
+                  )}
+                  {showRowIndex && (
+                    <td className="px-3 py-4 text-center">
+                      <Skeleton className="h-4 w-6 mx-auto rounded" />
                     </td>
                   )}
                   {columns.map((col) => (
@@ -161,7 +179,7 @@ export default function DataTable({
             ) : data.length === 0 ? (
               <tr>
                 <td
-                  colSpan={columns.length + (selectable ? 1 : 0)}
+                  colSpan={columns.length + extraCols}
                   className="px-6 py-16 text-center text-on-surface-variant"
                 >
                   <div className="flex flex-col items-center justify-center gap-2">
@@ -175,6 +193,7 @@ export default function DataTable({
               data.map((row, rowIdx) => {
                 const rowKey = row[keyField] ?? rowIdx
                 const isSelected = selectedKeys.includes(rowKey)
+                const stt = computeRowStt(currentPage, pageSize, rowIdx)
 
                 return (
                   <tr
@@ -193,6 +212,12 @@ export default function DataTable({
                           onChange={() => onSelectRow && onSelectRow(rowKey)}
                           aria-label={`Chọn hàng ${rowKey}`}
                         />
+                      </td>
+                    )}
+
+                    {showRowIndex && (
+                      <td className="px-3 py-3.5 text-center font-mono text-xs text-outline whitespace-nowrap">
+                        {stt}
                       </td>
                     )}
 
