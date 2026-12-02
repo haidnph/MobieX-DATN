@@ -334,6 +334,11 @@ Route::middleware([
     'active',
     'permission:categories.manage',
 ])->group(function (): void {
+    Route::get(
+        '/admin/categories',
+        [CategoryController::class, 'adminIndex'],
+    )->name('api.admin.categories.index');
+
     Route::post(
         '/categories',
         [CategoryController::class, 'store'],

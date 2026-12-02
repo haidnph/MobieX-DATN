@@ -164,6 +164,7 @@ const EP = {
 
   // ── Admin: Products ───────────────────────────────────
   ADMIN_PRODUCTS: '/admin/products',
+  ADMIN_CATEGORIES: '/admin/categories',
   ADMIN_BRANDS: '/admin/brands',
   ADMIN_BRAND_DEACTIVATE: (id) => `/admin/brands/${id}/deactivate`,
   ADMIN_BRAND_RESTORE: (id) => `/admin/brands/${id}/restore`,

@@ -127,12 +127,29 @@ class ProductController extends Controller
     /**
      * Lấy danh sách ID danh mục bao gồm danh mục hiện tại và tất cả các danh mục con cháu.
      */
-    private function getAllCategoryIdsRecursively(int $categoryId): array
+    private function getAllCategoryIdsRecursively(int $categoryId, bool $onlyActive = true, array $visited = []): array
     {
+        if (in_array($categoryId, $visited, true)) {
+            return [];
+        }
+
+        if ($onlyActive) {
+            $isActive = Category::where('id', $categoryId)->where('status', true)->exists();
+            if (! $isActive) {
+                return [];
+            }
+        }
+
+        $visited[] = $categoryId;
         $ids = [$categoryId];
-        $children = Category::where('parent_id', $categoryId)->pluck('id')->toArray();
-        foreach ($children as $childId) {
-            $ids = array_merge($ids, $this->getAllCategoryIdsRecursively((int) $childId));
+
+        $childQuery = Category::where('parent_id', $categoryId);
+        if ($onlyActive) {
+            $childQuery->where('status', true);
+        }
+
+        foreach ($childQuery->pluck('id')->toArray() as $childId) {
+            $ids = array_merge($ids, $this->getAllCategoryIdsRecursively((int) $childId, $onlyActive, $visited));
         }
 
         return array_values(array_unique($ids));
@@ -216,7 +233,7 @@ class ProductController extends Controller
         $tokens = ! empty($intent->searchTokens) ? $intent->searchTokens : array_filter(preg_split('/\s+/', $effectiveTerm), fn ($t) => mb_strlen($t) > 0);
 
         // 1. Gợi ý thương hiệu trùng khớp (kể cả brand từ intent)
-        $brandQuery = Brand::query()->where('is_active', true);
+        $brandQuery = Brand::query()->where('status', true)->where('is_active', true);
         if ($intent->brandId) {
             $brandQuery->where(function ($bq) use ($intent, $keyword, $slugKeyword) {
                 $bq->where('id', $intent->brandId)
@@ -235,7 +252,7 @@ class ProductController extends Controller
             ->get(['id', 'name', 'slug', 'logo_path']);
 
         // 2. Gợi ý danh mục trùng khớp (kể cả category từ intent)
-        $categoryQuery = Category::query()->where('is_active', true);
+        $categoryQuery = Category::query()->where('status', true)->where('is_active', true);
         if ($intent->categoryId) {
             $categoryQuery->where(function ($cq) use ($intent, $keyword, $slugKeyword) {
                 $cq->where('id', $intent->categoryId)
@@ -255,7 +272,15 @@ class ProductController extends Controller
 
         // 3. Gợi ý sản phẩm phù hợp nhất (chỉ lấy sản phẩm đang kinh doanh)
         $productQuery = Product::query()
-            ->where('status', 'active');
+            ->where('status', 'active')
+            ->where(function ($q) {
+                $q->whereNull('brand_id')
+                    ->orWhereHas('brand', fn ($bq) => $bq->where('status', true));
+            })
+            ->where(function ($q) {
+                $q->whereNull('category_id')
+                    ->orWhereHas('category', fn ($cq) => $cq->where('status', true));
+            });
 
         // Apply detected brand/category if found
         if ($intent->brandId) {
@@ -401,14 +426,23 @@ class ProductController extends Controller
             return $this->searchSuggestions($validated['keyword']);
         }
 
-        $query = Product::whereIn('status', ['active', 'out_of_stock'])->with([
-            'brand',
-            'category',
-            'variants' => fn ($variantQuery) => $variantQuery->where('is_active', true),
-            'variants.inventory',
-            'variants.attributeValues.attribute',
-            'images',
-        ])
+        $query = Product::whereIn('status', ['active', 'out_of_stock'])
+            ->where(function ($q) {
+                $q->whereNull('brand_id')
+                    ->orWhereHas('brand', fn ($bq) => $bq->where('status', true));
+            })
+            ->where(function ($q) {
+                $q->whereNull('category_id')
+                    ->orWhereHas('category', fn ($cq) => $cq->where('status', true));
+            })
+            ->with([
+                'brand',
+                'category',
+                'variants' => fn ($variantQuery) => $variantQuery->where('is_active', true),
+                'variants.inventory',
+                'variants.attributeValues.attribute',
+                'images',
+            ])
             ->withCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
             ->withAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating');
 
@@ -963,16 +997,25 @@ class ProductController extends Controller
         $cacheKey = "product_detail_payload_v2_{$cacheVersion}_{$id}";
 
         $product = Cache::remember($cacheKey, 60, function () use ($id, $comparison) {
-            $query = Product::whereIn('status', ['active', 'out_of_stock'])->with([
-                'brand',
-                'category',
-                'images',
-                'specifications.definition',
-                'variants' => fn ($variantQuery) => $variantQuery->where('is_active', true),
-                'variants.inventory',
-                'variants.images',
-                'variants.attributeValues.attribute',
-            ])
+            $query = Product::whereIn('status', ['active', 'out_of_stock'])
+                ->where(function ($q) {
+                    $q->whereNull('brand_id')
+                        ->orWhereHas('brand', fn ($bq) => $bq->where('status', true));
+                })
+                ->where(function ($q) {
+                    $q->whereNull('category_id')
+                        ->orWhereHas('category', fn ($cq) => $cq->where('status', true));
+                })
+                ->with([
+                    'brand',
+                    'category',
+                    'images',
+                    'specifications.definition',
+                    'variants' => fn ($variantQuery) => $variantQuery->where('is_active', true),
+                    'variants.inventory',
+                    'variants.images',
+                    'variants.attributeValues.attribute',
+                ])
                 ->withCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
                 ->withAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating');
 
@@ -1150,6 +1193,15 @@ class ProductController extends Controller
             if ($brand && ! $brand->status) {
                 throw ValidationException::withMessages([
                     'brand_id' => ["Thương hiệu \"{$brand->name}\" hiện đang ngừng hoạt động và không thể gán cho sản phẩm mới."],
+                ]);
+            }
+        }
+
+        if (! empty($validated['category_id'])) {
+            $category = Category::find($validated['category_id']);
+            if ($category && ! $category->status) {
+                throw ValidationException::withMessages([
+                    'category_id' => ["Danh mục \"{$category->name}\" hiện đang tạm ẩn và không thể gán cho sản phẩm mới."],
                 ]);
             }
         }
@@ -1459,6 +1511,19 @@ class ProductController extends Controller
             if ($newBrand && ! $newBrand->status) {
                 throw ValidationException::withMessages([
                     'brand_id' => ["Không thể chuyển sản phẩm sang thương hiệu \"{$newBrand->name}\" đang ngừng hoạt động."],
+                ]);
+            }
+        }
+
+        if (
+            array_key_exists('category_id', $validated) &&
+            ! empty($validated['category_id']) &&
+            (int) $validated['category_id'] !== (int) $product->category_id
+        ) {
+            $newCategory = Category::find($validated['category_id']);
+            if ($newCategory && ! $newCategory->status) {
+                throw ValidationException::withMessages([
+                    'category_id' => ["Không thể chuyển sản phẩm sang danh mục \"{$newCategory->name}\" đang tạm ẩn."],
                 ]);
             }
         }

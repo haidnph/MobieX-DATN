@@ -8,10 +8,12 @@ use App\Http\Requests\Catalog\UpdateCategoryRequest;
 use App\Http\Resources\Catalog\CategoryResource;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\HomepageService;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -46,6 +48,48 @@ class CategoryController extends Controller
     }
 
     /**
+     * Retrieve all categories (including hidden ones) for admin management.
+     */
+    public function adminIndex(Request $request): AnonymousResourceCollection
+    {
+        if ($request->boolean('tree')) {
+            return CategoryResource::collection(
+                $this->buildTree(false, true),
+            )->additional([
+                'message' => 'Categories retrieved successfully.',
+            ]);
+        }
+
+        $query = Category::query()
+            ->withCount('products')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('slug', 'like', "%{$search}%")
+                    ->orWhere('description', 'like', "%{$search}%");
+            });
+        }
+
+        $status = $request->input('status');
+        if ($status === 'active' || $status === '1' || $status === 'true') {
+            $query->where('status', true);
+        } elseif ($status === 'inactive' || $status === '0' || $status === 'false') {
+            $query->where('status', false);
+        }
+
+        $perPage = min(max((int) $request->input('per_page', 100), 1), 500);
+
+        return CategoryResource::collection($query->paginate($perPage))
+            ->additional([
+                'message' => 'Categories retrieved successfully.',
+            ]);
+    }
+
+    /**
      * Retrieve a visible category by its ID.
      */
     public function show(Request $request, int $id): JsonResponse
@@ -74,6 +118,7 @@ class CategoryController extends Controller
 
         // Reload database-generated default values.
         $category->refresh();
+        $this->invalidateCatalogCaches();
 
         return response()->json([
             'message' => 'Category created successfully.',
@@ -95,6 +140,7 @@ class CategoryController extends Controller
 
         $category->fill($request->validated());
         $category->save();
+        $this->invalidateCatalogCaches();
 
         return response()->json([
             'message' => 'Category updated successfully.',
@@ -164,9 +210,25 @@ class CategoryController extends Controller
             ], 409);
         }
 
+        $this->invalidateCatalogCaches();
+
         return response()->json([
             'message' => 'Category deleted successfully.',
         ]);
+    }
+
+    /**
+     * Invalidate product & homepage caches when category hierarchy or visibility changes.
+     */
+    private function invalidateCatalogCaches(): void
+    {
+        if (! Cache::has('product_cache_version')) {
+            Cache::forever('product_cache_version', 2);
+        } else {
+            Cache::increment('product_cache_version');
+        }
+
+        app(HomepageService::class)->clearCache();
     }
 
     /**
@@ -179,11 +241,27 @@ class CategoryController extends Controller
      */
     private function buildVisibleTree(): EloquentCollection
     {
-        $categories = Category::query()
-            ->where('status', true)
+        return $this->buildTree(true, false);
+    }
+
+    /**
+     * @return EloquentCollection<int, Category>
+     */
+    private function buildTree(bool $onlyVisible = true, bool $withProductCounts = false): EloquentCollection
+    {
+        $query = Category::query()
             ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get();
+            ->orderBy('id');
+
+        if ($onlyVisible) {
+            $query->where('status', true);
+        }
+
+        if ($withProductCounts) {
+            $query->withCount('products');
+        }
+
+        $categories = $query->get();
 
         $categoriesById = $categories->keyBy(
             static fn (Category $category): int => (int) $category->getKey(),

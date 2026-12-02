@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Catalog;
 
+use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Permission;
+use App\Models\Product;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -208,6 +210,123 @@ class CategoryHierarchyTest extends TestCase
             'id' => $child->getKey(),
             'parent_id' => $category->getKey(),
         ]);
+    }
+
+    /**
+     * Admin endpoint returns both active and hidden categories along with products_count.
+     */
+    public function test_admin_categories_endpoint_returns_hidden_categories_and_product_counts(): void
+    {
+        $this->authenticateAsCategoryManager();
+
+        $activeCat = Category::factory()->create(['name' => 'Điện thoại', 'status' => true]);
+        $hiddenCat = Category::factory()->create(['name' => 'Phụ kiện cũ', 'status' => false]);
+        $brand = Brand::factory()->create(['status' => true]);
+
+        Product::create([
+            'category_id' => $hiddenCat->getKey(),
+            'brand_id' => $brand->getKey(),
+            'product_type' => 'phone',
+            'name' => 'Hidden Item 1',
+            'slug' => 'hidden-item-1',
+            'status' => 'active',
+        ]);
+        Product::create([
+            'category_id' => $hiddenCat->getKey(),
+            'brand_id' => $brand->getKey(),
+            'product_type' => 'phone',
+            'name' => 'Hidden Item 2',
+            'slug' => 'hidden-item-2',
+            'status' => 'active',
+        ]);
+
+        $response = $this->getJson('/api/admin/categories');
+
+        $response->assertOk();
+        $rows = collect($response->json('data'));
+        $hiddenRow = $rows->firstWhere('id', $hiddenCat->getKey());
+
+        $this->assertNotNull($hiddenRow);
+        $this->assertFalse($hiddenRow['status']);
+        $this->assertSame(2, $hiddenRow['products_count']);
+
+        $activeRow = $rows->firstWhere('id', $activeCat->getKey());
+        $this->assertNotNull($activeRow);
+        $this->assertTrue($activeRow['status']);
+        $this->assertSame(0, $activeRow['products_count']);
+    }
+
+    /**
+     * Public catalog must hide products whose category or brand is disabled,
+     * and assigning a product to a hidden category must return 422.
+     */
+    public function test_hidden_category_or_disabled_brand_excludes_products_and_blocks_assignment(): void
+    {
+        $admin = User::factory()->create();
+        $role = Role::factory()->create(['name' => 'Catalog Super', 'slug' => 'catalog-super']);
+        $catPerm = Permission::factory()->create(['name' => 'Manage Categories', 'slug' => 'categories.manage']);
+        $prodPerm = Permission::factory()->create(['name' => 'Manage Products', 'slug' => 'products.manage']);
+        $role->permissions()->attach([$catPerm->getKey(), $prodPerm->getKey()]);
+        $admin->assignRole($role);
+        Sanctum::actingAs($admin);
+
+        $activeBrand = Brand::factory()->create(['status' => true]);
+        $inactiveBrand = Brand::factory()->create(['status' => false]);
+        $activeCategory = Category::factory()->create(['status' => true]);
+        $hiddenCategory = Category::factory()->create(['status' => false]);
+
+        $visibleProduct = Product::create([
+            'name' => 'Visible Phone X',
+            'slug' => 'visible-phone-x',
+            'product_type' => 'phone',
+            'brand_id' => $activeBrand->getKey(),
+            'category_id' => $activeCategory->getKey(),
+            'status' => 'active',
+        ]);
+
+        $hiddenCatProduct = Product::create([
+            'name' => 'Hidden Category Phone',
+            'slug' => 'hidden-category-phone',
+            'product_type' => 'phone',
+            'brand_id' => $activeBrand->getKey(),
+            'category_id' => $hiddenCategory->getKey(),
+            'status' => 'active',
+        ]);
+
+        $hiddenBrandProduct = Product::create([
+            'name' => 'Disabled Brand Phone',
+            'slug' => 'disabled-brand-phone',
+            'product_type' => 'phone',
+            'brand_id' => $inactiveBrand->getKey(),
+            'category_id' => $activeCategory->getKey(),
+            'status' => 'active',
+        ]);
+
+        // Public listing & detail must exclude hidden category / disabled brand products.
+        $listResponse = $this->getJson('/api/products')->assertOk();
+        $listedIds = collect($listResponse->json('data.data'))->pluck('id')->all();
+        $this->assertContains($visibleProduct->getKey(), $listedIds);
+        $this->assertNotContains($hiddenCatProduct->getKey(), $listedIds);
+        $this->assertNotContains($hiddenBrandProduct->getKey(), $listedIds);
+
+        // Filtering by hidden category must return empty list.
+        $filtered = $this->getJson('/api/products?category_id='.$hiddenCategory->getKey())->assertOk();
+        $this->assertCount(0, $filtered->json('data.data'));
+
+        // Public detail returns 404 when category or brand is disabled.
+        $this->getJson('/api/products/'.$hiddenCatProduct->getKey())->assertNotFound();
+        $this->getJson('/api/products/'.$hiddenBrandProduct->getKey())->assertNotFound();
+
+        // Assigning product to hidden category must return 422.
+        $this->postJson('/api/products', [
+            'name' => 'Blocked Hidden Category Item',
+            'slug' => 'blocked-hidden-category-item',
+            'product_type' => 'accessory',
+            'brand_id' => $activeBrand->getKey(),
+            'category_id' => $hiddenCategory->getKey(),
+            'price' => 150000,
+            'stock_quantity' => 5,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['category_id']);
     }
 
     /**

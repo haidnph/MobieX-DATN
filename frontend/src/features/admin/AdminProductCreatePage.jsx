@@ -39,7 +39,8 @@ export default function AdminProductCreatePage() {
         }
         if (cRes.status === 'fulfilled') {
           const cData = cRes.value.data.data ?? cRes.value.data
-          setCategories(Array.isArray(cData) ? cData : cData?.data ?? [])
+          const rawCategories = Array.isArray(cData) ? cData : cData?.data ?? []
+          setCategories(rawCategories.filter((c) => c.status !== false && c.is_active !== false))
         }
       })
       .catch(() => {

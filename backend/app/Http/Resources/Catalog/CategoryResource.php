@@ -37,6 +37,8 @@ class CategoryResource extends JsonResource
 
             'status' => (bool) $this->status,
 
+            'products_count' => $this->whenCounted('products'),
+
             'created_at' => $this->created_at?->toISOString(),
 
             'updated_at' => $this->updated_at?->toISOString(),

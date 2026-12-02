@@ -1,19 +1,20 @@
 // src/features/admin/AdminCategoryPage.jsx
-// Admin category hierarchy management: listing, tree view, creation, editing, safe deletion.
+// Admin category hierarchy management: tree view with collapse/expand, cycle-safe parent selection,
+// product count warnings, and status visibility toggles via AdminDataListBlueprint.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
+import { AdminDataListBlueprint } from '../../blueprints'
 import {
-  Button,
-  Input,
-  Select,
+  Alert,
   Badge,
-  Modal,
+  Button,
   ConfirmModal,
-  Spinner,
   Icon,
+  Input,
+  Modal,
 } from '../../design-system'
 
 function slugify(text) {
@@ -29,12 +30,20 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
+const STATUS_TABS = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'active', label: 'Hoạt động' },
+  { key: 'inactive', label: 'Tạm ẩn' },
+]
+
 export default function AdminCategoryPage() {
   const { showToast } = useToast()
 
   const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [collapsedIds, setCollapsedIds] = useState(() => new Set())
 
   // Create / Edit modal
   const [modalOpen, setModalOpen] = useState(false)
@@ -52,15 +61,19 @@ export default function AdminCategoryPage() {
     status: true,
   })
 
-  // Delete dialog
+  // Delete & Status toggle confirmations
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [statusActionTarget, setStatusActionTarget] = useState(null)
+  const [togglingStatus, setTogglingStatus] = useState(false)
 
-  // ── Fetch Categories ───────────────────────────────────────────────────────
+  // ── Fetch Categories (Admin endpoint includes hidden categories & products_count) ─
   const fetchCategories = useCallback(async () => {
     setLoading(true)
     try {
-      const { data } = await axiosClient.get(EP.CATEGORIES)
+      const { data } = await axiosClient.get(EP.ADMIN_CATEGORIES, {
+        params: { per_page: 500 },
+      })
       const list = data.data ?? data
       setCategories(Array.isArray(list) ? list : [])
     } catch {
@@ -73,6 +86,125 @@ export default function AdminCategoryPage() {
   useEffect(() => {
     fetchCategories()
   }, [fetchCategories])
+
+  // ── Hierarchy Maps & Cycle-Safe Helpers ──────────────────────────────────
+  const { categoryMap, childrenMap, flatTreeOrder } = useMemo(() => {
+    const map = {}
+    const cMap = {}
+
+    categories.forEach((cat) => {
+      map[cat.id] = cat
+      const pKey = cat.parent_id ?? 'root'
+      if (!cMap[pKey]) cMap[pKey] = []
+      cMap[pKey].push(cat)
+    })
+
+    Object.values(cMap).forEach((list) => {
+      list.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id)
+    })
+
+    const ordered = []
+    const visited = new Set()
+
+    const walk = (node, depth = 0) => {
+      if (visited.has(node.id)) return
+      visited.add(node.id)
+      const kids = cMap[node.id] || []
+      ordered.push({
+        ...node,
+        _depth: depth,
+        _hasChildren: kids.length > 0,
+        _childrenCount: kids.length,
+      })
+      kids.forEach((child) => walk(child, depth + 1))
+    }
+
+    ;(cMap.root || []).forEach((rootNode) => walk(rootNode, 0))
+    categories.forEach((cat) => {
+      if (!visited.has(cat.id)) walk(cat, cat.parent_id ? 1 : 0)
+    })
+
+    return { categoryMap: map, childrenMap: cMap, flatTreeOrder: ordered }
+  }, [categories])
+
+  const getDescendantIds = useCallback(
+    (rootId) => {
+      const result = new Set()
+      const stack = [rootId]
+      while (stack.length > 0) {
+        const current = stack.pop()
+        const kids = childrenMap[current] || []
+        kids.forEach((kid) => {
+          if (!result.has(kid.id)) {
+            result.add(kid.id)
+            stack.push(kid.id)
+          }
+        })
+      }
+      return result
+    },
+    [childrenMap],
+  )
+
+  const blockedParentIds = useMemo(() => {
+    if (!editingCategory) return new Set()
+    const blocked = getDescendantIds(editingCategory.id)
+    blocked.add(editingCategory.id)
+    return blocked
+  }, [editingCategory, getDescendantIds])
+
+  const isTreeMode = !search.trim() && statusFilter === 'all'
+
+  const visibleRows = useMemo(() => {
+    if (!isTreeMode) {
+      const q = search.toLowerCase().trim()
+      return flatTreeOrder.filter((cat) => {
+        const isActive = Boolean(cat.status ?? cat.is_active ?? true)
+        if (statusFilter === 'active' && !isActive) return false
+        if (statusFilter === 'inactive' && isActive) return false
+        if (!q) return true
+        return (
+          cat.name?.toLowerCase().includes(q) ||
+          cat.slug?.toLowerCase().includes(q) ||
+          cat.description?.toLowerCase().includes(q)
+        )
+      })
+    }
+
+    // In full tree mode, skip descendants whose ancestor is collapsed
+    const visible = []
+    const hiddenSubtree = new Set()
+
+    flatTreeOrder.forEach((cat) => {
+      if (cat.parent_id && (collapsedIds.has(cat.parent_id) || hiddenSubtree.has(cat.parent_id))) {
+        hiddenSubtree.add(cat.id)
+        return
+      }
+      visible.push(cat)
+    })
+
+    return visible
+  }, [isTreeMode, flatTreeOrder, search, statusFilter, collapsedIds])
+
+  const toggleExpand = (id) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const handleToggleAllCollapse = () => {
+    const parentIds = Object.keys(childrenMap)
+      .filter((k) => k !== 'root' && childrenMap[k].length > 0)
+      .map(Number)
+    if (collapsedIds.size >= parentIds.length && parentIds.length > 0) {
+      setCollapsedIds(new Set())
+    } else {
+      setCollapsedIds(new Set(parentIds))
+    }
+  }
 
   // ── Modal Handlers ────────────────────────────────────────────────────────
   const handleOpenCreate = (parentId = '') => {
@@ -131,10 +263,10 @@ export default function AdminCategoryPage() {
     try {
       if (editingCategory) {
         await axiosClient.patch(`${EP.CATEGORIES}/${editingCategory.id}`, payload)
-        showToast('Cập nhật danh mục thành công!')
+        showToast('Cập nhật danh mục thành công!', 'success')
       } else {
         await axiosClient.post(EP.CATEGORIES, payload)
-        showToast('Tạo danh mục mới thành công!')
+        showToast('Tạo danh mục mới thành công!', 'success')
       }
       setModalOpen(false)
       fetchCategories()
@@ -150,13 +282,36 @@ export default function AdminCategoryPage() {
     }
   }
 
+  // ── Quick Toggle Visibility ───────────────────────────────────────────────
+  const handleConfirmStatusToggle = async () => {
+    if (!statusActionTarget) return
+    const nextStatus = !Boolean(statusActionTarget.status ?? statusActionTarget.is_active ?? true)
+    setTogglingStatus(true)
+    try {
+      await axiosClient.patch(`${EP.CATEGORIES}/${statusActionTarget.id}`, {
+        status: nextStatus,
+      })
+      showToast(
+        nextStatus ? 'Đã hiển thị lại danh mục.' : 'Đã tạm ẩn danh mục và sản phẩm liên quan khỏi storefront.',
+        'success',
+      )
+      setStatusActionTarget(null)
+      fetchCategories()
+    } catch (err) {
+      const msg = err.response?.data?.message ?? 'Không thể cập nhật trạng thái danh mục.'
+      showToast(msg, 'error')
+    } finally {
+      setTogglingStatus(false)
+    }
+  }
+
   // ── Delete Handler (Safe Deletion with 409 Conflict guard) ─────────────────
   const handleDelete = async () => {
     if (!deleteTarget) return
     setDeleting(true)
     try {
       await axiosClient.delete(`${EP.CATEGORIES}/${deleteTarget.id}`)
-      showToast('Đã xóa danh mục thành công!')
+      showToast('Đã xóa danh mục thành công!', 'success')
       setDeleteTarget(null)
       fetchCategories()
     } catch (err) {
@@ -167,197 +322,211 @@ export default function AdminCategoryPage() {
     }
   }
 
-  // ── Hierarchical Tree Categories ──────────────────────────────────────────
-  const sortedTreeCategories = useMemo(() => {
-    if (search.trim()) {
-      const q = search.toLowerCase().trim()
-      return categories.filter(
-        (cat) =>
-          cat.name?.toLowerCase().includes(q) ||
-          cat.slug?.toLowerCase().includes(q) ||
-          cat.description?.toLowerCase().includes(q)
-      )
-    }
+  // Modal impact warning
+  const editingProductCount = Number(editingCategory?.products_count ?? 0)
+  const isParentChanged =
+    Boolean(editingCategory) &&
+    String(form.parent_id || '') !== String(editingCategory.parent_id || '')
+  const isHidingCategory =
+    Boolean(editingCategory) &&
+    Boolean(editingCategory.status ?? editingCategory.is_active ?? true) &&
+    !form.status
 
-    const parents = categories
-      .filter((c) => !c.parent_id)
-      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-
-    const childrenMap = {}
-    categories.forEach((c) => {
-      if (c.parent_id) {
-        if (!childrenMap[c.parent_id]) childrenMap[c.parent_id] = []
-        childrenMap[c.parent_id].push(c)
-      }
-    })
-
-    Object.values(childrenMap).forEach((list) => {
-      list.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-    })
-
-    const result = []
-    parents.forEach((parent) => {
-      result.push(parent)
-      const children = childrenMap[parent.id] || []
-      children.forEach((child) => {
-        result.push(child)
-        const grandChildren = childrenMap[child.id] || []
-        grandChildren.forEach((gc) => result.push(gc))
-      })
-    })
-
-    // Fallback: any orphan categories
-    const addedIds = new Set(result.map((c) => c.id))
-    categories.forEach((c) => {
-      if (!addedIds.has(c.id)) result.push(c)
-    })
-
-    return result
-  }, [categories, search])
-
-  // Get parent map for lookup
-  const categoryMap = useMemo(() => {
-    const map = {}
-    categories.forEach((cat) => {
-      map[cat.id] = cat.name
-    })
-    return map
-  }, [categories])
+  const columns = [
+    {
+      key: 'name',
+      header: 'Tên danh mục',
+      render: (cat) => {
+        const depth = isTreeMode ? cat._depth : 0
+        const isCollapsed = collapsedIds.has(cat.id)
+        return (
+          <div className="flex items-center gap-2" style={{ paddingLeft: `${depth * 24}px` }}>
+            {isTreeMode && cat._hasChildren ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="p-0.5 min-w-0 h-6 w-6 rounded-md text-outline hover:text-primary"
+                onClick={() => toggleExpand(cat.id)}
+                title={isCollapsed ? 'Mở rộng nhánh' : 'Thu gọn nhánh'}
+              >
+                <Icon name={isCollapsed ? 'chevron_right' : 'expand_more'} size="sm" />
+              </Button>
+            ) : (
+              <span className="w-6 text-center text-outline text-xs select-none">
+                {depth > 0 ? '↳' : ''}
+              </span>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className={cat.parent_id ? 'font-medium text-on-surface-variant' : 'font-semibold text-on-surface'}>
+                  {cat.name}
+                </span>
+                {cat._childrenCount > 0 && (
+                  <span className="text-[11px] font-mono text-outline bg-surface-container-high px-1.5 py-0.5 rounded">
+                    {cat._childrenCount} con
+                  </span>
+                )}
+              </div>
+              <p className="text-xs font-mono text-outline">#{cat.id} • {cat.slug}</p>
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      key: 'parent',
+      header: 'Cấp danh mục',
+      render: (cat) => {
+        if (!cat.parent_id) {
+          return (
+            <span className="text-xs text-outline bg-surface-container-high px-2 py-0.5 rounded-md font-medium">
+              Danh mục gốc
+            </span>
+          )
+        }
+        const parent = categoryMap[cat.parent_id]
+        return (
+          <span className="text-xs text-primary bg-primary/10 px-2 py-0.5 rounded-md">
+            Thuộc: {parent?.name || `#${cat.parent_id}`}
+          </span>
+        )
+      },
+    },
+    {
+      key: 'products_count',
+      header: 'Sản phẩm',
+      align: 'center',
+      render: (cat) => (
+        <span className="px-2.5 py-0.5 rounded-full bg-surface-container-high text-xs font-mono font-bold text-on-surface">
+          {Number(cat.products_count ?? 0)}
+        </span>
+      ),
+    },
+    {
+      key: 'sort_order',
+      header: 'Thứ tự',
+      align: 'center',
+      render: (cat) => <span className="text-xs font-mono text-outline">{cat.sort_order ?? 0}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      align: 'center',
+      render: (cat) => {
+        const isActive = Boolean(cat.status ?? cat.is_active ?? true)
+        return (
+          <Badge variant={isActive ? 'success' : 'warning'} size="sm">
+            {isActive ? 'Hoạt động' : 'Tạm ẩn'}
+          </Badge>
+        )
+      },
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      render: (cat) => {
+        const isActive = Boolean(cat.status ?? cat.is_active ?? true)
+        const hasBlockers = Number(cat.products_count ?? 0) > 0 || (cat._childrenCount ?? 0) > 0
+        return (
+          <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="p-1.5"
+              onClick={() => handleOpenCreate(cat.id)}
+              title="Thêm danh mục con"
+              aria-label={`Thêm danh mục con cho ${cat.name}`}
+            >
+              <Icon name="add_circle" size="xs" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="p-1.5"
+              onClick={() => handleOpenEdit(cat)}
+              title="Chỉnh sửa"
+              aria-label={`Chỉnh sửa danh mục ${cat.name}`}
+            >
+              <Icon name="edit" size="xs" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={
+                isActive
+                  ? 'text-warning hover:bg-warning/15 px-2 text-xs'
+                  : 'text-secondary hover:bg-secondary/15 px-2 text-xs font-semibold'
+              }
+              onClick={() => setStatusActionTarget(cat)}
+              title={isActive ? 'Tạm ẩn danh mục' : 'Hiển thị lại danh mục'}
+            >
+              <Icon name={isActive ? 'visibility_off' : 'visibility'} size="xs" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-error hover:bg-error/15 p-1.5"
+              onClick={() => setDeleteTarget(cat)}
+              title={
+                hasBlockers
+                  ? 'Danh mục đang có con hoặc sản phẩm — hệ thống sẽ chặn xóa trực tiếp'
+                  : 'Xóa danh mục'
+              }
+              aria-label={`Xóa danh mục ${cat.name}`}
+            >
+              <Icon name="delete" size="xs" />
+            </Button>
+          </div>
+        )
+      },
+    },
+  ]
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-on-surface">Quản lý Danh mục</h1>
-          <p className="text-sm text-outline mt-1">
-            Phân loại cấu trúc danh mục sản phẩm đa cấp, hiển thị menu và bộ lọc
-          </p>
-        </div>
-        <Button onClick={() => handleOpenCreate()} variant="primary" className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-base">add</span>
-          Thêm danh mục
-        </Button>
-      </div>
-
-      {/* Filter bar */}
-      <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 flex flex-col sm:flex-row gap-4 items-center justify-between">
-        <div className="relative w-full sm:w-80">
-          <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-lg">
-            search
-          </span>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm theo tên, đường dẫn slug..."
-            className="w-full pl-9 pr-4 py-2 bg-surface-container-low text-on-surface text-sm rounded-xl border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-        </div>
-        <div className="text-xs text-outline">
-          Tổng số: <span className="font-semibold text-on-surface">{categories.length}</span> danh mục
-        </div>
-      </div>
-
-      {/* Table Content */}
-      <div className="bg-surface-container rounded-2xl border border-outline-variant/20 overflow-hidden shadow-sm">
-        {loading ? (
-          <div className="flex items-center justify-center py-16">
-            <Spinner size="lg" />
-          </div>
-        ) : sortedTreeCategories.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 text-outline gap-2">
-            <span className="material-symbols-outlined text-4xl">category</span>
-            <p className="text-sm">Không tìm thấy danh mục nào phù hợp</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-outline-variant/20 bg-surface-container-high/50 text-xs font-semibold text-outline uppercase tracking-wider">
-                  <th className="py-3 px-4">Tên danh mục</th>
-                  <th className="py-3 px-4">Slug</th>
-                  <th className="py-3 px-4">Cấp danh mục</th>
-                  <th className="py-3 px-4 text-center">Thứ tự</th>
-                  <th className="py-3 px-4 text-center">Trạng thái</th>
-                  <th className="py-3 px-4 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/10 text-on-surface-variant">
-                {sortedTreeCategories.map((cat) => {
-                  const isSub = Boolean(cat.parent_id)
-                  const parentName = cat.parent_id ? categoryMap[cat.parent_id] : null
-                  const isActive = cat.status ?? cat.is_active ?? true
-
-                  return (
-                    <tr key={cat.id} className="hover:bg-surface-container-high/30 transition-colors">
-                      <td className="py-3.5 px-4 font-medium text-on-surface">
-                        <div className="flex items-center gap-2">
-                          {isSub && (
-                            <span className="text-outline text-xs select-none pl-4">↳</span>
-                          )}
-                          <span className={isSub ? 'text-on-surface-variant' : 'font-semibold text-on-surface'}>
-                            {cat.name}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-xs text-outline">{cat.slug}</td>
-                      <td className="py-3.5 px-4">
-                        {isSub ? (
-                          <span className="text-xs text-primary bg-primary/10 px-2 py-0.5 rounded-md">
-                            Thuộc: {parentName || `#${cat.parent_id}`}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-outline bg-surface-container-high px-2 py-0.5 rounded-md font-medium">
-                            Danh mục gốc
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-center text-xs font-mono">{cat.sort_order ?? 0}</td>
-                      <td className="py-3.5 px-4 text-center">
-                        <Badge variant={isActive ? 'success' : 'neutral'}>
-                          {isActive ? 'Hoạt động' : 'Tạm ẩn'}
-                        </Badge>
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenCreate(cat.id)}
-                            title="Thêm danh mục con"
-                            aria-label={`Thêm danh mục con cho ${cat.name}`}
-                            className="p-1.5 rounded-lg hover:bg-surface-container-high text-on-surface-variant hover:text-primary transition-all cursor-pointer active:scale-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-                          >
-                            <span className="material-symbols-outlined text-lg">add_circle</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(cat)}
-                            title="Chỉnh sửa"
-                            aria-label={`Chỉnh sửa danh mục ${cat.name}`}
-                            className="p-1.5 rounded-lg hover:bg-surface-container-high text-on-surface-variant hover:text-primary transition-all cursor-pointer active:scale-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-                          >
-                            <span className="material-symbols-outlined text-lg">edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(cat)}
-                            title="Xóa danh mục"
-                            aria-label={`Xóa danh mục ${cat.name}`}
-                            className="p-1.5 rounded-lg hover:bg-error/10 text-on-surface-variant hover:text-error transition-all cursor-pointer active:scale-90 focus-visible:ring-2 focus-visible:ring-error focus-visible:outline-none"
-                          >
-                            <span className="material-symbols-outlined text-lg">delete</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+    <>
+      <AdminDataListBlueprint
+        title="Quản lý Danh mục"
+        subtitle={`Phân cấp danh mục sản phẩm (${visibleRows.length}/${categories.length} danh mục)`}
+        breadcrumbItems={[
+          { label: 'Admin', to: '/admin' },
+          { label: 'Danh mục' },
+        ]}
+        primaryAction={
+          <Button onClick={() => handleOpenCreate()} variant="primary" size="sm" leftIcon="add">
+            Thêm danh mục
+          </Button>
+        }
+        tabs={STATUS_TABS}
+        activeTab={statusFilter}
+        onTabChange={setStatusFilter}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Tìm theo tên, đường dẫn slug..."
+        filterControls={
+          isTreeMode && categories.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={collapsedIds.size > 0 ? 'unfold_more' : 'unfold_less'}
+              onClick={handleToggleAllCollapse}
+            >
+              {collapsedIds.size > 0 ? 'Mở rộng cây' : 'Thu gọn cây'}
+            </Button>
+          ) : null
+        }
+        columns={columns}
+        data={visibleRows}
+        keyField="id"
+        loading={loading}
+        emptyMessage="Không tìm thấy danh mục nào phù hợp."
+      />
 
       {/* Create / Edit Modal */}
       <Modal
@@ -367,6 +536,16 @@ export default function AdminCategoryPage() {
         size="md"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {editingCategory && editingProductCount > 0 && (isParentChanged || isHidingCategory) && (
+            <Alert variant="warning">
+              Danh mục này hiện có <strong>{editingProductCount}</strong> sản phẩm liên kết.
+              {isHidingCategory &&
+                ' Khi chuyển sang Tạm ẩn, các sản phẩm thuộc danh mục này sẽ không còn hiển thị trên storefront và không thể gán cho sản phẩm mới.'}
+              {isParentChanged &&
+                ' Khi thay đổi danh mục cha, bộ lọc theo danh mục cha cũ/mới trên storefront sẽ tự động cập nhật theo cây mới.'}
+            </Alert>
+          )}
+
           <Input
             label="Tên danh mục"
             value={form.name}
@@ -393,14 +572,22 @@ export default function AdminCategoryPage() {
               className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary"
             >
               <option value="">(Không có - Danh mục gốc)</option>
-              {categories
-                .filter((c) => !editingCategory || c.id !== editingCategory.id)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.parent_id ? `— ${c.name}` : c.name}
-                  </option>
-                ))}
+              {flatTreeOrder
+                .filter((c) => !blockedParentIds.has(c.id))
+                .map((c) => {
+                  const isHidden = !Boolean(c.status ?? c.is_active ?? true)
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {`${'— '.repeat(c._depth)}${c.name}${isHidden ? ' (Tạm ẩn)' : ''}`}
+                    </option>
+                  )
+                })}
             </select>
+            {editingCategory && (
+              <p className="text-[11px] text-outline">
+                Các danh mục con/cháu của "{editingCategory.name}" đã được ẩn khỏi danh sách để tránh vòng lặp phân cấp.
+              </p>
+            )}
             {errors.parent_id && <p className="text-xs text-error">{errors.parent_id[0]}</p>}
           </div>
 
@@ -458,17 +645,49 @@ export default function AdminCategoryPage() {
         </form>
       </Modal>
 
+      {/* Status Toggle Confirmation */}
+      <ConfirmModal
+        open={Boolean(statusActionTarget)}
+        onClose={() => setStatusActionTarget(null)}
+        onConfirm={handleConfirmStatusToggle}
+        title={
+          Boolean(statusActionTarget?.status ?? statusActionTarget?.is_active ?? true)
+            ? 'Tạm ẩn danh mục'
+            : 'Hiển thị lại danh mục'
+        }
+        message={
+          Boolean(statusActionTarget?.status ?? statusActionTarget?.is_active ?? true)
+            ? `Danh mục "${statusActionTarget?.name}" hiện có ${statusActionTarget?.products_count ?? 0} sản phẩm và ${statusActionTarget?._childrenCount ?? 0} danh mục con. Khi tạm ẩn, sản phẩm thuộc danh mục này sẽ không còn hiển thị trên storefront.`
+            : `Hiển thị lại danh mục "${statusActionTarget?.name}" trên storefront và cho phép gán sản phẩm mới?`
+        }
+        confirmText={
+          Boolean(statusActionTarget?.status ?? statusActionTarget?.is_active ?? true)
+            ? 'Tạm ẩn'
+            : 'Hiển thị lại'
+        }
+        variant={
+          Boolean(statusActionTarget?.status ?? statusActionTarget?.is_active ?? true)
+            ? 'warning'
+            : 'primary'
+        }
+        loading={togglingStatus}
+      />
+
       {/* Delete Confirmation */}
       <ConfirmModal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
-        title="Chuyển vào Thùng rác"
-        message={`Bạn có chắc chắn muốn chuyển danh mục "${deleteTarget?.name}" vào Thùng rác? Bạn có thể khôi phục lại bất kỳ lúc nào.`}
-        confirmText="Chuyển vào Thùng rác"
+        title="Xác nhận xóa danh mục"
+        message={
+          Number(deleteTarget?.products_count ?? 0) > 0 || (deleteTarget?._childrenCount ?? 0) > 0
+            ? `Danh mục "${deleteTarget?.name}" hiện có ${deleteTarget?.products_count ?? 0} sản phẩm và ${deleteTarget?._childrenCount ?? 0} danh mục con nên hệ thống sẽ chặn xóa trực tiếp. Hãy tạm ẩn danh mục nếu muốn ngừng hiển thị.`
+            : `Bạn có chắc chắn muốn xóa danh mục "${deleteTarget?.name}" khỏi hệ thống?`
+        }
+        confirmText="Xóa danh mục"
         variant="danger"
         loading={deleting}
       />
-    </div>
+    </>
   )
 }
