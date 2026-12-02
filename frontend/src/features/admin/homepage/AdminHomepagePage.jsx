@@ -45,6 +45,8 @@ export default function AdminHomepagePage() {
 
   // Dirty state tracking (reorder or draft updates)
   const [hasPendingChanges, setHasPendingChanges] = useState(false)
+  const [dragIndex, setDragIndex] = useState(null)
+  const [dragOverIndex, setDragOverIndex] = useState(null)
 
   const fetchSections = useCallback(() => {
     setLoading(true)
@@ -96,6 +98,38 @@ export default function AdminHomepagePage() {
 
     setSections(updated)
     setHasPendingChanges(true)
+  }
+
+  // HTML5 Drag & Drop handlers (Item 16)
+  const handleDragStart = (index) => {
+    setDragIndex(index)
+  }
+
+  const handleDragOver = (event, index) => {
+    event.preventDefault()
+    if (dragOverIndex !== index) {
+      setDragOverIndex(index)
+    }
+  }
+
+  const handleDrop = (dropIndex) => {
+    if (dragIndex === null || dragIndex === dropIndex) {
+      setDragIndex(null)
+      setDragOverIndex(null)
+      return
+    }
+    const reordered = [...sections]
+    const [dragged] = reordered.splice(dragIndex, 1)
+    reordered.splice(dropIndex, 0, dragged)
+    setSections(reordered.map((sec, idx) => ({ ...sec, sort_order: idx + 1 })))
+    setHasPendingChanges(true)
+    setDragIndex(null)
+    setDragOverIndex(null)
+  }
+
+  const handleDragEnd = () => {
+    setDragIndex(null)
+    setDragOverIndex(null)
   }
 
   // Toggle is_active
@@ -316,15 +350,28 @@ export default function AdminHomepagePage() {
               return (
                 <div
                   key={section.id}
+                  draggable
+                  onDragStart={() => handleDragStart(idx)}
+                  onDragOver={(event) => handleDragOver(event, idx)}
+                  onDrop={() => handleDrop(idx)}
+                  onDragEnd={handleDragEnd}
                   className={[
-                    'flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border transition-all gap-4',
-                    section.is_active
+                    'flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border transition-all gap-4 cursor-grab active:cursor-grabbing',
+                    dragOverIndex === idx && dragIndex !== idx
+                      ? 'border-primary ring-2 ring-primary/30 bg-primary/5'
+                      : section.is_active
                       ? 'bg-surface-container-high/60 border-outline-variant/30 hover:border-primary/40'
                       : 'bg-surface-container-low/60 border-outline-variant/10 opacity-60',
                   ].join(' ')}
                 >
-                  {/* Left: Reorder Controls & Section Meta */}
+                  {/* Left: Drag Handle, Reorder Controls & Section Meta */}
                   <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="material-symbols-outlined text-lg text-outline shrink-0 select-none"
+                      title="Kéo để sắp xếp lại vị trí section"
+                    >
+                      drag_indicator
+                    </span>
                     {/* Up / Down Controls */}
                     <div className="flex flex-col items-center gap-0.5 shrink-0">
                       <button

@@ -284,4 +284,59 @@ class HomepageManagementTest extends TestCase
             ->assertJsonPath('status', true);
         $this->assertNotEmpty($auditLogsRes->json('data'));
     }
+
+    public function test_banners_filter_drafts_unavailable_targets_and_track_analytics(): void
+    {
+        $category = \App\Models\Category::create(['name' => 'Test Cat', 'slug' => 'test-cat', 'is_active' => true]);
+        $brand = \App\Models\Brand::create(['name' => 'Test Brand', 'slug' => 'test-brand', 'is_active' => true]);
+        $inactiveProduct = \App\Models\Product::create([
+            'category_id' => $category->id,
+            'brand_id' => $brand->id,
+            'name' => 'Discontinued Phone',
+            'slug' => 'discontinued-phone',
+            'product_type' => 'phone',
+            'status' => 'out_of_stock',
+        ]);
+
+        $liveBanner = Banner::create([
+            'title' => 'Live Published Banner',
+            'image_path' => '/storage/banners/live.jpg',
+            'target_url' => '/products',
+            'target_type' => 'url',
+            'position' => 'home',
+            'is_active' => true,
+            'status' => 'published',
+        ]);
+        Banner::create([
+            'title' => 'Draft Banner',
+            'image_path' => '/storage/banners/draft.jpg',
+            'target_url' => '/products',
+            'position' => 'home',
+            'is_active' => true,
+            'status' => 'draft',
+        ]);
+        Banner::create([
+            'title' => 'Broken Target Product Banner',
+            'image_path' => '/storage/banners/broken.jpg',
+            'target_type' => 'product',
+            'target_id' => $inactiveProduct->id,
+            'position' => 'home',
+            'is_active' => true,
+            'status' => 'published',
+        ]);
+
+        $publicRes = $this->getJson('/api/banners?position=home');
+        $publicRes->assertOk();
+        $titles = collect($publicRes->json('data'))->pluck('title')->all();
+        $this->assertContains('Live Published Banner', $titles);
+        $this->assertNotContains('Draft Banner', $titles);
+        $this->assertNotContains('Broken Target Product Banner', $titles);
+
+        $this->postJson("/api/banners/{$liveBanner->id}/impression")->assertOk();
+        $this->postJson("/api/banners/{$liveBanner->id}/click")->assertOk();
+
+        $fresh = $liveBanner->fresh();
+        $this->assertEquals(1, $fresh->impressions_count);
+        $this->assertEquals(1, $fresh->clicks_count);
+    }
 }

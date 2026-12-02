@@ -298,6 +298,18 @@ export default function AdminBannerPage() {
                             {b.target_url}
                           </div>
                         )}
+                        <div className="flex items-center gap-3 mt-1.5 text-[11px] text-on-surface-variant">
+                          <span>Hiển thị: <strong className="text-on-surface">{Number(b.impressions_count ?? 0).toLocaleString('vi-VN')}</strong></span>
+                          <span>Nhấp: <strong className="text-primary">{Number(b.clicks_count ?? 0).toLocaleString('vi-VN')}</strong></span>
+                          <span>
+                            CTR:{' '}
+                            <strong>
+                              {Number(b.impressions_count ?? 0) > 0
+                                ? `${((Number(b.clicks_count ?? 0) / Number(b.impressions_count)) * 100).toFixed(1)}%`
+                                : '0%'}
+                            </strong>
+                          </span>
+                        </div>
                       </td>
 
                       {/* Position */}

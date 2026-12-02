@@ -14,16 +14,7 @@ class BannerController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $now = now();
-
-        $query = Banner::query()
-            ->where('is_active', true)
-            ->where(function ($q) use ($now) {
-                $q->whereNull('start_at')->orWhere('start_at', '<=', $now);
-            })
-            ->where(function ($q) use ($now) {
-                $q->whereNull('end_at')->orWhere('end_at', '>=', $now);
-            });
+        $query = Banner::live();
 
         if ($request->filled('position')) {
             $query->where('position', (string) $request->query('position'));
@@ -31,10 +22,26 @@ class BannerController extends Controller
 
         $banners = $query->orderBy('sort_order', 'asc')
             ->orderBy('id', 'desc')
-            ->get();
+            ->get()
+            ->filter(fn (Banner $banner): bool => $banner->isTargetAvailable())
+            ->values();
 
         return response()->json([
             'data' => $banners,
         ]);
+    }
+
+    public function recordImpression(int|string $id): JsonResponse
+    {
+        Banner::query()->whereKey($id)->increment('impressions_count');
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function recordClick(int|string $id): JsonResponse
+    {
+        Banner::query()->whereKey($id)->increment('clicks_count');
+
+        return response()->json(['ok' => true]);
     }
 }

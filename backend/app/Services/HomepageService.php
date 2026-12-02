@@ -527,8 +527,10 @@ class HomepageService
                     ->where('position', $position)
                     ->orderBy('sort_order', 'asc')
                     ->orderBy('id', 'desc')
-                    ->limit($limit)
-                    ->get();
+                    ->get()
+                    ->filter(fn (Banner $banner): bool => $banner->isTargetAvailable())
+                    ->take($limit)
+                    ->values();
                 break;
 
             case 'categories':
@@ -591,7 +593,9 @@ class HomepageService
                 ])
                     ->withCount(['reviews as reviews_count' => fn ($rq) => $rq->where('status', 'approved')])
                     ->withAvg(['reviews as reviews_avg_rating' => fn ($rq) => $rq->where('status', 'approved')], 'rating')
-                    ->where('status', 'active');
+                    ->where('status', 'active')
+                    ->whereHas('brand', fn ($b) => $b->where('is_active', true))
+                    ->whereHas('category', fn ($c) => $c->where('is_active', true));
 
                 if (! empty($productIds) && is_array($productIds)) {
                     $query->whereIn('id', $productIds);

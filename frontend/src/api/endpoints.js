@@ -24,6 +24,8 @@ const EP = {
     `/attributes/${attributeId}/values`,
   // ── Banners & Homepage ───────────────────────────────────────────
   BANNERS: '/banners',
+  BANNER_IMPRESSION: (id) => `/banners/${id}/impression`,
+  BANNER_CLICK: (id) => `/banners/${id}/click`,
   HOMEPAGE: '/homepage',
 
   // ── Cart ──────────────────────────────────────────────

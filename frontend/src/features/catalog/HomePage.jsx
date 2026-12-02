@@ -67,6 +67,12 @@ function HeroBannerCarousel({ banners = [], autoplayInterval = 4000 }) {
     setImageFailed(false)
   }, [desktopImg])
 
+  useEffect(() => {
+    if (banner?.id) {
+      axiosClient.post(EP.BANNER_IMPRESSION(banner.id)).catch(() => {})
+    }
+  }, [banner?.id])
+
   if (bannerList.length === 0) {
     return (
       <div className="relative h-72 md:h-96 bg-gradient-to-br from-surface-container via-surface-container-high to-primary-container/20 rounded-2xl overflow-hidden flex items-center px-8 md:px-16">
@@ -154,6 +160,11 @@ function HeroBannerCarousel({ banners = [], autoplayInterval = 4000 }) {
 
           <Link
             to={ctaLink}
+            onClick={() => {
+              if (banner?.id) {
+                axiosClient.post(EP.BANNER_CLICK(banner.id)).catch(() => {})
+              }
+            }}
             className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-on-primary rounded-xl font-bold hover:bg-primary-dark transition-all active:scale-95 shadow-md"
           >
             {ctaText}

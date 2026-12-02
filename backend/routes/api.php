@@ -111,6 +111,12 @@ Route::get(
     '/banners',
     [BannerController::class, 'index'],
 )->name('api.banners.index');
+Route::post('/banners/{id}/impression', [BannerController::class, 'recordImpression'])
+    ->whereNumber('id')
+    ->name('api.banners.impression');
+Route::post('/banners/{id}/click', [BannerController::class, 'recordClick'])
+    ->whereNumber('id')
+    ->name('api.banners.click');
 
 Route::get(
     '/categories',

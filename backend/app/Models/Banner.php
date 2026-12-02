@@ -23,8 +23,12 @@ class Banner extends Model
         'alt_text',
         'cta_label',
         'target_url',
+        'target_type',
+        'target_id',
         'position',
         'sort_order',
+        'impressions_count',
+        'clicks_count',
         'start_at',
         'end_at',
         'is_active',
@@ -40,6 +44,9 @@ class Banner extends Model
     {
         return [
             'sort_order' => 'integer',
+            'target_id' => 'integer',
+            'impressions_count' => 'integer',
+            'clicks_count' => 'integer',
             'start_at' => 'datetime',
             'end_at' => 'datetime',
             'is_active' => 'boolean',
@@ -127,13 +134,51 @@ class Banner extends Model
 
         return $query->where('is_active', true)
             ->where(function ($q) {
-                $q->whereNull('status')->orWhere('status', '!=', 'inactive');
+                $q->whereNull('status')->orWhere('status', 'published');
             })
+            ->whereNotNull('image_path')
+            ->where('image_path', '!=', '')
             ->where(function ($q) use ($now) {
                 $q->whereNull('start_at')->orWhere('start_at', '<=', $now);
             })
             ->where(function ($q) use ($now) {
                 $q->whereNull('end_at')->orWhere('end_at', '>=', $now);
             });
+    }
+
+    /**
+     * Ensure banner links do not point to discontinued products, categories, or ended flash sales.
+     */
+    public function isTargetAvailable(): bool
+    {
+        if (empty($this->image_path)) {
+            return false;
+        }
+
+        if ($this->target_type === 'product' && $this->target_id) {
+            return Product::query()
+                ->whereKey($this->target_id)
+                ->where('status', 'active')
+                ->whereHas('brand', fn ($b) => $b->where('is_active', true))
+                ->whereHas('category', fn ($c) => $c->where('is_active', true))
+                ->exists();
+        }
+
+        if ($this->target_type === 'category' && $this->target_id) {
+            return Category::query()
+                ->whereKey($this->target_id)
+                ->where('is_active', true)
+                ->exists();
+        }
+
+        if ($this->target_type === 'flash_sale' && $this->target_id) {
+            return FlashSale::query()
+                ->whereKey($this->target_id)
+                ->whereIn('status', ['scheduled', 'active'])
+                ->where('end_at', '>', now())
+                ->exists();
+        }
+
+        return true;
     }
 }
