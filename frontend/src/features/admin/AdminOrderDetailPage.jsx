@@ -55,6 +55,13 @@ export default function AdminOrderDetailPage() {
   const [updating, setUpdating] = useState(false)
   const [verifyingGateway, setVerifyingGateway] = useState(false)
   const [simulatingPayment, setSimulatingPayment] = useState(false)
+  const [bankConfirmForm, setBankConfirmForm] = useState({
+    transaction_no: '',
+    received_amount: '',
+    note: '',
+    confirm_amount_mismatch: false,
+  })
+  const [confirmingBankTransfer, setConfirmingBankTransfer] = useState(false)
   const [refundDrafts, setRefundDrafts] = useState({})
   const [savingRefundPaymentId, setSavingRefundPaymentId] = useState(null)
   const [gatewayRefundPaymentId, setGatewayRefundPaymentId] = useState(null)
@@ -86,6 +93,12 @@ export default function AdminOrderDetailPage() {
         const ord = data.data ?? data
         setOrder(ord)
         setSelectedShipperId(ord.shipper_id ? String(ord.shipper_id) : '')
+        setBankConfirmForm({
+          transaction_no: '',
+          received_amount: String(Math.round(Number(ord.total_amount ?? ord.total ?? 0))),
+          note: '',
+          confirm_amount_mismatch: false,
+        })
         // Reset next status selection
         const available = VALID_TRANSITIONS[ord.status] || []
         setNextStatus(available[0] || '')
@@ -163,6 +176,42 @@ export default function AdminOrderDetailPage() {
       showToast(err.message || 'Không thể mô phỏng thanh toán.', 'error')
     } finally {
       setSimulatingPayment(false)
+    }
+  }
+
+  const handleConfirmBankTransfer = async (event) => {
+    event.preventDefault()
+    if (!order) return
+
+    const expectedTotal = Math.round(Number(order.total_amount ?? order.total ?? 0))
+    const receivedVal = bankConfirmForm.received_amount !== ''
+      ? Number(bankConfirmForm.received_amount)
+      : expectedTotal
+    const hasMismatch = Number.isFinite(receivedVal) && Math.abs(receivedVal - expectedTotal) >= 1
+
+    if (hasMismatch && !bankConfirmForm.confirm_amount_mismatch) {
+      showToast('Số tiền thực nhận không khớp tổng tiền đơn hàng. Vui lòng kiểm tra hoặc xác nhận chênh lệch.', 'warning')
+      return
+    }
+
+    setConfirmingBankTransfer(true)
+    try {
+      const { data } = await axiosClient.post(EP.ADMIN_CONFIRM_BANK_TRANSFER(order.id), {
+        transaction_no: bankConfirmForm.transaction_no.trim() || undefined,
+        received_amount: receivedVal,
+        note: bankConfirmForm.note.trim() || undefined,
+        confirm_amount_mismatch: Boolean(bankConfirmForm.confirm_amount_mismatch),
+      })
+      showToast(
+        data.message || 'Xác nhận thanh toán chuyển khoản ngân hàng thành công.',
+        data.amount_mismatch ? 'warning' : 'success',
+      )
+      fetchOrder()
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Không thể xác nhận thanh toán chuyển khoản.'
+      showToast(msg, 'error')
+    } finally {
+      setConfirmingBankTransfer(false)
     }
   }
 
@@ -490,14 +539,46 @@ export default function AdminOrderDetailPage() {
                 </div>
               )}
               {(order.payments || []).length > 0 && (
-                <div className="pt-2 border-t border-outline-variant/15 space-y-1.5 text-[11px]">
-                  <p className="font-semibold text-on-surface-variant">Lịch sử giao dịch cổng ({order.payments.length}):</p>
+                <div className="pt-2 border-t border-outline-variant/15 space-y-2 text-[11px]">
+                  <p className="font-semibold text-on-surface-variant">Lịch sử giao dịch & xác nhận ({order.payments.length}):</p>
                   {order.payments.slice(0, 3).map((p) => (
-                    <div key={p.id} className="flex items-center justify-between gap-2 bg-surface-container-low rounded-lg px-2.5 py-1.5">
-                      <span className="font-mono truncate text-on-surface">{p.transaction_code}</span>
-                      <span className="text-outline shrink-0">
-                        {p.status} · {(p.webhook_events || []).length > 0 ? 'Đã có Webhook' : 'Chưa có Webhook'}
-                      </span>
+                    <div key={p.id} className="bg-surface-container-low rounded-lg px-2.5 py-2 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono truncate text-on-surface">{p.transaction_code}</span>
+                        <span className="text-outline shrink-0">
+                          {p.status} · {p.verification_mode === 'manual_bank_transfer'
+                            ? 'Xác nhận thủ công (CK)'
+                            : p.status === 'success'
+                              ? 'Tự động qua cổng'
+                              : ((p.webhook_events || []).length > 0 ? 'Đã có Webhook' : 'Chưa xác nhận')}
+                        </span>
+                      </div>
+                      {p.gateway_transaction_id && (
+                        <p className="font-mono text-[10px] text-primary break-all">Mã GD NH/Cổng: {p.gateway_transaction_id}</p>
+                      )}
+                      {p.verified_by && (
+                        <p className="text-[10px] text-secondary">
+                          Người xác nhận: <strong>{p.verified_by.name}</strong> {p.paid_at ? `• ${formatDateTime(p.paid_at)}` : ''}
+                        </p>
+                      )}
+                      {p.received_amount != null && Number(p.received_amount) !== Number(p.amount) && (
+                        <p className="text-[10px] text-amber-500 font-semibold">
+                          Thực nhận: {formatCurrencyVND(p.received_amount)} (Đơn: {formatCurrencyVND(p.amount)})
+                        </p>
+                      )}
+                      {p.verification_note && (
+                        <p className="text-[10px] text-on-surface-variant italic">Ghi chú: {p.verification_note}</p>
+                      )}
+                      {(p.status_histories || []).length > 0 && (
+                        <div className="pt-1 border-t border-outline-variant/10 space-y-0.5">
+                          {p.status_histories.slice(0, 3).map((ph) => (
+                            <div key={ph.id} className="flex justify-between gap-2 text-[10px] text-outline">
+                              <span>{ph.from_status || 'init'} → {ph.to_status}{ph.actor?.name ? ` (${ph.actor.name})` : ''}</span>
+                              <span>{formatDateTime(ph.created_at)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -769,7 +850,100 @@ export default function AdminOrderDetailPage() {
 
         {/* Right: State Machine Workflow Controls (4 cols) */}
         <div className="lg:col-span-4 space-y-6">
-          {['bank_transfer', 'momo'].includes(order.payment_method) && order.payment_status !== 'paid' && (isAdmin() || hasPermission('orders.manage')) && (
+          {order.payment_method === 'bank_transfer' &&
+            order.payment_status !== 'paid' &&
+            !['cancelled', 'delivered'].includes(order.status) &&
+            (isAdmin() || hasPermission('orders.manage')) && (
+              <div className="bg-primary/5 rounded-2xl border border-primary/30 p-5 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-on-surface flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-primary text-base">account_balance</span>
+                      Xác nhận thanh toán chuyển khoản
+                    </h3>
+                    <p className="text-xs text-on-surface-variant mt-1">
+                      Kiểm tra sao kê ngân hàng trước khi xác nhận đã nhận tiền đơn hàng.
+                    </p>
+                  </div>
+                </div>
+
+                <form onSubmit={handleConfirmBankTransfer} className="space-y-3 text-xs">
+                  <div className="space-y-1">
+                    <label className="font-semibold text-on-surface-variant block">
+                      Mã giao dịch ngân hàng (tùy chọn)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={bankConfirmForm.transaction_no}
+                      onChange={(e) => setBankConfirmForm((prev) => ({ ...prev, transaction_no: e.target.value }))}
+                      placeholder="VD: FT263360012345"
+                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3 py-2 text-on-surface font-mono focus:outline-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-semibold text-on-surface-variant block">
+                      Số tiền thực nhận (VNĐ)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={bankConfirmForm.received_amount}
+                      onChange={(e) => setBankConfirmForm((prev) => ({ ...prev, received_amount: e.target.value }))}
+                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3 py-2 text-on-surface font-mono focus:outline-none focus:ring-2 focus:ring-primary"
+                      required
+                    />
+                  </div>
+
+                  {bankConfirmForm.received_amount !== '' &&
+                    Math.abs(Number(bankConfirmForm.received_amount) - Math.round(Number(order.total_amount ?? order.total ?? 0))) >= 1 && (
+                      <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 space-y-2 text-amber-700 dark:text-amber-300">
+                        <p className="font-semibold">
+                          Cảnh báo chênh lệch: Thực nhận {formatCurrencyVND(Number(bankConfirmForm.received_amount))} khác với tổng đơn {formatCurrencyVND(order.total_amount ?? order.total)}.
+                        </p>
+                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(bankConfirmForm.confirm_amount_mismatch)}
+                            onChange={(e) => setBankConfirmForm((prev) => ({ ...prev, confirm_amount_mismatch: e.target.checked }))}
+                            className="rounded border-warning text-warning focus:ring-warning"
+                          />
+                          <span>Tôi đã kiểm tra và vẫn xác nhận ghi nhận khoản tiền này</span>
+                        </label>
+                      </div>
+                    )}
+
+                  <div className="space-y-1">
+                    <label className="font-semibold text-on-surface-variant block">
+                      Ghi chú kiểm tra / đối soát
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      value={bankConfirmForm.note}
+                      onChange={(e) => setBankConfirmForm((prev) => ({ ...prev, note: e.target.value }))}
+                      placeholder="VD: Đã khớp lệnh VietQR trên sao kê Vietcombank"
+                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3 py-2 text-on-surface focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+                    />
+                  </div>
+
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    loading={confirmingBankTransfer}
+                    disabled={confirmingBankTransfer}
+                    className="w-full"
+                  >
+                    <span className="material-symbols-outlined text-sm">check_circle</span>
+                    Xác nhận thanh toán
+                  </Button>
+                </form>
+              </div>
+            )}
+
+          {order.payment_method === 'momo' && order.payment_status !== 'paid' && (isAdmin() || hasPermission('orders.manage')) && (
             <div className="bg-amber-500/5 rounded-2xl border border-amber-500/25 p-5 space-y-3">
               <div>
                 <h3 className="text-sm font-bold text-on-surface">Mô phỏng thanh toán (ĐATN)</h3>

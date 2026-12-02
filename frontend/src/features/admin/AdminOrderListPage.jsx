@@ -270,9 +270,15 @@ export default function AdminOrderListPage() {
       })
     }
     if (paymentStatusParam) {
+      const payLabel =
+        paymentStatusParam === 'awaiting_bank_confirmation'
+          ? 'Chờ xác nhận CK'
+          : paymentStatusParam === 'paid'
+            ? 'Đã thanh toán'
+            : 'Chưa thanh toán'
       list.push({
         key: 'payment_status',
-        label: `Thanh toán: ${paymentStatusParam === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}`,
+        label: `Thanh toán: ${payLabel}`,
         onRemove: () => updateQueryParam('payment_status', ''),
       })
     }
@@ -458,6 +464,7 @@ export default function AdminOrderListPage() {
           onChange={(e) => updateQueryParam('payment_status', e.target.value)}
           options={[
             { value: '', label: 'Tất cả thanh toán' },
+            { value: 'awaiting_bank_confirmation', label: 'Chờ xác nhận CK' },
             { value: 'paid', label: 'Đã thanh toán (Paid)' },
             { value: 'unpaid', label: 'Chưa thanh toán (Unpaid)' },
           ]}

@@ -54,7 +54,14 @@ class OrderFilterQueryBuilder
         }
 
         if (! empty($filters['payment_status'])) {
-            $query->where('payment_status', strtolower((string) $filters['payment_status']));
+            $payFilter = strtolower((string) $filters['payment_status']);
+            if ($payFilter === 'awaiting_bank_confirmation') {
+                $query->where('payment_method', 'bank_transfer')
+                    ->where('payment_status', 'pending')
+                    ->whereNotIn('status', ['cancelled', 'delivered']);
+            } else {
+                $query->where('payment_status', $payFilter);
+            }
         }
 
         if (! empty($filters['payment_method'])) {

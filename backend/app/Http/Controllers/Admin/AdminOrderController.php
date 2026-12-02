@@ -10,10 +10,12 @@ use App\Models\Inventory;
 use App\Models\InventoryTransaction;
 use App\Models\Order;
 use App\Models\OrderAssignmentHistory;
+use App\Models\OrderOperationAudit;
 use App\Models\OrderRecipientHistory;
 use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Models\PaymentRefund;
+use App\Models\PaymentStatusHistory;
 use App\Models\User;
 use App\Services\FlashSaleOrderService;
 use App\Services\OrderMailService;
@@ -214,6 +216,8 @@ class AdminOrderController extends Controller
             'statusHistories.user',
             'shippingMethod',
             'payments',
+            'payments.verifiedBy:id,name,email',
+            'payments.statusHistories.actor:id,name',
             'payments.refunds',
             'payments.webhookEvents',
             'coupon',
@@ -229,6 +233,10 @@ class AdminOrderController extends Controller
                 'gateway_succeeded_at',
                 'refund_note',
                 'refund_confirmed_by',
+                'verified_by_user_id',
+                'verification_mode',
+                'received_amount',
+                'verification_note',
             ])
         );
 
@@ -378,16 +386,23 @@ class AdminOrderController extends Controller
     }
 
     /**
-     * Admin xác nhận đã nhận tiền chuyển khoản ngân hàng (VietQR).
+     * Admin xác nhận đã nhận tiền chuyển khoản ngân hàng (VietQR / Chuyển khoản thủ công).
      */
     public function confirmBankTransfer(Request $request, int|string $id): JsonResponse
     {
+        $validated = $request->validate([
+            'transaction_no' => ['nullable', 'string', 'max:100'],
+            'note' => ['nullable', 'string', 'max:500'],
+            'received_amount' => ['nullable', 'numeric', 'min:0'],
+            'confirm_amount_mismatch' => ['sometimes', 'boolean'],
+        ]);
+
         $userId = $request->user()->id;
         $adminName = $request->user()->name;
-        $note = $request->input('note', "Quản trị viên {$adminName} xác nhận đã khớp lệnh chuyển khoản ngân hàng");
-        $transNo = $request->input('transaction_no', 'VCB-ADM-'.now()->format('YmdHis'));
+        $transNo = trim((string) ($validated['transaction_no'] ?? '')) ?: 'VCB-ADM-'.now()->format('YmdHis');
+        $rawNote = trim((string) ($validated['note'] ?? ''));
 
-        $result = DB::transaction(function () use ($id, $userId, $note, $transNo) {
+        $result = DB::transaction(function () use ($id, $userId, $adminName, $rawNote, $transNo, $validated, $request) {
             $order = Order::query()->whereKey($id)->lockForUpdate()->firstOrFail();
             $order->load('items');
 
@@ -397,35 +412,108 @@ class AdminOrderController extends Controller
 
             if ($order->payment_method !== 'bank_transfer') {
                 throw ValidationException::withMessages([
-                    'payment_method' => 'Đơn hàng không sử dụng chuyển khoản ngân hàng.',
+                    'payment_method' => 'Đơn hàng không sử dụng phương thức chuyển khoản ngân hàng.',
                 ]);
             }
 
             if (in_array($order->status, ['cancelled', 'delivered'], true)) {
                 throw ValidationException::withMessages([
-                    'status' => 'Không thể xác nhận thanh toán cho đơn hàng đã kết thúc.',
+                    'status' => 'Không thể xác nhận thanh toán cho đơn hàng đã hủy hoặc đã kết thúc.',
+                ]);
+            }
+
+            $expectedAmount = (float) $order->total_amount;
+            $receivedAmount = array_key_exists('received_amount', $validated) && $validated['received_amount'] !== null
+                ? (float) $validated['received_amount']
+                : $expectedAmount;
+            $difference = $receivedAmount - $expectedAmount;
+            $hasMismatch = abs($difference) >= 1.0;
+
+            if ($hasMismatch && ! $request->boolean('confirm_amount_mismatch')) {
+                return [
+                    'mismatch_blocked' => true,
+                    'expected_amount' => $expectedAmount,
+                    'received_amount' => $receivedAmount,
+                    'difference' => $difference,
+                ];
+            }
+
+            $duplicateRef = Payment::query()
+                ->where('method', 'bank_transfer')
+                ->where('status', 'success')
+                ->where('gateway_transaction_id', $transNo)
+                ->where('order_id', '!=', $order->id)
+                ->exists();
+
+            if ($duplicateRef) {
+                throw ValidationException::withMessages([
+                    'transaction_no' => "Mã giao dịch ngân hàng \"{$transNo}\" đã được gắn cho một đơn hàng khác.",
                 ]);
             }
 
             $fromStatus = $order->status;
-            $payment = Payment::firstOrCreate(
-                [
+            $payment = Payment::query()
+                ->where('order_id', $order->id)
+                ->where('method', 'bank_transfer')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $payment) {
+                $payment = Payment::create([
                     'order_id' => $order->id,
                     'method' => 'bank_transfer',
-                ],
-                [
                     'transaction_code' => 'PAY-BANK-'.Str::upper(Str::random(14)),
                     'idempotency_key' => 'bank_order_'.$order->id.'_'.uniqid(),
                     'amount' => $order->total_amount,
                     'currency_code' => 'VND',
-                ]
-            );
+                    'status' => 'pending',
+                ]);
+            }
+
+            $previousPaymentStatus = $payment->status;
+            $mismatchNote = $hasMismatch
+                ? sprintf(
+                    'Chênh lệch thực nhận %s đ (kỳ vọng %s đ). ',
+                    number_format($receivedAmount),
+                    number_format($expectedAmount)
+                )
+                : '';
+            $finalNote = trim($mismatchNote.($rawNote ?: "Quản trị viên {$adminName} đã kiểm tra sao kê và xác nhận thanh toán."));
+
+            $responseData = is_array($payment->response_data) ? $payment->response_data : [];
+            $responseData['manual_confirmation'] = [
+                'verified_by_user_id' => $userId,
+                'verified_by_name' => $adminName,
+                'verified_at' => now()->toIso8601String(),
+                'transaction_no' => $transNo,
+                'received_amount' => $receivedAmount,
+                'expected_amount' => $expectedAmount,
+                'amount_mismatch' => $hasMismatch,
+                'note' => $finalNote,
+            ];
 
             $payment->update([
                 'status' => 'success',
                 'gateway_transaction_id' => $transNo,
                 'paid_at' => now(),
-                'response_data' => ['note' => $note],
+                'verified_by_user_id' => $userId,
+                'verification_mode' => 'manual_bank_transfer',
+                'received_amount' => $receivedAmount,
+                'verification_note' => $finalNote,
+                'response_data' => $responseData,
+            ]);
+
+            PaymentStatusHistory::create([
+                'payment_id' => $payment->id,
+                'order_id' => $order->id,
+                'user_id' => $userId,
+                'from_status' => $previousPaymentStatus,
+                'to_status' => 'success',
+                'verification_mode' => 'manual_bank_transfer',
+                'received_amount' => $receivedAmount,
+                'gateway_transaction_id' => $transNo,
+                'note' => $finalNote,
+                'created_at' => now(),
             ]);
 
             $newStatus = $fromStatus === 'pending' ? 'confirmed' : $fromStatus;
@@ -454,7 +542,26 @@ class AdminOrderController extends Controller
                 'user_id' => $userId,
                 'from_status' => $fromStatus,
                 'status' => $newStatus,
-                'note' => "Admin duyệt thanh toán VietQR: {$note} (Mã GD: {$transNo})",
+                'note' => "Admin duyệt thanh toán chuyển khoản: {$finalNote} (Mã GD: {$transNo})",
+                'created_at' => now(),
+            ]);
+
+            OrderOperationAudit::create([
+                'order_id' => $order->id,
+                'order_code' => $order->order_code,
+                'actor_type' => 'admin',
+                'actor_id' => $userId,
+                'action' => 'confirm_bank_transfer',
+                'from_status' => $fromStatus,
+                'to_status' => $newStatus,
+                'status' => 'success',
+                'message' => $finalNote,
+                'metadata' => [
+                    'transaction_no' => $transNo,
+                    'received_amount' => $receivedAmount,
+                    'expected_amount' => $expectedAmount,
+                    'amount_mismatch' => $hasMismatch,
+                ],
                 'created_at' => now(),
             ]);
 
@@ -466,21 +573,45 @@ class AdminOrderController extends Controller
                 }
             });
 
-            return ['order' => $order->fresh(['items', 'payments']), 'already_paid' => false];
+            return [
+                'order' => $order->fresh(['items', 'payments.verifiedBy:id,name,email', 'payments.statusHistories.actor:id,name']),
+                'already_paid' => false,
+                'amount_mismatch' => $hasMismatch,
+            ];
         });
+
+        if (! empty($result['mismatch_blocked'])) {
+            return response()->json([
+                'message' => 'Số tiền thực nhận ('.number_format((float) $result['received_amount']).' đ) không khớp với tổng tiền đơn hàng ('.number_format((float) $result['expected_amount']).' đ). Vui lòng kiểm tra lại hoặc xác nhận chênh lệch.',
+                'code' => 'AMOUNT_MISMATCH',
+                'expected_amount' => $result['expected_amount'],
+                'received_amount' => $result['received_amount'],
+                'difference' => $result['difference'],
+                'errors' => [
+                    'received_amount' => ['Số tiền thực nhận không khớp với số tiền đơn hàng.'],
+                ],
+            ], 422);
+        }
 
         if ($result['already_paid']) {
             return response()->json([
-                'message' => 'Đơn hàng này đã được xác nhận thanh toán trước đó.',
+                'message' => 'Đơn hàng này đã được xác nhận thanh toán trước đó, không thể xác nhận trùng lặp.',
+                'code' => 'PAYMENT_ALREADY_CONFIRMED',
                 'data' => $result['order'],
-            ]);
+            ], 409);
         }
 
         $order = $result['order'];
-        $order->load(['items.variant.product', 'statusHistories.user', 'payments']);
+        $order->load(['items.variant.product', 'statusHistories.user', 'payments.verifiedBy:id,name,email', 'payments.statusHistories.actor:id,name']);
+        $order->payments->each(fn (Payment $p) => $p->makeVisible([
+            'verified_by_user_id', 'verification_mode', 'received_amount', 'verification_note',
+        ]));
 
         return response()->json([
-            'message' => 'Xác nhận thanh toán chuyển khoản ngân hàng thành công.',
+            'message' => ! empty($result['amount_mismatch'])
+                ? 'Đã xác nhận thanh toán chuyển khoản (có ghi nhận chênh lệch số tiền).'
+                : 'Xác nhận thanh toán chuyển khoản ngân hàng thành công.',
+            'amount_mismatch' => (bool) ($result['amount_mismatch'] ?? false),
             'data' => $order,
         ]);
     }
