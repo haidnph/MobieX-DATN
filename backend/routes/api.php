@@ -366,6 +366,25 @@ Route::middleware([
     'active',
     'permission:brands.manage',
 ])->group(function (): void {
+    Route::get(
+        '/admin/brands',
+        [BrandController::class, 'adminIndex'],
+    )->name('api.admin.brands.index');
+
+    Route::post(
+        '/admin/brands/{id}/deactivate',
+        [BrandController::class, 'deactivate'],
+    )
+        ->whereNumber('id')
+        ->name('api.admin.brands.deactivate');
+
+    Route::post(
+        '/admin/brands/{id}/restore',
+        [BrandController::class, 'restore'],
+    )
+        ->whereNumber('id')
+        ->name('api.admin.brands.restore');
+
     Route::post(
         '/brands',
         [BrandController::class, 'store'],

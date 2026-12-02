@@ -8,13 +8,47 @@ use App\Http\Requests\Catalog\UpdateBrandRequest;
 use App\Http\Resources\Catalog\BrandResource;
 use App\Models\Brand;
 use App\Models\Product;
+use App\Services\HomepageService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Cache;
 
 class BrandController extends Controller
 {
+    /**
+     * Retrieve all brands (active and inactive) for administrators with product counts and filters.
+     */
+    public function adminIndex(Request $request): AnonymousResourceCollection
+    {
+        $query = Brand::query()->withCount('products');
+
+        $status = $request->query('status');
+        if ($status === 'active' || $status === '1' || $status === 'true') {
+            $query->where('status', true);
+        } elseif ($status === 'inactive' || $status === '0' || $status === 'false') {
+            $query->where('status', false);
+        }
+
+        if ($request->filled('search')) {
+            $kw = trim((string) $request->query('search'));
+            $query->where(function ($sub) use ($kw): void {
+                $sub->where('name', 'like', "%{$kw}%")
+                    ->orWhere('slug', 'like', "%{$kw}%")
+                    ->orWhere('description', 'like', "%{$kw}%");
+            });
+        }
+
+        $perPage = min(max((int) $request->query('per_page', 50), 1), 100);
+        $brands = $query->orderBy('name')->orderBy('id')->paginate($perPage);
+
+        return BrandResource::collection($brands)
+            ->additional([
+                'message' => 'Admin brands retrieved successfully.',
+            ]);
+    }
+
     /**
      * Retrieve visible brands with pagination.
      *
@@ -86,17 +120,77 @@ class BrandController extends Controller
         UpdateBrandRequest $request,
         int $id,
     ): JsonResponse {
-        $brand = Brand::query()->findOrFail($id);
+        $brand = Brand::query()->withCount('products')->findOrFail($id);
+        $wasActive = (bool) $brand->status;
 
         $brand->fill($request->validated());
         $brand->save();
 
+        Cache::increment('product_cache_version');
+        app(HomepageService::class)->clearCache();
+
+        $warning = null;
+        if ($wasActive && ! $brand->status && (int) $brand->products_count > 0) {
+            $warning = "Thương hiệu đang liên kết với {$brand->products_count} sản phẩm. Lịch sử sản phẩm và đơn hàng vẫn được bảo toàn.";
+        }
+
         return response()->json([
             'message' => 'Brand updated successfully.',
+            'warning' => $warning,
             'data' => [
                 'brand' => BrandResource::make(
-                    $brand->refresh(),
+                    $brand->refresh()->loadCount('products'),
                 )->resolve($request),
+            ],
+        ]);
+    }
+
+    /**
+     * Ngừng hoạt động thương hiệu (giữ nguyên toàn bộ liên kết & lịch sử sản phẩm).
+     */
+    public function deactivate(Request $request, int $id): JsonResponse
+    {
+        $brand = Brand::query()->withCount('products')->findOrFail($id);
+        $brand->status = false;
+        $brand->save();
+
+        Cache::increment('product_cache_version');
+        app(HomepageService::class)->clearCache();
+
+        $productsCount = (int) $brand->products_count;
+
+        return response()->json([
+            'message' => $productsCount > 0
+                ? "Đã ngừng hoạt động thương hiệu \"{$brand->name}\" ({$productsCount} sản phẩm liên kết vẫn giữ nguyên dữ liệu lịch sử)."
+                : "Đã ngừng hoạt động thương hiệu \"{$brand->name}\".",
+            'products_count' => $productsCount,
+            'data' => [
+                'brand' => BrandResource::make($brand)->resolve($request),
+            ],
+        ]);
+    }
+
+    /**
+     * Khôi phục hoạt động thương hiệu (kể cả từ SoftDeletes hoặc trạng thái ngừng hoạt động).
+     */
+    public function restore(Request $request, int $id): JsonResponse
+    {
+        $brand = Brand::withTrashed()->withCount('products')->findOrFail($id);
+
+        if ($brand->trashed()) {
+            $brand->restore();
+        }
+
+        $brand->status = true;
+        $brand->save();
+
+        Cache::increment('product_cache_version');
+        app(HomepageService::class)->clearCache();
+
+        return response()->json([
+            'message' => "Đã khôi phục thương hiệu \"{$brand->name}\" thành công.",
+            'data' => [
+                'brand' => BrandResource::make($brand->loadCount('products'))->resolve($request),
             ],
         ]);
     }

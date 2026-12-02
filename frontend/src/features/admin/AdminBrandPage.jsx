@@ -1,18 +1,17 @@
 // src/features/admin/AdminBrandPage.jsx
-// Admin brand catalog management: listing, creation, modification, and safe deletion.
+// Admin brand catalog management powered by AdminDataListBlueprint & MobieX Design System.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
+import { AdminDataListBlueprint } from '../../blueprints'
 import {
   Button,
   Input,
-  Select,
   Badge,
   Modal,
   ConfirmModal,
-  Spinner,
   Icon,
 } from '../../design-system'
 
@@ -29,12 +28,19 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
+const STATUS_TABS = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'active', label: 'Hoạt động' },
+  { key: 'inactive', label: 'Ngừng hoạt động' },
+]
+
 export default function AdminBrandPage() {
   const { showToast } = useToast()
 
   const [brands, setBrands] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
 
   // Create / Edit modal
   const [modalOpen, setModalOpen] = useState(false)
@@ -50,15 +56,21 @@ export default function AdminBrandPage() {
     status: true,
   })
 
-  // Delete dialog
+  // Delete / Disable confirm dialogs
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [statusActionTarget, setStatusActionTarget] = useState(null)
+  const [togglingStatus, setTogglingStatus] = useState(false)
 
-  // ── Fetch Brands ───────────────────────────────────────────────────────────
+  // ── Fetch Brands (Admin endpoint shows active + inactive + products_count) ─
   const fetchBrands = useCallback(async () => {
     setLoading(true)
     try {
-      const { data } = await axiosClient.get(EP.BRANDS)
+      const params = { per_page: 100 }
+      if (statusFilter !== 'all') params.status = statusFilter
+      if (search.trim()) params.search = search.trim()
+
+      const { data } = await axiosClient.get(EP.ADMIN_BRANDS, { params })
       const list = data.data ?? data
       setBrands(Array.isArray(list) ? list : [])
     } catch {
@@ -66,7 +78,7 @@ export default function AdminBrandPage() {
     } finally {
       setLoading(false)
     }
-  }, [showToast])
+  }, [search, statusFilter, showToast])
 
   useEffect(() => {
     fetchBrands()
@@ -122,11 +134,11 @@ export default function AdminBrandPage() {
 
     try {
       if (editingBrand) {
-        await axiosClient.patch(`${EP.BRANDS}/${editingBrand.id}`, payload)
-        showToast('Cập nhật thương hiệu thành công!')
+        const { data } = await axiosClient.patch(`${EP.BRANDS}/${editingBrand.id}`, payload)
+        showToast(data.warning || 'Cập nhật thương hiệu thành công!', data.warning ? 'warning' : 'success')
       } else {
         await axiosClient.post(EP.BRANDS, payload)
-        showToast('Tạo thương hiệu mới thành công!')
+        showToast('Tạo thương hiệu mới thành công!', 'success')
       }
       setModalOpen(false)
       fetchBrands()
@@ -142,13 +154,35 @@ export default function AdminBrandPage() {
     }
   }
 
-  // ── Delete Handler ────────────────────────────────────────────────────────
+  // ── Deactivate / Restore Handler ──────────────────────────────────────────
+  const handleConfirmStatusToggle = async () => {
+    if (!statusActionTarget) return
+    const isActive = Boolean(statusActionTarget.status ?? statusActionTarget.is_active ?? true)
+    setTogglingStatus(true)
+    try {
+      if (isActive) {
+        const { data } = await axiosClient.post(EP.ADMIN_BRAND_DEACTIVATE(statusActionTarget.id))
+        showToast(data.message || 'Đã ngừng hoạt động thương hiệu.', 'warning')
+      } else {
+        const { data } = await axiosClient.post(EP.ADMIN_BRAND_RESTORE(statusActionTarget.id))
+        showToast(data.message || 'Đã khôi phục thương hiệu thành công!', 'success')
+      }
+      setStatusActionTarget(null)
+      fetchBrands()
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Không thể cập nhật trạng thái thương hiệu.', 'error')
+    } finally {
+      setTogglingStatus(false)
+    }
+  }
+
+  // ── Safe Delete Handler (Only when no products/references exist) ──────────
   const handleDelete = async () => {
     if (!deleteTarget) return
     setDeleting(true)
     try {
       await axiosClient.delete(`${EP.BRANDS}/${deleteTarget.id}`)
-      showToast('Đã xóa thương hiệu thành công!')
+      showToast('Đã xóa thương hiệu chưa phát sinh liên kết thành công!', 'success')
       setDeleteTarget(null)
       fetchBrands()
     } catch (err) {
@@ -159,146 +193,152 @@ export default function AdminBrandPage() {
     }
   }
 
-  // ── Filtered Brands ───────────────────────────────────────────────────────
   const filteredBrands = useMemo(() => {
-    if (!search.trim()) return brands
     const q = search.toLowerCase().trim()
-    return brands.filter(
-      (b) =>
+    return brands.filter((b) => {
+      if (!q) return true
+      return (
         b.name?.toLowerCase().includes(q) ||
         b.slug?.toLowerCase().includes(q) ||
         b.description?.toLowerCase().includes(q)
-    )
+      )
+    })
   }, [brands, search])
 
+  const columns = [
+    {
+      key: 'brand',
+      header: 'Thương hiệu',
+      render: (b) => {
+        const logoUrl = b.logo ?? b.logo_url
+        return (
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-surface-container-high border border-outline-variant/20 overflow-hidden flex items-center justify-center shrink-0 p-1">
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt={b.name}
+                  className="w-full h-full object-contain"
+                  onError={(e) => {
+                    e.target.onerror = null
+                    e.target.style.display = 'none'
+                  }}
+                />
+              ) : (
+                <Icon name="branding_watermark" size="sm" className="text-outline" />
+              )}
+            </div>
+            <div>
+              <p className="font-semibold text-on-surface">{b.name}</p>
+              <p className="text-xs text-outline font-mono">#{b.id} • {b.slug}</p>
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      key: 'products_count',
+      header: 'Sản phẩm liên kết',
+      align: 'center',
+      render: (b) => (
+        <span className="px-2.5 py-0.5 rounded-full bg-surface-container-high text-xs font-mono font-bold text-on-surface">
+          {Number(b.products_count ?? 0)}
+        </span>
+      ),
+    },
+    {
+      key: 'description',
+      header: 'Mô tả',
+      render: (b) => (
+        <span className="text-xs text-on-surface-variant line-clamp-2 max-w-xs">
+          {b.description || '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      align: 'center',
+      render: (b) => {
+        const isActive = Boolean(b.status ?? b.is_active ?? true)
+        return (
+          <Badge variant={isActive ? 'success' : 'warning'} size="sm">
+            {isActive ? 'Hoạt động' : 'Ngừng hoạt động'}
+          </Badge>
+        )
+      },
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      render: (b) => {
+        const isActive = Boolean(b.status ?? b.is_active ?? true)
+        const hasProducts = Number(b.products_count ?? 0) > 0
+        return (
+          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="p-1.5"
+              onClick={() => handleOpenEdit(b)}
+              title="Chỉnh sửa"
+            >
+              <Icon name="edit" size="xs" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={isActive ? 'text-warning hover:bg-warning/15 px-2 text-xs' : 'text-secondary hover:bg-secondary/15 px-2 text-xs font-semibold'}
+              onClick={() => setStatusActionTarget(b)}
+              title={isActive ? 'Ngừng hoạt động' : 'Khôi phục hoạt động'}
+            >
+              <Icon name={isActive ? 'pause_circle' : 'play_circle'} size="xs" />
+              <span className="ml-1">{isActive ? 'Ngừng' : 'Khôi phục'}</span>
+            </Button>
+            {!hasProducts && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-error hover:bg-error/15 p-1.5"
+                onClick={() => setDeleteTarget(b)}
+                title="Xóa thương hiệu (chưa có sản phẩm liên kết)"
+              >
+                <Icon name="delete" size="xs" />
+              </Button>
+            )}
+          </div>
+        )
+      },
+    },
+  ]
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-on-surface">Quản lý Thương hiệu</h1>
-          <p className="text-sm text-outline mt-1">
-            Quản lý danh sách các nhà sản xuất, đối tác cung cấp thiết bị và phụ kiện
-          </p>
-        </div>
-        <Button onClick={handleOpenCreate} variant="primary" className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-base">add</span>
-          Thêm thương hiệu
-        </Button>
-      </div>
-
-      {/* Filter bar */}
-      <div className="bg-surface-container rounded-2xl p-4 border border-outline-variant/20 flex flex-col sm:flex-row gap-4 items-center justify-between">
-        <div className="relative w-full sm:w-80">
-          <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-lg">
-            search
-          </span>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm theo tên hãng, slug..."
-            className="w-full pl-9 pr-4 py-2 bg-surface-container-low text-on-surface text-sm rounded-xl border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-        </div>
-        <div className="text-xs text-outline">
-          Tổng số: <span className="font-semibold text-on-surface">{brands.length}</span> thương hiệu
-        </div>
-      </div>
-
-      {/* Grid Cards / Table View */}
-      <div className="bg-surface-container rounded-2xl border border-outline-variant/20 overflow-hidden shadow-sm">
-        {loading ? (
-          <div className="flex items-center justify-center py-16">
-            <Spinner size="lg" />
-          </div>
-        ) : filteredBrands.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 text-outline gap-2">
-            <span className="material-symbols-outlined text-4xl">store</span>
-            <p className="text-sm">Không tìm thấy thương hiệu nào phù hợp</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-outline-variant/20 bg-surface-container-high/50 text-xs font-semibold text-outline uppercase tracking-wider">
-                  <th className="py-3 px-4">Thương hiệu</th>
-                  <th className="py-3 px-4">Slug</th>
-                  <th className="py-3 px-4">Mô tả</th>
-                  <th className="py-3 px-4 text-center">Trạng thái</th>
-                  <th className="py-3 px-4 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/10 text-on-surface-variant">
-                {filteredBrands.map((b) => {
-                  const isActive = b.status ?? b.is_active ?? true
-                  const logoUrl = b.logo ?? b.logo_url
-
-                  return (
-                    <tr key={b.id} className="hover:bg-surface-container-high/30 transition-colors">
-                      <td className="py-3.5 px-4 font-semibold text-on-surface">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-surface-container-high border border-outline-variant/20 overflow-hidden flex items-center justify-center shrink-0 p-1">
-                            {logoUrl ? (
-                              <img
-                                src={logoUrl}
-                                alt={b.name}
-                                className="w-full h-full object-contain"
-                                onError={(e) => {
-                                  e.target.onerror = null
-                                  e.target.src =
-                                    'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjZTNlMmU2Ii8+PHRleHQgeD0iMjAiIHk9IjI1IiBmb250LXNpemU9IjEyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSIjN2E3Nzc5Ij7wn4+APC90ZXh0Pjwvc3ZnPg=='
-                                }}
-                              />
-                            ) : (
-                              <span className="material-symbols-outlined text-outline text-xl">branding_watermark</span>
-                            )}
-                          </div>
-                          <div>
-                            <p className="font-semibold text-on-surface">{b.name}</p>
-                            <p className="text-xs text-outline font-mono">ID: #{b.id}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-xs text-outline">{b.slug}</td>
-                      <td className="py-3.5 px-4 text-xs text-on-surface-variant max-w-xs truncate">
-                        {b.description || '—'}
-                      </td>
-                      <td className="py-3.5 px-4 text-center">
-                        <Badge variant={isActive ? 'success' : 'neutral'}>
-                          {isActive ? 'Hoạt động' : 'Tạm ẩn'}
-                        </Badge>
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(b)}
-                            title="Chỉnh sửa"
-                            aria-label={`Chỉnh sửa thương hiệu ${b.name}`}
-                            className="p-1.5 rounded-lg hover:bg-surface-container-high text-on-surface-variant hover:text-primary transition-all cursor-pointer active:scale-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-                          >
-                            <span className="material-symbols-outlined text-lg">edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(b)}
-                            title="Xóa thương hiệu"
-                            aria-label={`Xóa thương hiệu ${b.name}`}
-                            className="p-1.5 rounded-lg hover:bg-error/10 text-on-surface-variant hover:text-error transition-all cursor-pointer active:scale-90 focus-visible:ring-2 focus-visible:ring-error focus-visible:outline-none"
-                          >
-                            <span className="material-symbols-outlined text-lg">delete</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+    <>
+      <AdminDataListBlueprint
+        title="Quản lý Thương hiệu"
+        subtitle={`Danh sách thương hiệu hoạt động & ngừng hoạt động (${filteredBrands.length} thương hiệu)`}
+        breadcrumbItems={[
+          { label: 'Admin', to: '/admin' },
+          { label: 'Thương hiệu' },
+        ]}
+        primaryAction={
+          <Button onClick={handleOpenCreate} variant="primary" size="sm" leftIcon="add">
+            Thêm thương hiệu
+          </Button>
+        }
+        tabs={STATUS_TABS}
+        activeTab={statusFilter}
+        onTabChange={setStatusFilter}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Tìm theo tên thương hiệu, slug..."
+        columns={columns}
+        data={filteredBrands}
+        keyField="id"
+        loading={loading}
+        emptyMessage="Không tìm thấy thương hiệu nào phù hợp."
+      />
 
       {/* Create / Edit Modal */}
       <Modal
@@ -339,47 +379,71 @@ export default function AdminBrandPage() {
             <select
               value={form.status ? '1' : '0'}
               onChange={(e) => setForm({ ...form, status: e.target.value === '1' })}
-              className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary"
+              className="px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-on-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             >
-              <option value="1">Hoạt động (Cho phép bán sản phẩm)</option>
-              <option value="0">Tạm ẩn</option>
+              <option value="1">Hoạt động (Cho phép gán sản phẩm mới)</option>
+              <option value="0">Ngừng hoạt động (Không cho gán sản phẩm mới)</option>
             </select>
+            {editingBrand && Number(editingBrand.products_count ?? 0) > 0 && !form.status && (
+              <p className="text-xs text-warning mt-1">
+                Cảnh báo: Hiện có {editingBrand.products_count} sản phẩm thuộc thương hiệu này (dữ liệu lịch sử vẫn được giữ nguyên).
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium text-on-surface-variant">Mô tả thương hiệu</label>
+            <label className="text-sm font-medium text-on-surface-variant">Mô tả</label>
             <textarea
+              rows={3}
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
-              rows={3}
-              placeholder="Nhập thông tin giới thiệu về thương hiệu, xuất xứ..."
-              className="w-full bg-surface-container-low text-on-surface placeholder:text-outline rounded-xl px-3 py-2 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+              placeholder="Thông tin giới thiệu ngắn về thương hiệu..."
+              className="px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-on-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
             />
-            {errors.description && <p className="text-xs text-error">{errors.description[0]}</p>}
           </div>
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-outline-variant/10">
-            <Button type="button" variant="ghost" onClick={() => setModalOpen(false)} disabled={submitting}>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button type="button" variant="ghost" onClick={() => setModalOpen(false)}>
               Hủy
             </Button>
             <Button type="submit" variant="primary" loading={submitting}>
-              {editingBrand ? 'Lưu thay đổi' : 'Tạo mới'}
+              {editingBrand ? 'Lưu thay đổi' : 'Tạo thương hiệu'}
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* Delete Confirmation */}
+      {/* Deactivate / Restore Confirmation */}
+      <ConfirmModal
+        open={Boolean(statusActionTarget)}
+        onClose={() => setStatusActionTarget(null)}
+        onConfirm={handleConfirmStatusToggle}
+        title={
+          (statusActionTarget?.status ?? true)
+            ? 'Ngừng hoạt động thương hiệu'
+            : 'Khôi phục hoạt động thương hiệu'
+        }
+        message={
+          (statusActionTarget?.status ?? true)
+            ? `Thương hiệu "${statusActionTarget?.name}" hiện có ${statusActionTarget?.products_count ?? 0} sản phẩm liên kết. Khi ngừng hoạt động, không thể gán thương hiệu này cho sản phẩm mới nhưng lịch sử sản phẩm và đơn hàng vẫn được bảo toàn.`
+            : `Khôi phục thương hiệu "${statusActionTarget?.name}" về trạng thái Hoạt động?`
+        }
+        confirmText={(statusActionTarget?.status ?? true) ? 'Ngừng hoạt động' : 'Khôi phục'}
+        variant={(statusActionTarget?.status ?? true) ? 'warning' : 'primary'}
+        loading={togglingStatus}
+      />
+
+      {/* Delete Confirmation (only shown when products_count === 0) */}
       <ConfirmModal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
-        title="Chuyển vào Thùng rác"
-        message={`Bạn có chắc chắn muốn chuyển thương hiệu "${deleteTarget?.name}" vào Thùng rác? Bạn có thể khôi phục lại bất kỳ lúc nào.`}
-        confirmText="Chuyển vào Thùng rác"
+        title="Xác nhận xóa thương hiệu"
+        message={`Thương hiệu "${deleteTarget?.name}" chưa có sản phẩm liên kết. Bạn có chắc muốn xóa thương hiệu này?`}
+        confirmText="Xóa"
         variant="danger"
         loading={deleting}
       />
-    </div>
+    </>
   )
 }

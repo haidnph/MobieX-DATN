@@ -34,7 +34,8 @@ export default function AdminProductCreatePage() {
         if (!active) return
         if (bRes.status === 'fulfilled') {
           const bData = bRes.value.data.data ?? bRes.value.data
-          setBrands(Array.isArray(bData) ? bData : bData?.data ?? [])
+          const rawBrands = Array.isArray(bData) ? bData : bData?.data ?? []
+          setBrands(rawBrands.filter((b) => b.status !== false))
         }
         if (cRes.status === 'fulfilled') {
           const cData = cRes.value.data.data ?? cRes.value.data

@@ -1145,6 +1145,15 @@ class ProductController extends Controller
             'primary_index' => 'nullable|integer|min:0|max:10',
         ]);
 
+        if (! empty($validated['brand_id'])) {
+            $brand = Brand::find($validated['brand_id']);
+            if ($brand && ! $brand->status) {
+                throw ValidationException::withMessages([
+                    'brand_id' => ["Thương hiệu \"{$brand->name}\" hiện đang ngừng hoạt động và không thể gán cho sản phẩm mới."],
+                ]);
+            }
+        }
+
         $product = DB::transaction(function () use ($request, $validated, $isAccessory, $hasVariants) {
             $productData = collect($validated)->only([
                 'name',
@@ -1440,6 +1449,19 @@ class ProductController extends Controller
             'specifications.*.sort_order' => 'nullable|integer|min:0',
             'image_url' => 'nullable|string|max:1000',
         ]);
+
+        if (
+            array_key_exists('brand_id', $validated) &&
+            ! empty($validated['brand_id']) &&
+            (int) $validated['brand_id'] !== (int) $product->brand_id
+        ) {
+            $newBrand = Brand::find($validated['brand_id']);
+            if ($newBrand && ! $newBrand->status) {
+                throw ValidationException::withMessages([
+                    'brand_id' => ["Không thể chuyển sản phẩm sang thương hiệu \"{$newBrand->name}\" đang ngừng hoạt động."],
+                ]);
+            }
+        }
 
         $oldStatus = $product->status;
 
@@ -2114,11 +2136,11 @@ class ProductController extends Controller
 
     private function validateProductRestoreReadiness(Product $product): ?string
     {
-        if ($product->brand && ! $product->brand->is_active) {
+        if ($product->brand && ! ($product->brand->status ?? $product->brand->is_active ?? true)) {
             return "Không thể khôi phục bán: Thương hiệu \"{$product->brand->name}\" hiện đang ngừng hoạt động.";
         }
 
-        if ($product->category && ! $product->category->is_active) {
+        if ($product->category && ! ($product->category->status ?? $product->category->is_active ?? true)) {
             return "Không thể khôi phục bán: Danh mục \"{$product->category->name}\" hiện đang ngừng hoạt động.";
         }
 
