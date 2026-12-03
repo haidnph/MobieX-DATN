@@ -28,7 +28,7 @@ export default function AdminProductCreatePage() {
     setLoadingMeta(true)
     Promise.allSettled([
       axiosClient.get(EP.BRANDS, { signal: controller.signal }),
-      axiosClient.get(EP.CATEGORIES, { signal: controller.signal }),
+      axiosClient.get(EP.CATEGORIES, { params: { tree: true }, signal: controller.signal }),
     ])
       .then(([bRes, cRes]) => {
         if (!active) return

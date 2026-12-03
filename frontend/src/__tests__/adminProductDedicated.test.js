@@ -134,4 +134,44 @@ describe('Admin Product Dedicated Form & UX Logic', () => {
     expect(ProductForm).toBeDefined()
     expect(typeof ProductForm).toBe('function')
   })
+
+  it('flattens both flat parent_id lists and nested tree categories in parent-child order', async () => {
+    const { flattenCategoryTree } = await import('../utils/categoryTree')
+
+    const flat = [
+      { id: 3, name: 'iPhone', parent_id: 1, sort_order: 1 },
+      { id: 2, name: 'Phụ kiện', parent_id: null, sort_order: 2 },
+      { id: 1, name: 'Điện thoại', parent_id: null, sort_order: 1 },
+      { id: 4, name: 'Ốp lưng', parent_id: 2, sort_order: 1 },
+    ]
+    expect(flattenCategoryTree(flat).map((c) => `${'— '.repeat(c._depth)}${c.name}`)).toEqual([
+      'Điện thoại',
+      '— iPhone',
+      'Phụ kiện',
+      '— Ốp lưng',
+    ])
+
+    const nested = [
+      {
+        id: 1,
+        name: 'Điện thoại',
+        sort_order: 1,
+        children: [
+          {
+            id: 3,
+            name: 'iPhone',
+            sort_order: 1,
+            children: [{ id: 5, name: 'iPhone 16 Series', sort_order: 1, children: [] }],
+          },
+        ],
+      },
+      { id: 2, name: 'Phụ kiện', sort_order: 2, children: [] },
+    ]
+    expect(flattenCategoryTree(nested).map((c) => `${'— '.repeat(c._depth)}${c.name}`)).toEqual([
+      'Điện thoại',
+      '— iPhone',
+      '— — iPhone 16 Series',
+      'Phụ kiện',
+    ])
+  })
 })

@@ -33,7 +33,7 @@ export default function AdminProductEditPage() {
     Promise.allSettled([
       axiosClient.get(EP.ADMIN_PRODUCT_DETAIL(id)),
       axiosClient.get(EP.BRANDS),
-      axiosClient.get(EP.CATEGORIES),
+      axiosClient.get(EP.CATEGORIES, { params: { tree: true } }),
     ])
       .then(([pRes, bRes, cRes]) => {
         // Handle Product detail

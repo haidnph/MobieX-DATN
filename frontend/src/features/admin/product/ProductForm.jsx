@@ -10,6 +10,7 @@ import ProductImageGallery from '../../../components/admin/ProductImageGallery'
 import VariantImageManager from '../../../components/admin/VariantImageManager'
 import axiosClient from '../../../api/axiosClient'
 import EP from '../../../api/endpoints'
+import { flattenCategoryTree } from '../../../utils/categoryTree'
 
 function slugify(text) {
   return text
@@ -79,6 +80,8 @@ export default function ProductForm({
   const [isDirty, setIsDirty] = useState(false)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [autoSlug, setAutoSlug] = useState(!isEdit)
+
+  const hierarchicalCategories = useMemo(() => flattenCategoryTree(categories), [categories])
 
     // Thuộc tính và giá trị thuộc tính theo danh mục
   const [categoryAttributes, setCategoryAttributes] = useState([])
@@ -1364,9 +1367,9 @@ if (categoryAttributes.length === 0) {
                 className="w-full bg-surface-container-low text-on-surface rounded-xl px-3.5 py-2.5 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
               >
                 <option value="">-- Chọn danh mục --</option>
-                {categories.map((c) => (
+                {hierarchicalCategories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {`${'— '.repeat(c._depth)}${c.name}`}
                   </option>
                 ))}
               </select>
