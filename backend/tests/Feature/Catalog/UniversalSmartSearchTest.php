@@ -270,4 +270,48 @@ class UniversalSmartSearchTest extends TestCase
         $this->assertTrue($response->json('data.has_typo'));
         $this->assertStringContainsString('iphone', strtolower($response->json('data.suggested_query')));
     }
+
+    public function test_short_query_ip_does_not_match_unrelated_samsung_chip_ip67_or_flip_products(): void
+    {
+        $samsungA55 = Product::create([
+            'name' => 'Samsung Galaxy A55 5G',
+            'slug' => 'samsung-galaxy-a55-5g',
+            'product_type' => 'phone',
+            'category_id' => $this->phoneCategory->id,
+            'brand_id' => $this->samsung->id,
+            'description' => 'Chip Exynos 1480, man hinh 120Hz, chong nuoc IP67.',
+            'base_price' => 11990000,
+            'status' => 'active',
+        ]);
+        ProductVariant::create([
+            'product_id' => $samsungA55->id,
+            'sku' => 'SS-A55-256-AWE',
+            'price' => 11990000,
+            'is_active' => true,
+        ]);
+
+        $zFlip = Product::create([
+            'name' => 'Samsung Galaxy Z Flip 6',
+            'slug' => 'samsung-galaxy-z-flip-6',
+            'product_type' => 'phone',
+            'category_id' => $this->phoneCategory->id,
+            'brand_id' => $this->samsung->id,
+            'description' => 'Khang nuoc IP48, chip Snapdragon.',
+            'base_price' => 25990000,
+            'status' => 'active',
+        ]);
+        ProductVariant::create([
+            'product_id' => $zFlip->id,
+            'sku' => 'SS-ZF6-256',
+            'price' => 25990000,
+            'is_active' => true,
+        ]);
+
+        $resp = $this->getJson('/api/products?q=ip&per_page=50')->assertOk();
+        $names = array_column($resp->json('data.data'), 'name');
+
+        $this->assertContains('iPhone 16 Pro Max', $names);
+        $this->assertNotContains('Samsung Galaxy A55 5G', $names);
+        $this->assertNotContains('Samsung Galaxy Z Flip 6', $names);
+    }
 }

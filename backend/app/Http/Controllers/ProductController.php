@@ -218,6 +218,84 @@ class ProductController extends Controller
         }
     }
 
+    private function applyWordPrefixWhere($query, string $column, string $term): void
+    {
+        $lower = mb_strtolower(trim($term), 'UTF-8');
+        if ($lower === '') {
+            return;
+        }
+
+        $query->where(function ($wq) use ($column, $lower) {
+            $wq->whereRaw("LOWER({$column}) LIKE ?", ["{$lower}%"])
+                ->orWhereRaw("LOWER({$column}) LIKE ?", ["% {$lower}%"])
+                ->orWhereRaw("LOWER({$column}) LIKE ?", ["%-{$lower}%"])
+                ->orWhereRaw("LOWER({$column}) LIKE ?", ["%/{$lower}%"])
+                ->orWhereRaw("LOWER({$column}) LIKE ?", ["%({$lower}%"]);
+        });
+    }
+
+    private function applySearchTermMatch($query, string $term, ?string $rawFallback = null): void
+    {
+        $clean = trim($term);
+        if ($clean === '') {
+            return;
+        }
+
+        $ascii = \App\Services\Search\SearchSynonyms::stripAccents($clean);
+        $slugTerm = Str::slug($ascii);
+        $isShort = mb_strlen($clean, 'UTF-8') <= 3;
+
+        $query->where(function ($mq) use ($clean, $ascii, $slugTerm, $rawFallback, $isShort) {
+            if ($isShort) {
+                $this->applyWordPrefixWhere($mq, 'products.name', $clean);
+                if ($ascii !== '' && $ascii !== $clean) {
+                    $mq->orWhere(fn ($aq) => $this->applyWordPrefixWhere($aq, 'products.name', $ascii));
+                }
+                if ($slugTerm !== '') {
+                    $mq->orWhere(fn ($sq) => $this->applyWordPrefixWhere($sq, 'products.slug', $slugTerm));
+                }
+                $mq->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($clean, $slugTerm) {
+                    $this->applyWordPrefixWhere($bq, 'brands.name', $clean);
+                    if ($slugTerm !== '') {
+                        $bq->orWhere(fn ($bs) => $this->applyWordPrefixWhere($bs, 'brands.slug', $slugTerm));
+                    }
+                }));
+                $mq->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($clean, $slugTerm) {
+                    $this->applyWordPrefixWhere($cq, 'categories.name', $clean);
+                    if ($slugTerm !== '') {
+                        $cq->orWhere(fn ($cs) => $this->applyWordPrefixWhere($cs, 'categories.slug', $slugTerm));
+                    }
+                }));
+                $mq->orWhereHas('variants', fn ($v) => $v->where('is_active', true)->where(
+                    fn ($vq) => $this->applyWordPrefixWhere($vq, 'product_variants.sku', $clean)
+                ));
+            } else {
+                $mq->where('products.name', 'like', "%{$clean}%")
+                    ->orWhere('products.slug', 'like', "%{$clean}%")
+                    ->orWhere('products.description', 'like', "%{$clean}%")
+                    ->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($clean, $slugTerm) {
+                        $bq->where('name', 'like', "%{$clean}%")
+                            ->orWhere('slug', 'like', "%{$slugTerm}%");
+                    }))
+                    ->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($clean, $slugTerm) {
+                        $cq->where('name', 'like', "%{$clean}%")
+                            ->orWhere('slug', 'like', "%{$slugTerm}%");
+                    }))
+                    ->orWhereHas('variants', fn ($v) => $v->where('is_active', true)->where('sku', 'like', "%{$clean}%"));
+
+                if ($rawFallback && $rawFallback !== $clean) {
+                    $mq->orWhere('products.name', 'like', "%{$rawFallback}%");
+                }
+                if ($ascii !== '' && $ascii !== $clean) {
+                    $mq->orWhere('products.name', 'like', "%{$ascii}%");
+                }
+                if ($slugTerm !== '' && $slugTerm !== $clean) {
+                    $mq->orWhere('products.slug', 'like', "%{$slugTerm}%");
+                }
+            }
+        });
+    }
+
     /**
      * Trả về gợi ý đa tầng (sản phẩm, thương hiệu, danh mục, bí danh, sửa lỗi) cho autocomplete.
      */
@@ -229,21 +307,33 @@ class ProductController extends Controller
 
         $effectiveTerm = $intent->modelAlias ?: ($intent->normalizedQuery ?: $keyword);
         $cleanLower = mb_strtolower($effectiveTerm, 'UTF-8');
-        $slugKeyword = Str::slug($effectiveTerm);
+        $slugKeyword = Str::slug(\App\Services\Search\SearchSynonyms::stripAccents($effectiveTerm));
         $tokens = ! empty($intent->searchTokens) ? $intent->searchTokens : array_filter(preg_split('/\s+/', $effectiveTerm), fn ($t) => mb_strlen($t) > 0);
+        $isShortKeyword = mb_strlen($keyword, 'UTF-8') <= 3;
 
         // 1. Gợi ý thương hiệu trùng khớp (kể cả brand từ intent)
         $brandQuery = Brand::query()->where('status', true)->where('is_active', true);
         if ($intent->brandId) {
-            $brandQuery->where(function ($bq) use ($intent, $keyword, $slugKeyword) {
-                $bq->where('id', $intent->brandId)
-                    ->orWhere('name', 'like', "%{$keyword}%")
-                    ->orWhere('slug', 'like', "%{$slugKeyword}%");
+            $brandQuery->where(function ($bq) use ($intent, $keyword, $slugKeyword, $isShortKeyword) {
+                $bq->where('id', $intent->brandId);
+                if ($isShortKeyword) {
+                    $bq->orWhere(fn ($q) => $this->applyWordPrefixWhere($q, 'brands.name', $keyword));
+                } else {
+                    $bq->orWhere('name', 'like', "%{$keyword}%")
+                        ->orWhere('slug', 'like', "%{$slugKeyword}%");
+                }
             });
         } else {
-            $brandQuery->where(function ($bq) use ($keyword, $slugKeyword) {
-                $bq->where('name', 'like', "%{$keyword}%")
-                    ->orWhere('slug', 'like', "%{$slugKeyword}%");
+            $brandQuery->where(function ($bq) use ($keyword, $slugKeyword, $isShortKeyword) {
+                if ($isShortKeyword) {
+                    $this->applyWordPrefixWhere($bq, 'brands.name', $keyword);
+                    if ($slugKeyword !== '') {
+                        $bq->orWhere(fn ($q) => $this->applyWordPrefixWhere($q, 'brands.slug', $slugKeyword));
+                    }
+                } else {
+                    $bq->where('name', 'like', "%{$keyword}%")
+                        ->orWhere('slug', 'like', "%{$slugKeyword}%");
+                }
             });
         }
         $brands = $brandQuery
@@ -254,15 +344,26 @@ class ProductController extends Controller
         // 2. Gợi ý danh mục trùng khớp (kể cả category từ intent)
         $categoryQuery = Category::query()->where('status', true)->where('is_active', true);
         if ($intent->categoryId) {
-            $categoryQuery->where(function ($cq) use ($intent, $keyword, $slugKeyword) {
-                $cq->where('id', $intent->categoryId)
-                    ->orWhere('name', 'like', "%{$keyword}%")
-                    ->orWhere('slug', 'like', "%{$slugKeyword}%");
+            $categoryQuery->where(function ($cq) use ($intent, $keyword, $slugKeyword, $isShortKeyword) {
+                $cq->where('id', $intent->categoryId);
+                if ($isShortKeyword) {
+                    $cq->orWhere(fn ($q) => $this->applyWordPrefixWhere($q, 'categories.name', $keyword));
+                } else {
+                    $cq->orWhere('name', 'like', "%{$keyword}%")
+                        ->orWhere('slug', 'like', "%{$slugKeyword}%");
+                }
             });
         } else {
-            $categoryQuery->where(function ($cq) use ($keyword, $slugKeyword) {
-                $cq->where('name', 'like', "%{$keyword}%")
-                    ->orWhere('slug', 'like', "%{$slugKeyword}%");
+            $categoryQuery->where(function ($cq) use ($keyword, $slugKeyword, $isShortKeyword) {
+                if ($isShortKeyword) {
+                    $this->applyWordPrefixWhere($cq, 'categories.name', $keyword);
+                    if ($slugKeyword !== '') {
+                        $cq->orWhere(fn ($q) => $this->applyWordPrefixWhere($q, 'categories.slug', $slugKeyword));
+                    }
+                } else {
+                    $cq->where('name', 'like', "%{$keyword}%")
+                        ->orWhere('slug', 'like', "%{$slugKeyword}%");
+                }
             });
         }
         $categories = $categoryQuery
@@ -291,61 +392,15 @@ class ProductController extends Controller
             $productQuery->whereIn('category_id', $catIds);
         }
 
-        // Apply search keyword matching
+        // Apply search keyword matching (word-prefix for short terms, full match for >= 4 chars)
         if ($effectiveTerm !== '') {
-            $asciiEffective = \App\Services\Search\SearchSynonyms::stripAccents($effectiveTerm);
-            $asciiSlug = Str::slug($asciiEffective);
-            $productQuery->where(function ($sub) use ($effectiveTerm, $tokens, $slugKeyword, $keyword, $asciiEffective, $asciiSlug) {
-                $sub->where(function ($phraseQuery) use ($effectiveTerm, $slugKeyword, $keyword, $asciiEffective, $asciiSlug) {
-                    $phraseQuery->where('products.name', 'like', "%{$effectiveTerm}%")
-                        ->orWhere('products.slug', 'like', "%{$effectiveTerm}%")
-                        ->orWhere('products.description', 'like', "%{$effectiveTerm}%")
-                        ->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($effectiveTerm, $slugKeyword) {
-                            $bq->where('name', 'like', "%{$effectiveTerm}%")
-                                ->orWhere('slug', 'like', "%{$slugKeyword}%");
-                        }))
-                        ->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($effectiveTerm, $slugKeyword) {
-                            $cq->where('name', 'like', "%{$effectiveTerm}%")
-                                ->orWhere('slug', 'like', "%{$slugKeyword}%");
-                        }))
-                        ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$effectiveTerm}%"));
-
-                    if ($keyword !== $effectiveTerm) {
-                        $phraseQuery->orWhere('products.name', 'like', "%{$keyword}%");
-                    }
-                    if ($asciiEffective && $asciiEffective !== $effectiveTerm) {
-                        $phraseQuery->orWhere('products.name', 'like', "%{$asciiEffective}%");
-                    }
-                    if ($slugKeyword && $slugKeyword !== $effectiveTerm) {
-                        $phraseQuery->orWhere('products.slug', 'like', "%{$slugKeyword}%");
-                    }
-                    if ($asciiSlug && $asciiSlug !== $slugKeyword) {
-                        $phraseQuery->orWhere('products.slug', 'like', "%{$asciiSlug}%");
-                    }
-                });
+            $productQuery->where(function ($sub) use ($effectiveTerm, $tokens, $keyword) {
+                $this->applySearchTermMatch($sub, $effectiveTerm, $keyword);
 
                 if (count($tokens) > 1) {
                     $sub->orWhere(function ($tokenQuery) use ($tokens) {
                         foreach ($tokens as $token) {
-                            $tokenSlug = Str::slug(\App\Services\Search\SearchSynonyms::stripAccents($token));
-                            $tokenQuery->where(function ($q) use ($token, $tokenSlug) {
-                                $q->where('products.name', 'like', "%{$token}%")
-                                    ->orWhere('products.description', 'like', "%{$token}%")
-                                    ->orWhere('products.slug', 'like', "%{$tokenSlug}%")
-                                    ->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($token, $tokenSlug) {
-                                        $bq->where('name', 'like', "%{$token}%")
-                                            ->orWhere('slug', 'like', "%{$tokenSlug}%");
-                                    }))
-                                    ->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($token, $tokenSlug) {
-                                        $cq->where('name', 'like', "%{$token}%")
-                                            ->orWhere('slug', 'like', "%{$tokenSlug}%");
-                                    }))
-                                    ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$token}%"));
-
-                                if ($tokenSlug && $tokenSlug !== $token) {
-                                    $q->orWhere('products.slug', 'like', "%{$tokenSlug}%");
-                                }
-                            });
+                            $this->applySearchTermMatch($tokenQuery, $token);
                         }
                     });
                 }
@@ -481,61 +536,14 @@ class ProductController extends Controller
             $slugKeyword = Str::slug($effectiveTerm);
 
             if ($effectiveTerm !== '') {
-                $asciiEffective = \App\Services\Search\SearchSynonyms::stripAccents($effectiveTerm);
-                $asciiSlug = Str::slug($asciiEffective);
-                $query->where(function ($sub) use ($effectiveTerm, $tokens, $slugKeyword, $rawKeyword, $asciiEffective, $asciiSlug) {
-                    // Khớp nguyên cụm từ với Tên, Slug, Mô tả, Brand, Category, SKU (có & không dấu)
-                    $sub->where(function ($phraseQuery) use ($effectiveTerm, $slugKeyword, $rawKeyword, $asciiEffective, $asciiSlug) {
-                        $phraseQuery->where('products.name', 'like', "%{$effectiveTerm}%")
-                            ->orWhere('products.slug', 'like', "%{$effectiveTerm}%")
-                            ->orWhere('products.description', 'like', "%{$effectiveTerm}%")
-                            ->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($effectiveTerm, $slugKeyword) {
-                                $bq->where('name', 'like', "%{$effectiveTerm}%")
-                                    ->orWhere('slug', 'like', "%{$slugKeyword}%");
-                            }))
-                            ->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($effectiveTerm, $slugKeyword) {
-                                $cq->where('name', 'like', "%{$effectiveTerm}%")
-                                    ->orWhere('slug', 'like', "%{$slugKeyword}%");
-                            }))
-                            ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$effectiveTerm}%"));
-
-                        if ($rawKeyword !== $effectiveTerm) {
-                            $phraseQuery->orWhere('products.name', 'like', "%{$rawKeyword}%");
-                        }
-                        if ($asciiEffective && $asciiEffective !== $effectiveTerm) {
-                            $phraseQuery->orWhere('products.name', 'like', "%{$asciiEffective}%");
-                        }
-                        if ($slugKeyword && $slugKeyword !== $effectiveTerm) {
-                            $phraseQuery->orWhere('products.slug', 'like', "%{$slugKeyword}%");
-                        }
-                        if ($asciiSlug && $asciiSlug !== $slugKeyword) {
-                            $phraseQuery->orWhere('products.slug', 'like', "%{$asciiSlug}%");
-                        }
-                    });
+                $query->where(function ($sub) use ($effectiveTerm, $tokens, $rawKeyword) {
+                    $this->applySearchTermMatch($sub, $effectiveTerm, $rawKeyword);
 
                     // Khớp đa từ (multi-token): mỗi từ khóa đều phải xuất hiện trên sản phẩm hoặc thuộc tính liên quan
                     if (count($tokens) > 1) {
                         $sub->orWhere(function ($tokenQuery) use ($tokens) {
                             foreach ($tokens as $token) {
-                                $tokenSlug = Str::slug(\App\Services\Search\SearchSynonyms::stripAccents($token));
-                                $tokenQuery->where(function ($q) use ($token, $tokenSlug) {
-                                    $q->where('products.name', 'like', "%{$token}%")
-                                        ->orWhere('products.description', 'like', "%{$token}%")
-                                        ->orWhere('products.slug', 'like', "%{$tokenSlug}%")
-                                        ->orWhereHas('brand', fn ($b) => $b->where('status', true)->where(function ($bq) use ($token, $tokenSlug) {
-                                            $bq->where('name', 'like', "%{$token}%")
-                                                ->orWhere('slug', 'like', "%{$tokenSlug}%");
-                                        }))
-                                        ->orWhereHas('category', fn ($c) => $c->where('status', true)->where(function ($cq) use ($token, $tokenSlug) {
-                                            $cq->where('name', 'like', "%{$token}%")
-                                                ->orWhere('slug', 'like', "%{$tokenSlug}%");
-                                        }))
-                                        ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', "%{$token}%"));
-
-                                    if ($tokenSlug && $tokenSlug !== $token) {
-                                        $q->orWhere('products.slug', 'like', "%{$tokenSlug}%");
-                                    }
-                                });
+                                $this->applySearchTermMatch($tokenQuery, $token);
                             }
                         });
                     }
@@ -763,11 +771,12 @@ class ProductController extends Controller
 
                     $query->orderByRaw(
                         'CASE 
-                            WHEN ? != "" AND LOWER(products.name) LIKE ? THEN 150
-                            WHEN LOWER(products.name) = ? THEN 100
-                            WHEN LOWER(products.name) LIKE ? THEN 80
-                            WHEN LOWER(products.name) LIKE ? THEN 60
-                            WHEN ? != 0 AND products.brand_id = ? THEN 40
+                            WHEN ? != "" AND LOWER(products.name) LIKE ? THEN 200
+                            WHEN LOWER(products.name) = ? THEN 160
+                            WHEN LOWER(products.name) LIKE ? THEN 140
+                            WHEN LOWER(products.name) LIKE ? THEN 110
+                            WHEN ? != 0 AND products.brand_id = ? THEN 80
+                            WHEN LOWER(products.name) LIKE ? THEN 50
                             ELSE 10 
                         END DESC',
                         [
@@ -775,9 +784,10 @@ class ProductController extends Controller
                             $aliasLower ? "%{$aliasLower}%" : '',
                             $cleanLower,
                             "{$cleanLower}%",
+                            "% {$cleanLower}%",
+                            $detectedBrandId,
+                            $detectedBrandId,
                             "%{$cleanLower}%",
-                            $detectedBrandId,
-                            $detectedBrandId,
                         ]
                     )->latest('products.id');
                 } else {
