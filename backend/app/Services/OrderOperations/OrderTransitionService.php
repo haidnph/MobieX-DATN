@@ -10,7 +10,6 @@ use App\Models\CouponRedemption;
 use App\Models\Inventory;
 use App\Models\InventoryTransaction;
 use App\Models\Order;
-use App\Models\OrderAssignmentHistory;
 use App\Models\OrderOperationAudit;
 use App\Models\OrderStatusHistory;
 use App\Models\Payment;
@@ -648,123 +647,6 @@ class OrderTransitionService
                 'order' => null,
                 'from_status' => null,
                 'to_status' => null,
-                'retryable' => $isTransient,
-            ];
-        }
-    }
-
-    /**
-     * Validates and assigns a shipper to an order with row lock & immutable audit trail.
-     *
-     * @return array{ok: bool, bucket: string, code: ?string, message: string, http_status: int, order: ?Order, retryable: bool}
-     */
-    public function executeShipperAssignment(
-        int $orderId,
-        User $shipper,
-        ?int $actorId = null,
-        string $actorType = 'admin',
-        string $note = 'Phân công nhân viên giao hàng',
-        array $context = []
-    ): array {
-        if (! $shipper->is_active || (! $shipper->hasRole('shipper') && ! $shipper->hasPermission('shipper.orders'))) {
-            return [
-                'ok' => false,
-                'bucket' => 'ineligible',
-                'code' => 'INVALID_SHIPPER',
-                'message' => 'Nhân viên giao hàng không hợp lệ hoặc đã ngừng hoạt động.',
-                'http_status' => 422,
-                'order' => null,
-                'retryable' => false,
-            ];
-        }
-
-        try {
-            return DB::transaction(function () use ($orderId, $shipper, $actorId, $actorType, $note, $context): array {
-                $lockedOrder = Order::query()->whereKey($orderId)->lockForUpdate()->first();
-                if (! $lockedOrder) {
-                    return [
-                        'ok' => false,
-                        'bucket' => 'not_found',
-                        'code' => 'ORDER_NOT_FOUND',
-                        'message' => "Không tìm thấy đơn hàng #{$orderId}.",
-                        'http_status' => 404,
-                        'order' => null,
-                        'retryable' => false,
-                    ];
-                }
-
-                if (in_array($lockedOrder->status, ['cancelled', 'delivered'], true)) {
-                    return [
-                        'ok' => false,
-                        'bucket' => 'ineligible',
-                        'code' => 'ORDER_STATUS_CONFLICT',
-                        'message' => 'Không thể phân công đơn hàng đã hủy hoặc đã hoàn tất giao hàng.',
-                        'http_status' => 409,
-                        'order' => $lockedOrder,
-                        'retryable' => false,
-                    ];
-                }
-
-                if ((int) $lockedOrder->shipper_id === (int) $shipper->id) {
-                    return [
-                        'ok' => false,
-                        'bucket' => 'already_processed',
-                        'code' => 'SHIPPER_ALREADY_ASSIGNED',
-                        'message' => "Đơn hàng đã được phân công cho {$shipper->name}.",
-                        'http_status' => 200,
-                        'order' => $lockedOrder,
-                        'retryable' => false,
-                    ];
-                }
-
-                $fromShipperId = $lockedOrder->shipper_id;
-                $lockedOrder->shipper_id = $shipper->id;
-                $lockedOrder->save();
-
-                OrderAssignmentHistory::create([
-                    'order_id' => $lockedOrder->id,
-                    'from_shipper_id' => $fromShipperId,
-                    'to_shipper_id' => $shipper->id,
-                    'assigned_by' => $actorId,
-                    'note' => $note,
-                    'created_at' => now(),
-                ]);
-
-                $this->recordOperationAudit(
-                    actorType: $actorType,
-                    actorId: $actorId,
-                    order: $lockedOrder,
-                    action: $context['audit_action'] ?? 'assign_shipper',
-                    fromStatus: $lockedOrder->status,
-                    toStatus: $lockedOrder->status,
-                    status: 'success',
-                    reasonCode: null,
-                    message: "{$note} -> {$shipper->name}",
-                    batchId: $context['batch_id'] ?? null,
-                    ruleId: $context['rule_id'] ?? null,
-                    metadata: ['shipper_id' => $shipper->id, 'from_shipper_id' => $fromShipperId],
-                );
-
-                return [
-                    'ok' => true,
-                    'bucket' => 'eligible',
-                    'code' => null,
-                    'message' => 'Phân công nhân viên giao hàng thành công.',
-                    'http_status' => 200,
-                    'order' => $lockedOrder->fresh(['shipper']),
-                    'retryable' => false,
-                ];
-            });
-        } catch (Throwable $e) {
-            $isTransient = $this->isTransientDatabaseException($e);
-
-            return [
-                'ok' => false,
-                'bucket' => 'failed',
-                'code' => $isTransient ? 'TRANSIENT_DB_ERROR' : 'EXECUTION_ERROR',
-                'message' => $e->getMessage(),
-                'http_status' => 500,
-                'order' => null,
                 'retryable' => $isTransient,
             ];
         }

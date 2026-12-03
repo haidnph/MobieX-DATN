@@ -1,6 +1,6 @@
 // src/blueprints/index.js
 // MobieX Page Blueprints Registry
-// Standardized templates for Admin, Client, and Shipper pages.
+// Standardized templates for Admin and Client pages.
 
 // Admin Blueprints
 export { default as AdminDashboardBlueprint } from './admin/AdminDashboardBlueprint'
@@ -17,10 +17,3 @@ export { default as ClientProductDetailBlueprint } from './client/ClientProductD
 export { default as ClientCartBlueprint } from './client/ClientCartBlueprint'
 export { default as ClientCheckoutBlueprint } from './client/ClientCheckoutBlueprint'
 export { default as ClientAccountBlueprint } from './client/ClientAccountBlueprint'
-
-// Shipper Layout & Blueprints
-export { default as ShipperMobileLayout } from './shipper/ShipperMobileLayout'
-export { default as ShipperDashboardBlueprint } from './shipper/ShipperDashboardBlueprint'
-export { default as ShipperAssignedOrdersBlueprint } from './shipper/ShipperAssignedOrdersBlueprint'
-export { default as ShipperDeliveryDetailBlueprint } from './shipper/ShipperDeliveryDetailBlueprint'
-export { default as ShipperStatusUpdateBlueprint } from './shipper/ShipperStatusUpdateBlueprint'

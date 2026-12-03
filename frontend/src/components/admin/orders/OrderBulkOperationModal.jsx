@@ -8,7 +8,6 @@ const ACTION_TITLES = {
   confirm: 'Xác nhận đơn hàng hàng loạt',
   prepare: 'Chuyển chuẩn bị hàng hàng loạt',
   update_status: 'Cập nhật trạng thái hàng loạt',
-  assign_shipper: 'Phân công nhân viên giao hàng hàng loạt',
   cancel: 'Hủy đơn hàng hàng loạt',
 }
 
@@ -35,13 +34,11 @@ export default function OrderBulkOperationModal({
   selectedOrderIds = [],
   filters = {},
   selectedOrdersMap = {},
-  shippers = [],
   onCompleted,
 }) {
   const { showToast } = useToast()
 
   const [targetStatus, setTargetStatus] = useState('processing')
-  const [shipperId, setShipperId] = useState('')
   const [note, setNote] = useState('')
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewError, setPreviewError] = useState('')
@@ -71,16 +68,14 @@ export default function OrderBulkOperationModal({
     setPreviewError('')
     setNote('')
     setTargetStatus(action === 'prepare' ? 'processing' : 'confirmed')
-    setShipperId(shippers[0]?.id ? String(shippers[0].id) : '')
     idempotencyKeyRef.current = `blk_${action}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 
     return () => clearPoll()
-  }, [open, action, shippers])
+  }, [open, action])
 
   const buildPayload = () => {
     const parameters = {}
     if (action === 'update_status') parameters.target_status = targetStatus
-    if (action === 'assign_shipper' && shipperId) parameters.shipper_id = Number(shipperId)
     if (note.trim()) {
       parameters.note = note.trim()
       if (action === 'cancel') parameters.cancel_reason = note.trim()
@@ -108,9 +103,8 @@ export default function OrderBulkOperationModal({
   const canRunPreview = useMemo(() => {
     if (!open || !action) return false
     if (selectionMode === 'ids' && selectedOrderIds.length === 0) return false
-    if (action === 'assign_shipper' && !shipperId) return false
     return true
-  }, [open, action, selectionMode, selectedOrderIds.length, shipperId])
+  }, [open, action, selectionMode, selectedOrderIds.length])
 
   const runPreview = async () => {
     if (!canRunPreview) return
@@ -130,7 +124,7 @@ export default function OrderBulkOperationModal({
     if (open && canRunPreview && !batchResult) {
       runPreview()
     }
-  }, [open, action, targetStatus, shipperId])
+  }, [open, action, targetStatus])
 
   const startBatchPolling = (batchId) => {
     clearPoll()
@@ -263,20 +257,7 @@ export default function OrderBulkOperationModal({
                 />
               )}
 
-              {action === 'assign_shipper' && (
-                <Select
-                  label="Chọn nhân viên giao hàng (Shipper)"
-                  value={shipperId}
-                  onChange={(e) => setShipperId(e.target.value)}
-                  options={
-                    shippers.length > 0
-                      ? shippers.map((s) => ({ value: String(s.id), label: `${s.name} (${s.phone || s.email})` }))
-                      : [{ value: '', label: 'Không có shipper hoạt động' }]
-                  }
-                />
-              )}
-
-              <div className={action === 'update_status' || action === 'assign_shipper' ? '' : 'md:col-span-2'}>
+              <div className={action === 'update_status' ? '' : 'md:col-span-2'}>
                 <Input
                   label={action === 'cancel' ? 'Lý do hủy đơn hàng loạt' : 'Ghi chú thao tác (lưu Audit Log)'}
                   placeholder={action === 'cancel' ? 'Ví dụ: Khách yêu cầu hủy hàng loạt...' : 'Ghi chú nghiệp vụ (tùy chọn)'}

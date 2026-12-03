@@ -9,7 +9,6 @@ use App\Models\CouponRedemption;
 use App\Models\Inventory;
 use App\Models\InventoryTransaction;
 use App\Models\Order;
-use App\Models\OrderAssignmentHistory;
 use App\Models\OrderOperationAudit;
 use App\Models\OrderRecipientHistory;
 use App\Models\OrderStatusHistory;
@@ -162,7 +161,6 @@ class AdminOrderController extends Controller
         $query = Order::query()
             ->with([
                 'user',
-                'shipper',
                 'items.variant.product',
                 'statusHistories',
                 'shippingMethod',
@@ -207,10 +205,6 @@ class AdminOrderController extends Controller
     {
         $order = Order::with([
             'user',
-            'shipper',
-            'assignmentHistories.fromShipper',
-            'assignmentHistories.toShipper',
-            'assignmentHistories.assignedBy',
             'recipientHistories.updatedBy',
             'items.variant.product',
             'statusHistories.user',
@@ -695,33 +689,6 @@ class AdminOrderController extends Controller
     }
 
     /**
-     * ADM-ORD-ASSIGN (Decommissioned - Item 10): Vai trò Shipper đã bị loại bỏ.
-     */
-    public function assignShipper(Request $request, int|string $id): JsonResponse
-    {
-        return response()->json([
-            'message' => 'Vai trò Shipper và chức năng gán Shipper riêng lẻ đã ngừng hoạt động theo chuẩn phân quyền mới.',
-            'code' => 'SHIPPER_ROLE_DECOMMISSIONED',
-        ], 410);
-    }
-
-    /**
-     * ADM-ORD-HISTORY: Lịch sử phân công bất biến của đơn hàng (TC-03.05).
-     */
-    public function assignmentHistory(Request $request, int|string $id): JsonResponse
-    {
-        $order = Order::findOrFail($id);
-
-        $histories = $order->assignmentHistories()
-            ->with(['fromShipper', 'toShipper', 'assignedBy'])
-            ->get();
-
-        return response()->json([
-            'data' => $histories,
-        ]);
-    }
-
-    /**
      * ADM-ORD-RECIPIENT: Chỉnh sửa thông tin người nhận (TC-03.08).
      */
     public function updateRecipient(Request $request, int|string $id): JsonResponse
@@ -787,7 +754,7 @@ class AdminOrderController extends Controller
 
         return response()->json([
             'message' => 'Cập nhật thông tin người nhận thành công.',
-            'data' => $order->fresh(['recipientHistories.updatedBy', 'shipper']),
+            'data' => $order->fresh(['recipientHistories.updatedBy']),
         ]);
     }
 
@@ -796,7 +763,7 @@ class AdminOrderController extends Controller
      */
     public function printOrder(Request $request, int|string $id): JsonResponse|Response
     {
-        $order = Order::with(['items.variant.product', 'shippingMethod', 'shipper', 'user'])
+        $order = Order::with(['items.variant.product', 'shippingMethod', 'user'])
             ->findOrFail($id);
 
         $slip = $this->formatOrderSlip($order);
@@ -867,7 +834,7 @@ class AdminOrderController extends Controller
         $uniqueIds = array_values(array_unique($cleanIds));
 
         // Query orders without mutating anything (TC-04.08)
-        $orders = Order::with(['items.variant.product', 'shippingMethod', 'shipper', 'user'])
+        $orders = Order::with(['items.variant.product', 'shippingMethod', 'user'])
             ->whereIn('id', $uniqueIds)
             ->get()
             ->keyBy('id');
@@ -934,11 +901,6 @@ class AdminOrderController extends Controller
                 'latitude' => $order->shipping_latitude,
                 'longitude' => $order->shipping_longitude,
             ],
-            'shipper' => $order->shipper ? [
-                'id' => $order->shipper->id,
-                'name' => $order->shipper->name,
-                'phone' => $order->shipper->phone,
-            ] : null,
             'status' => $order->status,
             'is_cancelled' => $isCancelled,
             'cancel_label' => $isCancelled ? 'ĐÃ HỦY' : null,
@@ -996,10 +958,6 @@ class AdminOrderController extends Controller
                 );
             }
 
-            $shipperText = $slip['shipper']
-                ? sprintf('%s (%s)', $e($slip['shipper']['name']), $e($slip['shipper']['phone'] ?? '—'))
-                : 'Chưa phân công';
-
             $slipsHtml .= sprintf(
                 '<div class="order-slip page-break %s">
                     %s
@@ -1030,7 +988,6 @@ class AdminOrderController extends Controller
                     </div>
 
                     <div class="delivery-info">
-                        <span><strong>Shipper:</strong> %s</span>
                         <span><strong>Thanh toán:</strong> %s (%s)</span>
                     </div>
 
@@ -1066,8 +1023,8 @@ class AdminOrderController extends Controller
                             <span>(Ký và ghi rõ họ tên)</span>
                         </div>
                         <div>
-                            <p>Nhân viên giao hàng</p>
-                            <span>(Ký và xác nhận đã giao)</span>
+                            <p>Nhân viên xử lý đơn</p>
+                            <span>(Ký và ghi rõ họ tên)</span>
                         </div>
                     </div>
                 </div>',
@@ -1082,7 +1039,6 @@ class AdminOrderController extends Controller
                 $e($slip['recipient']['name']),
                 $e($slip['recipient']['phone']),
                 $e($slip['recipient']['address']),
-                $shipperText,
                 $e($slip['payment_method']),
                 $e($slip['payment_status']),
                 $itemsRows,

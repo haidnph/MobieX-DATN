@@ -256,10 +256,6 @@ export default function AppRoutes() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
 
-        {/* ── Legacy Shipper routes decommissioned (Item 10) ── */}
-        <Route path="/shipper/*" element={<Navigate to="/" replace />} />
-        <Route path="/shipper" element={<Navigate to="/" replace />} />
-
         {/* ── Admin portal ── */}
         <Route
           path="/admin"

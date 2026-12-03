@@ -39,8 +39,6 @@ class SmartOrderOperationsTest extends TestCase
 
     private User $viewOnlyUser;
 
-    private User $shipper;
-
     private User $customer;
 
     private ShippingMethod $shippingMethod;
@@ -76,13 +74,6 @@ class SmartOrderOperationsTest extends TestCase
             'is_active' => true,
         ]);
         $this->viewOnlyUser->assignRole('accountant');
-
-        $this->shipper = User::factory()->create([
-            'name' => 'Legacy Delivery Ref',
-            'email' => 'shipper_ops@mobiex.vn',
-            'phone' => '0988777111',
-            'is_active' => false,
-        ]);
 
         $this->customer = User::factory()->create([
             'name' => 'Khách Hàng Test',
@@ -289,7 +280,7 @@ class SmartOrderOperationsTest extends TestCase
 
     public function test_scenario_3_concurrent_admins_detect_conflict_and_avoid_duplicate_processing(): void
     {
-        $order = $this->makeOrder(['status' => 'processing', 'payment_method' => 'cod', 'shipper_id' => $this->shipper->id]);
+        $order = $this->makeOrder(['status' => 'processing', 'payment_method' => 'cod']);
         $initialReserved = $this->inventory->fresh()->reserved_quantity;
         $initialOnHand = $this->inventory->fresh()->on_hand_quantity;
 
@@ -416,7 +407,7 @@ class SmartOrderOperationsTest extends TestCase
 
         // Shipping order MUST NOT auto-complete even if OrderDeliveryConfirmed fires
         $shippingOrder = $this->makeOrder(['status' => 'shipping', 'payment_method' => 'cod']);
-        event(new OrderDeliveryConfirmed($shippingOrder, 'shipper', $this->shipper->id, 'bad-ship-complete'));
+        event(new OrderDeliveryConfirmed($shippingOrder, 'admin', $this->superAdmin->id, 'bad-ship-complete'));
         $this->assertEquals('shipping', $shippingOrder->fresh()->status);
 
         // Received order DOES complete when high-impact rule is explicitly activated
@@ -431,6 +422,12 @@ class SmartOrderOperationsTest extends TestCase
 
     public function test_scenario_6_filtered_selection_export_rbac_and_batch_scale_benchmark(): void
     {
+        // Legacy assign_shipper bulk action is rejected (422)
+        $this->actingAs($this->superAdmin)->postJson('/api/admin/orders/bulk/preview', [
+            'action' => 'assign_shipper',
+            'order_ids' => [1],
+        ])->assertStatus(422);
+
         // RBAC: customer cannot access bulk/automation; view-only accountant cannot mutate
         $this->actingAs($this->customer)->postJson('/api/admin/orders/bulk/preview', [
             'action' => 'confirm',

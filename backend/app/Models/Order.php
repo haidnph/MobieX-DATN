@@ -17,7 +17,6 @@ class Order extends Model
     protected $fillable = [
         'order_code',
         'user_id',
-        'shipper_id',
         'coupon_id',
         'coupon_code',
         'shipping_method_id',
@@ -96,16 +95,6 @@ class Order extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    public function shipper(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'shipper_id');
-    }
-
-    public function assignmentHistories(): HasMany
-    {
-        return $this->hasMany(OrderAssignmentHistory::class)->orderBy('id', 'asc');
     }
 
     public function recipientHistories(): HasMany

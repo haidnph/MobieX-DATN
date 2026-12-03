@@ -48,14 +48,13 @@ class AdminOrderAutomationController extends Controller
         $attentionOrders = Order::query()
             ->whereNotNull('attention_flag')
             ->whereNotIn('status', ['delivered', 'cancelled'])
-            ->with(['user:id,name,phone', 'shipper:id,name'])
+            ->with(['user:id,name,phone'])
             ->latest('attention_flagged_at')
             ->limit(15)
             ->get([
                 'id',
                 'order_code',
                 'user_id',
-                'shipper_id',
                 'shipping_name',
                 'shipping_phone',
                 'total_amount',

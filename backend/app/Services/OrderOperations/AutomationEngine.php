@@ -165,7 +165,7 @@ class AutomationEngine
 
         try {
             $freshOrder = Order::query()
-                ->with(['items.variant.inventory', 'coupon', 'shipper'])
+                ->with(['items.variant.inventory', 'coupon'])
                 ->find($order->id);
 
             if (! $freshOrder) {
@@ -183,7 +183,7 @@ class AutomationEngine
                     $results[] = $this->executeRuleForOrder($rule, $freshOrder, $triggerEvent, $eventKey, $extraContext);
                     // Refresh order after a successful action so subsequent priority rules evaluate latest state
                     $freshOrder = Order::query()
-                        ->with(['items.variant.inventory', 'coupon', 'shipper'])
+                        ->with(['items.variant.inventory', 'coupon'])
                         ->find($freshOrder->id) ?? $freshOrder;
                 } finally {
                     unset(self::$inFlightKeys[$flightKey]);
@@ -226,12 +226,6 @@ class AutomationEngine
         }
         if (isset($conditions['max_total']) && $conditions['max_total'] !== '' && (float) $order->total_amount > (float) $conditions['max_total']) {
             $reasons[] = 'Giá trị đơn vượt ngưỡng tối đa';
-        }
-        if (isset($conditions['shipper_assigned'])) {
-            $hasShipper = ! empty($order->shipper_id);
-            if ($hasShipper !== (bool) $conditions['shipper_assigned']) {
-                $reasons[] = $hasShipper ? 'Đơn đã có shipper' : 'Đơn chưa có shipper';
-            }
         }
         if (! empty($conditions['attention_flag_empty']) && ! empty($order->attention_flag)) {
             $reasons[] = "Đơn đã được gắn cờ ({$order->attention_flag})";

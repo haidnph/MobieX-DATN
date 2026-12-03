@@ -25,8 +25,6 @@ class OrderStateTransitionAndQueryTest extends TestCase
 
     private User $admin;
 
-    private User $shipper;
-
     private User $customer;
 
     private User $customer2;
@@ -49,13 +47,6 @@ class OrderStateTransitionAndQueryTest extends TestCase
             'is_active' => true,
         ]);
         $this->admin->assignRole('admin');
-
-        $this->shipper = User::factory()->create([
-            'name' => 'Nhân viên Giao Lịch sử',
-            'email' => 'shipper_order@mobiex.vn',
-            'phone' => '0988777666',
-            'is_active' => false,
-        ]);
 
         $this->customer = User::factory()->create([
             'name' => 'Khách Hàng A',
@@ -291,7 +282,7 @@ class OrderStateTransitionAndQueryTest extends TestCase
     }
 
     /**
-     * TC-05.03: Đi hết vòng đời hợp lệ và kiểm tra gán shipper, COD thanh toán khi giao (D-01).
+     * TC-05.03: Đi hết vòng đời hợp lệ (Admin vận hành trực tiếp) và COD thanh toán khi giao (D-01).
      */
     public function test_tc_05_03_full_valid_order_lifecycle(): void
     {

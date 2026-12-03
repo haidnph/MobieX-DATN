@@ -12,7 +12,7 @@ class OrderDeliveryConfirmed
 
     public function __construct(
         public Order $order,
-        public string $confirmedByType = 'shipper',
+        public string $confirmedByType = 'admin',
         public ?int $actorId = null,
         public string $eventKey = '',
     ) {

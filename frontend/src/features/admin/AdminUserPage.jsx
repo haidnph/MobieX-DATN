@@ -64,14 +64,6 @@ export const ROLE_CONFIG = {
     badgeClass: 'text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800/60',
     description: 'Cập nhật vận chuyển và xử lý bàn giao đơn hàng.',
   },
-  shipper: {
-    label: 'Shipper (Ngừng dùng)',
-    sublabel: 'Vai trò cũ — Chỉ lưu lịch sử',
-    variant: 'neutral',
-    icon: 'history',
-    badgeClass: 'text-outline bg-surface-container-high border border-outline-variant/30',
-    description: 'Vai trò Shipper đã ngừng hoạt động; tài khoản cũ bị vô hiệu hóa nhưng vẫn giữ lịch sử đơn hàng.',
-  },
   sales: {
     label: 'Bán hàng',
     sublabel: 'Kinh doanh & Khuyến mãi',
@@ -619,7 +611,7 @@ export default function AdminUserPage() {
   }
 
   const adminRoles = roles.filter(
-    (role) => role.slug !== 'customer' && role.slug !== 'shipper' && canAssignUserRole(currentAuthUser, role),
+    (role) => role.slug !== 'customer' && canAssignUserRole(currentAuthUser, role),
   )
 
   return (
@@ -1787,13 +1779,6 @@ export default function AdminUserPage() {
                 ? `Bạn có chắc chắn muốn khóa tài khoản "${statusTarget?.name}" (${statusTarget?.email})? Mọi phiên đăng nhập trên toàn bộ thiết bị sẽ bị thu hồi ngay lập tức.`
                 : `Mở khóa cho tài khoản "${statusTarget?.name}" (${statusTarget?.email})? Người dùng có thể đăng nhập lại bằng mật khẩu hiện tại (phiên cũ không được khôi phục).`}
             </p>
-
-            {statusTarget?.is_active && statusTarget?.roles?.some(r => r.slug === 'shipper') && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-400 flex items-start gap-2">
-                <span className="material-symbols-outlined text-base shrink-0 mt-0.5">warning</span>
-                <span>Đây là tài khoản Shipper. Vui lòng kiểm tra và tái phân công các đơn hàng đang giao nếu có (D-17).</span>
-              </div>
-            )}
 
             {statusTarget?.is_active && (
               <div className="space-y-1.5">

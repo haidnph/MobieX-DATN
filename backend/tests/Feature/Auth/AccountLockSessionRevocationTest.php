@@ -19,7 +19,7 @@ class AccountLockSessionRevocationTest extends TestCase
 
     private User $admin;
 
-    private User $shipper;
+    private User $warehouseStaff;
 
     private User $customer;
 
@@ -45,14 +45,14 @@ class AccountLockSessionRevocationTest extends TestCase
         ]);
         $this->admin->assignRole('admin');
 
-        $this->shipper = User::factory()->create([
+        $this->warehouseStaff = User::factory()->create([
             'name' => 'Nhân viên Kho Vận',
             'email' => 'warehouse_test@mobiex.vn',
             'phone' => '0988111222',
             'password' => Hash::make('Warehouse@123456'),
             'is_active' => true,
         ]);
-        $this->shipper->assignRole('warehouse');
+        $this->warehouseStaff->assignRole('warehouse');
 
         $this->customer = User::factory()->create([
             'name' => 'Khách Hàng Khóa',
@@ -251,12 +251,12 @@ class AccountLockSessionRevocationTest extends TestCase
      */
     public function test_tc_06_07_lock_restrictions_and_audit_log(): void
     {
-        // 1. Khách hàng và Shipper không có quyền gọi khóa tài khoản (403)
+        // 1. Khách hàng và nhân viên kho không có quyền gọi khóa tài khoản (403)
         $this->actingAs($this->customer, 'sanctum')
-            ->postJson("/api/admin/users/{$this->shipper->id}/lock")
+            ->postJson("/api/admin/users/{$this->warehouseStaff->id}/lock")
             ->assertStatus(403);
 
-        $this->actingAs($this->shipper, 'sanctum')
+        $this->actingAs($this->warehouseStaff, 'sanctum')
             ->postJson("/api/admin/users/{$this->customer->id}/lock")
             ->assertStatus(403);
 
@@ -289,9 +289,9 @@ class AccountLockSessionRevocationTest extends TestCase
         $this->assertEquals('ALREADY_LOCKED', $alreadyLockedRes->json('code'));
 
         // 5. Mở khóa tài khoản đang hoạt động -> 409 ALREADY_ACTIVE
-        $this->shipper->forceFill(['is_active' => true])->save();
+        $this->warehouseStaff->forceFill(['is_active' => true])->save();
         $alreadyActiveRes = $this->actingAs($this->admin, 'sanctum')
-            ->postJson("/api/admin/users/{$this->shipper->id}/unlock");
+            ->postJson("/api/admin/users/{$this->warehouseStaff->id}/unlock");
         $alreadyActiveRes->assertStatus(409);
         $this->assertEquals('ALREADY_ACTIVE', $alreadyActiveRes->json('code'));
 
@@ -321,11 +321,11 @@ class AccountLockSessionRevocationTest extends TestCase
     }
 
     /**
-     * TC-06.08: Khóa shipper đang có đơn đang giao, cảnh báo số đơn mở và bảo toàn dữ liệu (D-17).
+     * TC-06.08: Khóa tài khoản nhân viên kho vận thu hồi token ngay lập tức và bảo toàn dữ liệu đơn hàng (D-17).
      */
-    public function test_tc_06_08_lock_shipper_with_open_orders(): void
+    public function test_tc_06_08_lock_warehouse_staff_revokes_token_and_preserves_orders(): void
     {
-        $shipperToken = $this->shipper->createToken('shipper-app')->plainTextToken;
+        $staffToken = $this->warehouseStaff->createToken('warehouse-app')->plainTextToken;
 
         $shippingMethod = ShippingMethod::create([
             'name' => 'Hỏa tốc',
@@ -334,11 +334,10 @@ class AccountLockSessionRevocationTest extends TestCase
             'is_active' => true,
         ]);
 
-        // Tạo đơn hàng đang giao bởi shipper
+        // Tạo đơn hàng đang giao
         $order = Order::create([
-            'order_code' => 'ORD-SHIPPER-001',
+            'order_code' => 'ORD-WH-001',
             'user_id' => $this->customer->id,
-            'shipper_id' => $this->shipper->id,
             'status' => 'shipping',
             'payment_status' => 'pending',
             'payment_method' => 'cod',
@@ -359,24 +358,23 @@ class AccountLockSessionRevocationTest extends TestCase
             'shipping_address_line' => '123 Đường Ship',
         ]);
 
-        // 1. Admin khóa nhân viên kho vận đang có đơn mở -> Trả về cảnh báo có đơn mở
+        // 1. Admin khóa nhân viên kho vận -> Thu hồi toàn bộ token, không có cảnh báo shipper
         $lockRes = $this->actingAs($this->admin, 'sanctum')
-            ->postJson("/api/admin/users/{$this->shipper->id}/lock", [
+            ->postJson("/api/admin/users/{$this->warehouseStaff->id}/lock", [
                 'reason' => 'Nhân viên vi phạm kỷ luật',
             ]);
         $lockRes->assertOk();
-        $this->assertEquals(1, $lockRes->json('data.open_orders_count'));
-        $this->assertNotNull($lockRes->json('data.warning'));
+        $this->assertEquals(0, $lockRes->json('data.open_orders_count'));
+        $this->assertNull($lockRes->json('data.warning'));
 
         // 2. Tài khoản bị khóa dùng token cũ gọi API -> 401
         $this->clearAuth();
-        $this->withHeader('Authorization', "Bearer {$shipperToken}")
+        $this->withHeader('Authorization', "Bearer {$staffToken}")
             ->getJson('/api/admin/orders')
             ->assertStatus(401);
 
-        // Đơn hàng lịch sử vẫn giữ nguyên trạng thái 'shipping' và tham chiếu shipper_id
+        // Đơn hàng lịch sử vẫn giữ nguyên trạng thái 'shipping'
         $this->assertEquals('shipping', $order->fresh()->status);
-        $this->assertEquals($this->shipper->id, $order->fresh()->shipper_id);
     }
 
     /**

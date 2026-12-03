@@ -24,7 +24,7 @@ class BatchOrderPrintTest extends TestCase
 
     protected User $regularUser;
 
-    protected User $shipperUser;
+    protected User $customerUser;
 
     protected ProductVariant $variant;
 
@@ -47,11 +47,11 @@ class BatchOrderPrintTest extends TestCase
         ]);
 
         $customerRole = Role::where('slug', 'customer')->first();
-        $this->shipperUser = User::factory()->create([
+        $this->customerUser = User::factory()->create([
             'is_active' => true,
         ]);
         if ($customerRole) {
-            $this->shipperUser->roles()->attach($customerRole);
+            $this->customerUser->roles()->attach($customerRole);
         }
 
         $category = Category::create([
@@ -440,12 +440,12 @@ class BatchOrderPrintTest extends TestCase
             ]);
         $resUser->assertStatus(403);
 
-        // 3. Shipper user (không có quyền orders.view trong Admin) -> 403
-        $resShipper = $this->actingAs($this->shipperUser, 'sanctum')
+        // 3. Customer user (không có quyền orders.view trong Admin) -> 403
+        $resCustomer = $this->actingAs($this->customerUser, 'sanctum')
             ->postJson('/api/admin/orders/batch-print', [
                 'order_ids' => [$order->id],
             ]);
-        $resShipper->assertStatus(403);
+        $resCustomer->assertStatus(403);
 
         // 4. Admin có quyền -> 200
         $resAdmin = $this->actingAs($this->admin, 'sanctum')

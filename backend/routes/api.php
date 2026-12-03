@@ -1028,11 +1028,6 @@ Route::prefix('admin')
             )->whereNumber('id')->name('orders.print');
 
             Route::get(
-                '/orders/{id}/assignment-history',
-                [AdminOrderController::class, 'assignmentHistory'],
-            )->whereNumber('id')->name('orders.assignment-history');
-
-            Route::get(
                 '/orders/{id}/status-history',
                 [AdminOrderController::class, 'statusHistory'],
             )->whereNumber('id')->name('orders.status-history');
@@ -1081,13 +1076,6 @@ Route::prefix('admin')
             Route::match(['patch', 'post'], '/orders/{id}/cancel', [AdminOrderController::class, 'cancel'])
                 ->whereNumber('id')
                 ->name('orders.cancel');
-
-            Route::post(
-                '/orders/{id}/assign',
-                [AdminOrderController::class, 'assignShipper'],
-            )
-                ->whereNumber('id')
-                ->name('orders.assign');
 
             Route::patch(
                 '/orders/{id}/recipient',
@@ -1396,17 +1384,3 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/vouchers/wallet', [VoucherWalletController::class, 'wallet']);
     Route::post('/vouchers/{id}/collect', [VoucherWalletController::class, 'collect'])->whereNumber('id');
 });
-
-/*
-|--------------------------------------------------------------------------
-| Shipper Dedicated Order Endpoints (Decommissioned - Item 10)
-|--------------------------------------------------------------------------
-*/
-Route::any('/shipper/{any?}', static function (): \Illuminate\Http\JsonResponse {
-    return response()->json([
-        'message' => 'Vai trò và cổng Shipper đã ngừng hoạt động theo chuẩn phân quyền mới.',
-        'code' => 'SHIPPER_ROLE_DECOMMISSIONED',
-    ], 410);
-})
-    ->where('any', '.*')
-    ->middleware(['auth:sanctum', 'active']);

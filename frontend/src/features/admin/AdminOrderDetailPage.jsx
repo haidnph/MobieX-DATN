@@ -35,7 +35,7 @@ const VALID_TRANSITIONS = {
   pending: ['confirmed', 'cancelled'],
   confirmed: ['processing', 'cancelled'],
   processing: ['shipping', 'cancelled'],
-  shipping: [],
+  shipping: ['received', 'delivered'],
   received: ['delivered'],
   delivered: [],
   cancelled: [],
@@ -73,12 +73,6 @@ export default function AdminOrderDetailPage() {
   const [gatewayRefundPaymentId, setGatewayRefundPaymentId] = useState(null)
   const [refreshingGatewayRefundPaymentId, setRefreshingGatewayRefundPaymentId] = useState(null)
 
-  // Shipper assignment state
-  const [shippers, setShippers] = useState([])
-  const [selectedShipperId, setSelectedShipperId] = useState('')
-  const [shipperNote, setShipperNote] = useState('')
-  const [assigningShipper, setAssigningShipper] = useState(false)
-
   // Recipient modal state
   const [showRecipientModal, setShowRecipientModal] = useState(false)
   const [recipientForm, setRecipientForm] = useState({
@@ -98,7 +92,6 @@ export default function AdminOrderDetailPage() {
       .then(({ data }) => {
         const ord = data.data ?? data
         setOrder(ord)
-        setSelectedShipperId(ord.shipper_id ? String(ord.shipper_id) : '')
         setBankConfirmForm({
           transaction_no: '',
           received_amount: String(Math.round(Number(ord.total_amount ?? ord.total ?? 0))),
@@ -285,28 +278,6 @@ export default function AdminOrderDetailPage() {
     }
   }
 
-  const handleAssignShipper = async (e) => {
-    e.preventDefault()
-    if (!selectedShipperId) {
-      showToast('Vui lòng chọn nhân viên giao hàng', 'warning')
-      return
-    }
-    setAssigningShipper(true)
-    try {
-      await axiosClient.post(EP.ADMIN_ORDER_ASSIGN_SHIPPER(id), {
-        shipper_id: Number(selectedShipperId),
-        note: shipperNote.trim() || undefined,
-      })
-      showToast('Phân công nhân viên giao hàng thành công', 'success')
-      setShipperNote('')
-      fetchOrder()
-    } catch (err) {
-      showToast(err.message || 'Không thể phân công shipper', 'error')
-    } finally {
-      setAssigningShipper(false)
-    }
-  }
-
   const openRecipientModal = () => {
     setRecipientForm({
       recipient_name: order.recipient_name || order.shipping_name || '',
@@ -458,30 +429,24 @@ export default function AdminOrderDetailPage() {
               </div>
             </div>
 
-            {/* Shipper & Payment Row */}
+            {/* Shipping & Payment Row */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Historical carrier/shipper reference (read-only after role decommission) */}
               <div className="space-y-3">
                 <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5">
                   <Icon name="local_shipping" className="text-base" />
-                  Vận chuyển & Lịch sử giao nhận
+                  Thông tin vận chuyển
                 </h3>
-                {order.shipper ? (
-                  <div className="bg-surface-container-low p-3 rounded-xl border border-outline-variant/30 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-on-surface">{order.shipper.name}</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-semibold">
-                        Dữ liệu lịch sử cũ
-                      </span>
-                    </div>
-                    <p className="text-xs text-on-surface-variant">SĐT: {order.shipper.phone || '—'}</p>
-                    <p className="text-xs text-on-surface-variant">Email: {order.shipper.email || '—'}</p>
+                <div className="bg-surface-container-low p-3 rounded-xl border border-outline-variant/30 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-outline">Phương thức:</span>
+                    <span className="font-semibold text-on-surface">
+                      {order.shipping_method_name || order.shipping_method?.name || 'Giao hàng tiêu chuẩn'}
+                    </span>
                   </div>
-                ) : (
-                  <div className="bg-surface-container-low p-3 rounded-xl border border-dashed border-outline-variant/40 text-xs text-outline">
-                    Quy trình giao vận do Admin/Kho trực tiếp điều phối trạng thái và xác nhận ĐVVC.
-                  </div>
-                )}
+                  <p className="text-outline">
+                    Quy trình giao nhận do Admin trực tiếp theo dõi và cập nhật trạng thái đơn hàng.
+                  </p>
+                </div>
               </div>
 
               {/* Payment & Promotions */}
@@ -798,32 +763,6 @@ export default function AdminOrderDetailPage() {
                       {rh.note && <p className="text-on-surface-variant italic">Lý do: {rh.note}</p>}
                     </div>
                     <span className="text-outline">{formatDateTime(rh.created_at)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Shipper Assignment Audit */}
-          {(order.assignment_histories || []).length > 0 && (
-            <div className="bg-surface-container rounded-2xl border border-outline-variant/20 p-6 space-y-4">
-              <h3 className="text-sm font-bold text-on-surface uppercase tracking-wider flex items-center gap-2">
-                <span className="material-symbols-outlined text-base text-primary">local_shipping</span>
-                Lịch sử phân công Shipper ({order.assignment_histories.length})
-              </h3>
-              <div className="space-y-3">
-                {order.assignment_histories.map((ah, idx) => (
-                  <div key={idx} className="flex items-start gap-3 text-xs border-l-2 border-primary/40 pl-3">
-                    <div className="flex-1 space-y-1">
-                      <p className="font-semibold text-on-surface">
-                        Chỉ định: <span className="text-primary">{ah.shipper?.name || 'Shipper #' + ah.shipper_id}</span>
-                        {ah.previous_shipper && (
-                          <span className="text-outline"> (Thay thế: {ah.previous_shipper.name})</span>
-                        )}
-                      </p>
-                      {ah.note && <p className="text-on-surface-variant italic">Ghi chú: {ah.note}</p>}
-                    </div>
-                    <span className="text-outline">{formatDateTime(ah.created_at)}</span>
                   </div>
                 ))}
               </div>

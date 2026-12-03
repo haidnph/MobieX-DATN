@@ -24,8 +24,6 @@ class EndToEndCheckoutTest extends TestCase
 
     private User $admin;
 
-    private User $shipper;
-
     private Product $product;
 
     private ProductVariant $variant;
@@ -46,10 +44,6 @@ class EndToEndCheckoutTest extends TestCase
 
         $this->admin = User::factory()->create(['is_active' => true]);
         $this->admin->roles()->attach($adminRole->id);
-
-        $shipperRole = Role::firstOrCreate(['slug' => 'shipper'], ['name' => 'Nhân viên giao hàng']);
-        $this->shipper = User::factory()->create(['is_active' => true]);
-        $this->shipper->roles()->attach($shipperRole->id);
 
         $this->customer = User::factory()->create(['is_active' => true]);
 

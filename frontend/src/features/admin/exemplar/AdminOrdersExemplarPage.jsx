@@ -29,7 +29,6 @@ export default function AdminOrdersExemplarPage() {
   const statusParam = searchParams.get('status') || ''
   const searchParam = searchParams.get('q') || ''
   const paymentStatusParam = searchParams.get('payment_status') || ''
-  const shipperParam = searchParams.get('shipper') || ''
   const fromDateParam = searchParams.get('from_date') || ''
   const toDateParam = searchParams.get('to_date') || ''
   const pageParam = Number(searchParams.get('page')) || 1
@@ -37,24 +36,11 @@ export default function AdminOrdersExemplarPage() {
   const { showToast } = useToast()
 
   const [orders, setOrders] = useState([])
-  const [shippers, setShippers] = useState([])
   const [selectedOrderIds, setSelectedOrderIds] = useState([])
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [loading, setLoading] = useState(true)
   const [keyword, setKeyword] = useState(searchParam)
   const [error, setError] = useState('')
-
-  // Fetch shippers
-  useEffect(() => {
-    axiosClient
-      .get(EP.ADMIN_USERS, { params: { role: 'shipper', status: 'active', per_page: 50 } })
-      .then(({ data }) => {
-        const payload = data.data ?? data
-        const list = Array.isArray(payload) ? payload : payload.data ?? []
-        setShippers(list)
-      })
-      .catch(() => setShippers([]))
-  }, [])
 
   // Fetch orders
   const fetchOrders = () => {
@@ -65,7 +51,6 @@ export default function AdminOrdersExemplarPage() {
     if (statusParam) params.status = statusParam
     if (searchParam) params.q = searchParam
     if (paymentStatusParam) params.payment_status = paymentStatusParam
-    if (shipperParam) params.shipper = shipperParam
     if (fromDateParam) params.from_date = fromDateParam
     if (toDateParam) params.to_date = toDateParam
 
@@ -88,7 +73,7 @@ export default function AdminOrdersExemplarPage() {
 
   useEffect(() => {
     fetchOrders()
-  }, [statusParam, searchParam, paymentStatusParam, shipperParam, fromDateParam, toDateParam, pageParam])
+  }, [statusParam, searchParam, paymentStatusParam, fromDateParam, toDateParam, pageParam])
 
   // Update query params helper
   const updateQueryParam = (key, value) => {
@@ -136,14 +121,6 @@ export default function AdminOrdersExemplarPage() {
         onRemove: () => updateQueryParam('payment_status', ''),
       })
     }
-    if (shipperParam) {
-      const sh = shippers.find((s) => String(s.id) === shipperParam)
-      list.push({
-        key: 'shipper',
-        label: shipperParam === 'unassigned' ? 'Shipper: Chưa phân công' : `Shipper: ${sh?.name || '#' + shipperParam}`,
-        onRemove: () => updateQueryParam('shipper', ''),
-      })
-    }
     if (fromDateParam) {
       list.push({
         key: 'from_date',
@@ -159,7 +136,7 @@ export default function AdminOrdersExemplarPage() {
       })
     }
     return list
-  }, [searchParam, paymentStatusParam, shipperParam, shippers, fromDateParam, toDateParam])
+  }, [searchParam, paymentStatusParam, fromDateParam, toDateParam])
 
   // Table Columns Definition
   const columns = [
@@ -188,19 +165,6 @@ export default function AdminOrdersExemplarPage() {
           </p>
         </div>
       ),
-    },
-    {
-      key: 'shipper',
-      header: 'Shipper phụ trách',
-      render: (order) =>
-        order.shipper ? (
-          <div className="flex items-center gap-1.5 text-xs text-on-surface">
-            <Icon name="local_shipping" size="xs" className="text-primary" />
-            <span className="font-medium">{order.shipper.name}</span>
-          </div>
-        ) : (
-          <span className="text-xs text-outline italic">Chưa chỉ định</span>
-        ),
     },
     {
       key: 'created_at',
@@ -289,17 +253,6 @@ export default function AdminOrdersExemplarPage() {
           { value: '', label: 'Tất cả thanh toán' },
           { value: 'paid', label: 'Đã thanh toán (Paid)' },
           { value: 'unpaid', label: 'Chưa thanh toán (Unpaid)' },
-        ]}
-      />
-
-      <Select
-        placeholder="Shipper"
-        value={shipperParam}
-        onChange={(e) => updateQueryParam('shipper', e.target.value)}
-        options={[
-          { value: '', label: 'Tất cả shipper' },
-          { value: 'unassigned', label: 'Chưa phân công' },
-          ...shippers.map((s) => ({ value: String(s.id), label: s.name })),
         ]}
       />
     </div>

@@ -1,6 +1,6 @@
 // src/features/admin/AdminOrderListPage.jsx
 // Standardized Admin Order Management page powered by AdminDataListBlueprint & MobieX Design System.
-// Fully preserves YC-03 (Shipper/Buyer), YC-04 (Batch Print max 50 / D-08), and YC-05 (Unified Filtering & Search).
+// Fully preserves YC-03 (Admin/Buyer), YC-04 (Batch Print max 50 / D-08), and YC-05 (Unified Filtering & Search).
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -41,7 +41,6 @@ export default function AdminOrderListPage() {
   const statusParam        = searchParams.get('status') || ''
   const searchParam        = searchParams.get('q') || searchParams.get('search') || ''
   const paymentStatusParam = searchParams.get('payment_status') || ''
-  const shipperParam       = searchParams.get('shipper') || ''
   const attentionFlagParam = searchParams.get('attention_flag') || ''
   const fromDateParam      = searchParams.get('from_date') || ''
   const toDateParam        = searchParams.get('to_date') || ''
@@ -52,7 +51,6 @@ export default function AdminOrderListPage() {
   const { showToast } = useToast()
 
   const [orders, setOrders] = useState([])
-  const [shippers, setShippers] = useState([])
   const [selectedOrderIds, setSelectedOrderIds] = useState([])
   const [selectedOrdersMap, setSelectedOrdersMap] = useState({})
   const [selectAllFiltered, setSelectAllFiltered] = useState(false)
@@ -68,12 +66,11 @@ export default function AdminOrderListPage() {
     if (statusParam) f.status = statusParam
     if (searchParam) f.q = searchParam
     if (paymentStatusParam) f.payment_status = paymentStatusParam
-    if (shipperParam) f.shipper = shipperParam
     if (attentionFlagParam) f.attention_flag = attentionFlagParam
     if (fromDateParam) f.from_date = fromDateParam
     if (toDateParam) f.to_date = toDateParam
     return f
-  }, [statusParam, searchParam, paymentStatusParam, shipperParam, attentionFlagParam, fromDateParam, toDateParam])
+  }, [statusParam, searchParam, paymentStatusParam, attentionFlagParam, fromDateParam, toDateParam])
 
   // Keep search keyword in sync if URL param changes externally
   useEffect(() => {
@@ -83,7 +80,7 @@ export default function AdminOrderListPage() {
   // Clear cross-page filtered selection whenever active filters change
   useEffect(() => {
     setSelectAllFiltered(false)
-  }, [statusParam, searchParam, paymentStatusParam, shipperParam, attentionFlagParam, fromDateParam, toDateParam])
+  }, [statusParam, searchParam, paymentStatusParam, attentionFlagParam, fromDateParam, toDateParam])
 
   // Fetch orders with current filters and pagination
   const fetchOrders = () => {
@@ -94,7 +91,6 @@ export default function AdminOrderListPage() {
     if (statusParam) params.status = statusParam
     if (searchParam) params.search = searchParam
     if (paymentStatusParam) params.payment_status = paymentStatusParam
-    if (shipperParam) params.shipper = shipperParam
     if (attentionFlagParam) params.attention_flag = attentionFlagParam
     if (fromDateParam) params.from_date = fromDateParam
     if (toDateParam) params.to_date = toDateParam
@@ -134,7 +130,7 @@ export default function AdminOrderListPage() {
 
   useEffect(() => {
     fetchOrders()
-  }, [statusParam, searchParam, paymentStatusParam, shipperParam, attentionFlagParam, fromDateParam, toDateParam, pageParam])
+  }, [statusParam, searchParam, paymentStatusParam, attentionFlagParam, fromDateParam, toDateParam, pageParam])
 
   // Query param helper
   const updateQueryParam = (key, value) => {
@@ -270,15 +266,6 @@ export default function AdminOrderListPage() {
         onRemove: () => updateQueryParam('payment_status', ''),
       })
     }
-    if (shipperParam) {
-      const sh = shippers.find((s) => String(s.id) === shipperParam)
-      const label = shipperParam === 'unassigned' ? 'Shipper: Chưa phân công' : `Shipper: ${sh?.name || '#' + shipperParam}`
-      list.push({
-        key: 'shipper',
-        label,
-        onRemove: () => updateQueryParam('shipper', ''),
-      })
-    }
     if (attentionFlagParam) {
       list.push({
         key: 'attention_flag',
@@ -301,7 +288,7 @@ export default function AdminOrderListPage() {
       })
     }
     return list
-  }, [statusParam, searchParam, paymentStatusParam, shipperParam, attentionFlagParam, shippers, fromDateParam, toDateParam])
+  }, [statusParam, searchParam, paymentStatusParam, attentionFlagParam, fromDateParam, toDateParam])
 
   // Table Columns Definition
   const columns = [
@@ -345,19 +332,6 @@ export default function AdminOrderListPage() {
           )}
         </div>
       ),
-    },
-    {
-      key: 'shipper',
-      header: 'Shipper',
-      render: (order) =>
-        order.shipper ? (
-          <div className="flex items-center gap-1.5 text-xs font-medium text-on-surface whitespace-nowrap">
-            <Icon name="delivery_dining" size="xs" className="text-primary" />
-            <span>{order.shipper.name}</span>
-          </div>
-        ) : (
-          <span className="text-xs text-outline italic whitespace-nowrap">Chưa giao</span>
-        ),
     },
     {
       key: 'created_at',
@@ -664,7 +638,6 @@ export default function AdminOrderListPage() {
         selectedOrderIds={selectedOrderIds}
         filters={currentFilters}
         selectedOrdersMap={selectedOrdersMap}
-        shippers={shippers}
         onCompleted={() => {
           fetchOrders()
         }}

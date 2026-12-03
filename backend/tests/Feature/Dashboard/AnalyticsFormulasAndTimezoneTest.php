@@ -26,7 +26,7 @@ class AnalyticsFormulasAndTimezoneTest extends TestCase
 
     private User $regularUser;
 
-    private User $shipperUser;
+    private User $customerUser;
 
     private ShippingMethod $shippingMethod;
 
@@ -46,16 +46,16 @@ class AnalyticsFormulasAndTimezoneTest extends TestCase
         );
         $adminRole->permissions()->syncWithoutDetaching([$viewPerm->id]);
 
-        $shipperRole = Role::firstOrCreate(
-            ['slug' => 'shipper'],
-            ['name' => 'Giao hàng', 'description' => 'Shipper role', 'is_system' => false]
+        $customerRole = Role::firstOrCreate(
+            ['slug' => 'customer'],
+            ['name' => 'Khách hàng', 'description' => 'Customer role', 'is_system' => true]
         );
 
         $this->adminUser = User::factory()->create(['is_active' => true]);
         $this->adminUser->roles()->attach($adminRole->id);
 
-        $this->shipperUser = User::factory()->create(['is_active' => true]);
-        $this->shipperUser->roles()->attach($shipperRole->id);
+        $this->customerUser = User::factory()->create(['is_active' => true]);
+        $this->customerUser->roles()->attach($customerRole->id);
 
         $this->regularUser = User::factory()->create(['is_active' => true]);
 
@@ -434,8 +434,8 @@ class AnalyticsFormulasAndTimezoneTest extends TestCase
         $this->actingAs($this->regularUser, 'sanctum')
             ->getJson('/api/admin/dashboard/revenue-chart')->assertStatus(403);
 
-        // 3. Shipper -> 403
-        $this->actingAs($this->shipperUser, 'sanctum')
+        // 3. Customer -> 403
+        $this->actingAs($this->customerUser, 'sanctum')
             ->getJson('/api/admin/dashboard/stats')->assertStatus(403);
 
         // 4. Admin with dashboard.view -> 200 OK

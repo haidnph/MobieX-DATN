@@ -28,7 +28,7 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
 
     private User $customer;
 
-    private User $shipper;
+    private User $warehouseUser;
 
     private Category $category;
 
@@ -55,12 +55,12 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
         ]);
         $this->customer->assignRole('customer');
 
-        $this->shipper = User::factory()->create([
+        $this->warehouseUser = User::factory()->create([
             'name' => 'Warehouse Staff',
             'email' => 'warehouse_fs@mobiex.vn',
             'is_active' => true,
         ]);
-        $this->shipper->assignRole('warehouse');
+        $this->warehouseUser->assignRole('warehouse');
 
         $this->category = Category::create(['name' => 'Điện thoại', 'slug' => 'dien-thoai', 'is_active' => true]);
         $this->brand = Brand::create(['name' => 'Apple', 'slug' => 'apple', 'is_active' => true]);
@@ -528,7 +528,7 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
 
     /**
      * TC-09.08: Phân quyền và trường hệ thống của Flash Sale.
-     * Khách hàng, shipper, người dùng chưa đăng nhập không được gọi API quản trị.
+     * Khách hàng, nhân viên kho, người dùng chưa đăng nhập không được gọi API quản trị.
      * Client cố tình gửi trường hệ thống sold_qty, status=running, created_by thì không được ghi đè.
      */
     public function test_tc_09_08_rbac_and_system_field_safeguards(): void
@@ -541,9 +541,9 @@ class SlowMovingAndFlashSaleAdminTest extends TestCase
         $this->actingAs($this->customer, 'sanctum')->getJson('/api/admin/inventory/slow-moving')->assertForbidden();
         $this->actingAs($this->customer, 'sanctum')->postJson('/api/admin/flash-sales', [])->assertForbidden();
 
-        // 3. Shipper -> 403
-        $this->actingAs($this->shipper, 'sanctum')->getJson('/api/admin/inventory/slow-moving')->assertForbidden();
-        $this->actingAs($this->shipper, 'sanctum')->postJson('/api/admin/flash-sales', [])->assertForbidden();
+        // 3. Warehouse staff -> 403
+        $this->actingAs($this->warehouseUser, 'sanctum')->getJson('/api/admin/inventory/slow-moving')->assertForbidden();
+        $this->actingAs($this->warehouseUser, 'sanctum')->postJson('/api/admin/flash-sales', [])->assertForbidden();
 
         // 4. Admin gửi trường hệ thống bị bỏ qua / không ghi đè trái phép
         [$prod, $var] = $this->createProductWithVariant('Sản Phẩm Bảo Mật', 'SP-SEC-TEST', 500000, 20, 0, 20);

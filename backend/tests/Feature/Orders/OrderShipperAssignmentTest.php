@@ -13,6 +13,7 @@ use App\Models\ShippingMethod;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class OrderShipperAssignmentTest extends TestCase
@@ -20,10 +21,6 @@ class OrderShipperAssignmentTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
-
-    private User $shipper1;
-
-    private User $shipper2;
 
     private User $customer;
 
@@ -43,20 +40,6 @@ class OrderShipperAssignmentTest extends TestCase
             'is_active' => true,
         ]);
         $this->admin->assignRole('admin');
-
-        $this->shipper1 = User::factory()->create([
-            'name' => 'Legacy Shipper Nguyễn Văn Giao',
-            'email' => 'shipper1@mobiex.vn',
-            'phone' => '0988000111',
-            'is_active' => false,
-        ]);
-
-        $this->shipper2 = User::factory()->create([
-            'name' => 'Legacy Shipper Trần Văn Chuyển',
-            'email' => 'shipper2@mobiex.vn',
-            'phone' => '0988000222',
-            'is_active' => false,
-        ]);
 
         $this->customer = User::factory()->create([
             'name' => 'Người Đặt A',
@@ -304,54 +287,62 @@ class OrderShipperAssignmentTest extends TestCase
     }
 
     /**
-     * TC-03.04: Đơn chưa phân công vận chuyển (ADM-ORD-LIST?shipper=unassigned).
+     * TC-03.04: Admin trực tiếp vận hành quy trình giao hàng đầy đủ không cần Shipper, lưu lịch sử trạng thái & khách hàng theo dõi được.
      */
-    public function test_tc_03_04_unassigned_orders_filter(): void
+    public function test_tc_03_04_admin_direct_delivery_workflow_and_client_tracking(): void
     {
-        $unassignedOrder = $this->createOrderForTest(['shipper_id' => null]);
-        $assignedOrder = $this->createOrderForTest(['shipper_id' => $this->shipper1->id]);
+        $order = $this->createOrderForTest(['status' => 'pending']);
+        Inventory::where('product_variant_id', $this->variant->id)->increment('reserved_quantity', 1);
 
-        // 1. Lọc đơn chưa gán shipper
-        $res = $this->actingAs($this->admin, 'sanctum')->getJson('/api/admin/orders?shipper=unassigned');
-        $res->assertOk();
+        foreach (['confirmed', 'processing', 'shipping', 'received', 'delivered'] as $nextStatus) {
+            $this->actingAs($this->admin, 'sanctum')
+                ->patchJson("/api/admin/orders/{$order->id}/status", [
+                    'status' => $nextStatus,
+                    'note' => "Chuyển {$nextStatus}",
+                ])
+                ->assertOk()
+                ->assertJsonPath('data.status', $nextStatus);
+        }
 
-        $ids = collect($res->json('data'))->pluck('id')->all();
-        $this->assertContains($unassignedOrder->id, $ids);
-        $this->assertNotContains($assignedOrder->id, $ids);
+        // Khách hàng theo dõi được tiến trình trạng thái trên API Client
+        $clientRes = $this->actingAs($this->customer, 'sanctum')
+            ->getJson("/api/orders/{$order->id}");
+        $clientRes->assertOk()
+            ->assertJsonPath('data.status', 'delivered');
 
-        // 2. ADM-ORD-GET đơn chưa gán: shipper = null
-        $getRes = $this->actingAs($this->admin, 'sanctum')->getJson("/api/admin/orders/{$unassignedOrder->id}");
-        $getRes->assertOk()
-            ->assertJsonPath('data.shipper', null);
+        $historyStatuses = $order->statusHistories()->pluck('status')->all();
+        $this->assertEquals(['confirmed', 'processing', 'shipping', 'received', 'delivered'], $historyStatuses);
+        $this->assertSame(
+            5,
+            $order->statusHistories()->where('user_id', $this->admin->id)->count()
+        );
     }
 
     /**
-     * Item 10: Vai trò Shipper và API cổng Shipper/gán Shipper đã bị loại bỏ (410 Gone),
-     * đồng thời Admin và Kho có thể chuyển trực tiếp sang shipping không cần shipper_id.
+     * Xác minh vai trò Shipper, quyền Shipper và toàn bộ endpoints Shipper đã bị gỡ hoàn toàn (404 Not Found).
      */
-    public function test_shipper_role_and_endpoints_are_decommissioned(): void
+    public function test_shipper_role_and_endpoints_are_completely_removed(): void
     {
         $this->assertDatabaseMissing('roles', ['slug' => 'shipper']);
         $this->assertDatabaseMissing('permissions', ['slug' => 'shipper.orders']);
+        $this->assertDatabaseMissing('permissions', ['slug' => 'orders.assign-shipper']);
 
-        $order = $this->createOrderForTest(['status' => 'processing', 'shipper_id' => null]);
+        $order = $this->createOrderForTest(['status' => 'processing']);
         Inventory::where('product_variant_id', $this->variant->id)->increment('reserved_quantity', 1);
 
-        // Legacy shipper portal endpoints return 410 Gone
         $this->actingAs($this->admin, 'sanctum')
             ->getJson('/api/shipper/orders')
-            ->assertStatus(410)
-            ->assertJsonPath('code', 'SHIPPER_ROLE_DECOMMISSIONED');
+            ->assertNotFound();
 
-        // Legacy assign shipper endpoint returns 410 Gone
         $this->actingAs($this->admin, 'sanctum')
-            ->postJson("/api/admin/orders/{$order->id}/assign", [
-                'shipper_id' => $this->shipper1->id,
-            ])
-            ->assertStatus(410)
-            ->assertJsonPath('code', 'SHIPPER_ROLE_DECOMMISSIONED');
+            ->postJson("/api/admin/orders/{$order->id}/assign", ['shipper_id' => 1])
+            ->assertNotFound();
 
-        // Warehouse / Admin can move processing -> shipping directly without shipper
+        $this->actingAs($this->admin, 'sanctum')
+            ->getJson("/api/admin/orders/{$order->id}/assignment-history")
+            ->assertNotFound();
+
+        // Warehouse / Admin vẫn chuyển trực tiếp processing -> shipping không cần shipper
         $warehouse = User::factory()->create(['is_active' => true]);
         $warehouse->assignRole('warehouse');
 
@@ -362,8 +353,8 @@ class OrderShipperAssignmentTest extends TestCase
     }
 
     /**
-     * Item 10: Migration vô hiệu hóa tài khoản chỉ giữ vai trò Shipper và thu hồi token,
-     * nhưng vẫn bảo toàn dữ liệu đơn hàng lịch sử và lịch sử phân công cũ.
+     * Migration vô hiệu hóa an toàn tài khoản chỉ giữ vai trò Shipper và gỡ RBAC Shipper,
+     * đồng thời bảo toàn nguyên vẹn dữ liệu đơn hàng & bảng lịch sử cũ trong Database.
      */
     public function test_migration_disables_legacy_shipper_accounts_while_preserving_historical_orders(): void
     {
@@ -383,11 +374,10 @@ class OrderShipperAssignmentTest extends TestCase
         $legacyShipper->roles()->attach($shipperRole->id);
         $legacyShipper->createToken('legacy-shipper-token');
 
-        $historicalOrder = $this->createOrderForTest([
-            'status' => 'delivered',
-            'shipper_id' => $legacyShipper->id,
-        ]);
-        \App\Models\OrderAssignmentHistory::create([
+        $historicalOrder = $this->createOrderForTest(['status' => 'delivered']);
+        $historicalOrder->forceFill(['shipper_id' => $legacyShipper->id])->save();
+
+        DB::table('order_assignment_histories')->insert([
             'order_id' => $historicalOrder->id,
             'from_shipper_id' => null,
             'to_shipper_id' => $legacyShipper->id,
@@ -396,34 +386,22 @@ class OrderShipperAssignmentTest extends TestCase
             'created_at' => now(),
         ]);
 
-        $migration = require database_path('migrations/2026_12_02_130000_decommission_shipper_role_and_permissions.php');
+        $migration = require database_path('migrations/2026_12_03_200000_purge_shipper_rbac_and_permissions.php');
         $migration->up();
 
         $this->assertDatabaseHas('users', [
             'id' => $legacyShipper->id,
             'is_active' => false,
         ]);
-        $this->assertDatabaseCount('personal_access_tokens', 0);
         $this->assertDatabaseMissing('roles', ['slug' => 'shipper']);
         $this->assertDatabaseMissing('permissions', ['slug' => 'shipper.orders']);
 
-        // Historical order & assignment log are preserved intact
+        // Historical order & assignment log remain intact in DB
         $this->assertEquals($legacyShipper->id, $historicalOrder->fresh()->shipper_id);
         $this->assertDatabaseHas('order_assignment_histories', [
             'order_id' => $historicalOrder->id,
             'to_shipper_id' => $legacyShipper->id,
         ]);
-
-        // Admin order detail & immutable assignment history remain readable
-        $this->actingAs($this->admin, 'sanctum')
-            ->getJson("/api/admin/orders/{$historicalOrder->id}")
-            ->assertOk()
-            ->assertJsonPath('data.shipper.id', $legacyShipper->id);
-
-        $this->actingAs($this->admin, 'sanctum')
-            ->getJson("/api/admin/orders/{$historicalOrder->id}/assignment-history")
-            ->assertOk()
-            ->assertJsonCount(1, 'data');
     }
 
     /**
@@ -433,7 +411,6 @@ class OrderShipperAssignmentTest extends TestCase
     {
         $order = $this->createOrderForTest([
             'status' => 'confirmed',
-            'shipper_id' => $this->shipper1->id,
             'recipient_name' => 'Tên Gốc',
             'recipient_phone' => '0911222333',
             'shipping_address_line' => 'Địa Chỉ Gốc',

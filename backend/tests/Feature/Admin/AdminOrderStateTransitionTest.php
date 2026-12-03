@@ -104,11 +104,8 @@ class AdminOrderStateTransitionTest extends TestCase
 
     private function createOrderWithItem(string $status = 'pending', int $quantity = 2): Order
     {
-        $shipper = User::factory()->create();
-
         $order = Order::create([
             'user_id' => $this->regularUser->id,
-            'shipper_id' => $shipper->id,
             'order_code' => 'MX-ORD-'.uniqid(),
             'shipping_method_id' => $this->shippingMethod->id,
             'shipping_method_code' => $this->shippingMethod->code,

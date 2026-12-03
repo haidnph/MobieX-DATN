@@ -10,7 +10,7 @@ class OrderFilterQueryBuilder
 {
     /**
      * Builds an Order Eloquent query from standardized admin filter inputs
-     * (`q`/`search`, `status`, `payment_status`, `payment_method`, `shipper`,
+     * (`q`/`search`, `status`, `payment_status`, `payment_method`,
      * `from_date`/`from`, `to_date`/`to`, `attention_flag`, `exclude_ids`).
      */
     public function apply(Builder $query, array $filters): Builder
@@ -66,13 +66,6 @@ class OrderFilterQueryBuilder
 
         if (! empty($filters['payment_method'])) {
             $query->where('payment_method', strtolower((string) $filters['payment_method']));
-        }
-
-        $shipper = $filters['shipper'] ?? null;
-        if ($shipper === 'unassigned') {
-            $query->whereNull('shipper_id');
-        } elseif ($shipper !== null && $shipper !== '') {
-            $query->where('shipper_id', (int) $shipper);
         }
 
         $fromDate = $filters['from_date'] ?? $filters['from'] ?? null;

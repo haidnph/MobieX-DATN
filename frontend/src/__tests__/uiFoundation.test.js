@@ -128,34 +128,12 @@ describe('MobieX UI Foundation — Page Blueprints Registry', () => {
     expect(Blueprints.ClientCheckoutBlueprint).toBeDefined()
     expect(Blueprints.ClientAccountBlueprint).toBeDefined()
   })
-
-  it('exports dedicated Shipper layout and all 4 Shipper mobile blueprints', () => {
-    expect(Blueprints.ShipperMobileLayout).toBeDefined()
-    expect(Blueprints.ShipperDashboardBlueprint).toBeDefined()
-    expect(Blueprints.ShipperAssignedOrdersBlueprint).toBeDefined()
-    expect(Blueprints.ShipperDeliveryDetailBlueprint).toBeDefined()
-    expect(Blueprints.ShipperStatusUpdateBlueprint).toBeDefined()
-  })
 })
 
 describe('MobieX UI Foundation — Template-First Governance Rules', () => {
   it('enforces that blueprint templates are functions/React components', () => {
     Object.entries(Blueprints).forEach(([name, component]) => {
       expect(typeof component, `${name} should be a valid React component function`).toBe('function')
-    })
-  })
-
-  it('validates Shipper Mobile Layout bottom dock tab configuration', () => {
-    const requiredShipperTabs = [
-      { to: '/shipper', label: 'Tổng quan' },
-      { to: '/shipper/orders', label: 'Đơn hàng' },
-      { to: '/shipper/active', label: 'Đang giao' },
-      { to: '/shipper/profile', label: 'Tài khoản' },
-    ]
-
-    requiredShipperTabs.forEach((tab) => {
-      expect(tab.to).toMatch(/^\/shipper/)
-      expect(tab.label.length).toBeGreaterThan(0)
     })
   })
 

@@ -357,7 +357,7 @@
                             </div>
                             <ul style="margin: 0; padding-left: 18px; font-size: 12px; color: #64748b; line-height: 1.6;">
                                 <li>MobieX không bao giờ yêu cầu quý khách cung cấp mật khẩu hoặc mã xác thực OTP qua điện thoại hoặc tin nhắn.</li>
-                                <li>Khi nhận hàng, quý khách vui lòng kiểm tra tình trạng nguyên vẹn của kiện hàng và tem niêm phong trước khi thanh toán cho shipper (nếu COD).</li>
+                                <li>Khi nhận hàng, quý khách vui lòng kiểm tra tình trạng nguyên vẹn của kiện hàng và tem niêm phong trước khi thanh toán cho nhân viên giao nhận (nếu COD).</li>
                                 <li>Mọi yêu cầu đổi trả hoặc bảo hành sản phẩm, quý khách vui lòng giữ lại hóa đơn và hộp sản phẩm trong vòng 30 ngày.</li>
                             </ul>
                         </div>

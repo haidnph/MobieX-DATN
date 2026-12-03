@@ -65,11 +65,6 @@ const EP = {
   // ── Shipping ──────────────────────────────────────────
   SHIPPING_METHODS: '/shipping-methods',
 
-  // ── Shipper Portal (YC-03) ─────────────────────────────
-  SHIPPER_ORDERS: '/shipper/orders',
-  SHIPPER_ORDER_DETAIL: (id) => `/shipper/orders/${id}`,
-  SHIPPER_ORDER_STATUS: (id) => `/shipper/orders/${id}/status`,
-
   // ── Payments ──────────────────────────────────────────
   PAYMENT_CONFIG: '/payments/config',
   PAYMENT_VNPAY_CREATE: '/payments/vnpay/create',
@@ -86,8 +81,6 @@ const EP = {
   ADMIN_ORDERS: '/admin/orders',
   ADMIN_ORDER_DETAIL: (id) => `/admin/orders/${id}`,
   ADMIN_ORDER_STATUS: (id) => `/admin/orders/${id}/status`,
-  ADMIN_ORDER_ASSIGN_SHIPPER: (id) => `/admin/orders/${id}/assign`,
-  ADMIN_ORDER_ASSIGNMENT_HISTORY: (id) => `/admin/orders/${id}/assignment-history`,
   ADMIN_ORDER_UPDATE_RECIPIENT: (id) => `/admin/orders/${id}/recipient`,
   ADMIN_ORDER_PRINT: (id) => `/admin/orders/${id}/print`,
   ADMIN_ORDERS_BATCH_PRINT: '/admin/orders/batch-print',

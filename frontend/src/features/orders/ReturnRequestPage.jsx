@@ -409,7 +409,7 @@ export default function ReturnRequestPage() {
                   value={customerNote}
                   onChange={(e) => setCustomerNote(e.target.value)}
                   maxLength={1000}
-                  placeholder="Ví dụ: Giờ có thể nghe máy shipper, ghi chú địa chỉ gửi lại..."
+                  placeholder="Ví dụ: Giờ có thể nghe máy bưu tá / nhân viên giao nhận, ghi chú địa chỉ gửi lại..."
                   className="w-full rounded-xl border border-outline-variant bg-surface px-3.5 py-2.5 text-sm text-on-surface focus:ring-1 focus:ring-primary"
                 />
               </div>

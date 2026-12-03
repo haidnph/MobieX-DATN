@@ -66,12 +66,6 @@ class UserStatusController extends Controller
         ]);
         $reason = $validated['reason'] ?? $validated['lock_reason'] ?? 'Khóa bởi quản trị viên';
 
-        // D-17: Cảnh báo nếu tài khoản còn đơn hàng mở chưa giao xong (bảo toàn dữ liệu lịch sử)
-        $openOrdersCount = Order::query()
-            ->where('shipper_id', $user->id)
-            ->whereIn('status', ['confirmed', 'processing', 'shipping'])
-            ->count();
-
         DB::transaction(function () use ($user, $currentUser, $reason) {
             $user->is_active = false;
             $user->locked_at = now();
@@ -99,8 +93,8 @@ class UserStatusController extends Controller
             'code' => 'USER_LOCKED',
             'data' => [
                 'user' => UserResource::make($user)->resolve($request),
-                'open_orders_count' => $openOrdersCount,
-                'warning' => $openOrdersCount > 0 ? "Tài khoản shipper này đang có {$openOrdersCount} đơn hàng chưa giao xong." : null,
+                'open_orders_count' => 0,
+                'warning' => null,
             ],
         ]);
     }

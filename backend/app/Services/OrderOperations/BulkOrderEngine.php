@@ -56,14 +56,10 @@ class BulkOrderEngine
         $this->assertActionParametersValid($action, $parameters);
 
         $ordersById = Order::query()
-            ->with(['items.variant.inventory', 'shipper'])
+            ->with(['items.variant.inventory'])
             ->whereIn('id', $targetOrderIds)
             ->get()
             ->keyBy('id');
-
-        $shipperUser = $action === 'assign_shipper'
-            ? User::query()->find((int) ($parameters['shipper_id'] ?? 0))
-            : null;
 
         $targetStatus = $this->resolveTargetStatus($action, $parameters);
         $counts = [
@@ -96,7 +92,6 @@ class BulkOrderEngine
                 order: $order,
                 action: $action,
                 targetStatus: $targetStatus,
-                shipperUser: $shipperUser,
                 expectedStatus: $expectedStatuses[(string) $orderId] ?? $expectedStatuses[$orderId] ?? null,
             );
 
@@ -118,7 +113,7 @@ class BulkOrderEngine
         return [
             'action' => $action,
             'target_status' => $targetStatus,
-            'action_label' => $this->describeAction($action, $targetStatus, $shipperUser),
+            'action_label' => $this->describeAction($action, $targetStatus),
             'selection_mode' => $selectionMode,
             'summary' => $counts,
             'items' => $items,
@@ -305,9 +300,6 @@ class BulkOrderEngine
 
         $params = is_array($batch->parameters) ? $batch->parameters : [];
         $expectedStatuses = is_array($params['expected_statuses'] ?? null) ? $params['expected_statuses'] : [];
-        $shipperUser = $batch->action === 'assign_shipper'
-            ? User::query()->find((int) ($params['shipper_id'] ?? 0))
-            : null;
         $note = trim((string) ($params['note'] ?? $params['cancel_reason'] ?? '')) ?: null;
 
         foreach ($itemIds as $itemId) {
@@ -323,7 +315,6 @@ class BulkOrderEngine
             $outcome = $this->executeSingleBatchItem(
                 batch: $batch,
                 item: $item,
-                shipperUser: $shipperUser,
                 note: $note,
                 expectedFrom: $expectedFrom,
             );
@@ -388,7 +379,7 @@ class BulkOrderEngine
         $orderIds = $payload['order_ids'] ?? [];
 
         $query = Order::query()
-            ->with(['user:id,name,phone', 'shipper:id,name'])
+            ->with(['user:id,name,phone'])
             ->orderBy('id');
 
         if ($selectionMode === 'filtered') {
@@ -428,7 +419,6 @@ class BulkOrderEngine
                 'Người nhận',
                 'SĐT nhận',
                 'Địa chỉ giao',
-                'Shipper',
                 'Phương thức TT',
                 'Trạng thái TT',
                 'Trạng thái đơn',
@@ -449,7 +439,6 @@ class BulkOrderEngine
                         $order->recipient_name ?: $order->shipping_name ?: ($order->user?->name ?? 'Khách lẻ'),
                         $order->recipient_phone ?: $order->shipping_phone ?: ($order->user?->phone ?? ''),
                         $address,
-                        $order->shipper?->name ?? 'Chưa phân công',
                         strtoupper((string) $order->payment_method),
                         $order->payment_status,
                         $order->status,
@@ -468,43 +457,9 @@ class BulkOrderEngine
     protected function executeSingleBatchItem(
         OrderBulkBatch $batch,
         OrderBulkBatchItem $item,
-        ?User $shipperUser,
         ?string $note,
         ?string $expectedFrom
     ): array {
-        if ($batch->action === 'assign_shipper') {
-            if (! $shipperUser) {
-                return [
-                    'execution_status' => 'failed',
-                    'from_status' => $item->from_status,
-                    'to_status' => null,
-                    'reason_code' => 'INVALID_SHIPPER',
-                    'message' => 'Nhân viên giao hàng không tồn tại.',
-                    'retryable' => false,
-                ];
-            }
-
-            $res = $this->transitionService->executeShipperAssignment(
-                orderId: (int) $item->order_id,
-                shipper: $shipperUser,
-                actorId: $batch->user_id,
-                actorType: 'admin',
-                note: $note ?: 'Phân công hàng loạt qua lô '.$batch->batch_code,
-                context: ['batch_id' => $batch->id, 'audit_action' => 'bulk_assign_shipper'],
-            );
-
-            $status = $res['ok'] ? 'success' : ($res['bucket'] === 'failed' ? 'failed' : 'skipped');
-
-            return [
-                'execution_status' => $status,
-                'from_status' => $res['order']?->status ?? $item->from_status,
-                'to_status' => $res['order']?->status ?? $item->from_status,
-                'reason_code' => $res['code'],
-                'message' => $res['message'],
-                'retryable' => $res['retryable'] ?? false,
-            ];
-        }
-
         $targetStatus = $batch->target_status;
         if (! $targetStatus) {
             return [
@@ -596,7 +551,6 @@ class BulkOrderEngine
         Order $order,
         string $action,
         ?string $targetStatus,
-        ?User $shipperUser,
         ?string $expectedStatus
     ): array {
         if ($expectedStatus !== null && $order->status !== $expectedStatus) {
@@ -604,29 +558,6 @@ class BulkOrderEngine
                 'bucket' => 'conflict',
                 'code' => 'STATUS_CONFLICT',
                 'message' => "Xung đột trạng thái: đơn đang ở {$order->status}, kỳ vọng {$expectedStatus}.",
-            ];
-        }
-
-        if ($action === 'assign_shipper') {
-            if (in_array($order->status, ['cancelled', 'delivered'], true)) {
-                return [
-                    'bucket' => 'ineligible',
-                    'code' => 'ORDER_STATUS_CONFLICT',
-                    'message' => "Không thể phân công shipper cho đơn ở trạng thái {$order->status}.",
-                ];
-            }
-            if ($shipperUser && (int) $order->shipper_id === (int) $shipperUser->id) {
-                return [
-                    'bucket' => 'already_processed',
-                    'code' => 'SHIPPER_ALREADY_ASSIGNED',
-                    'message' => "Đơn đã được phân công cho {$shipperUser->name}.",
-                ];
-            }
-
-            return [
-                'bucket' => 'eligible',
-                'code' => null,
-                'message' => 'Đủ điều kiện phân công shipper.',
             ];
         }
 
@@ -652,16 +583,6 @@ class BulkOrderEngine
                 ]);
             }
         }
-
-        if ($action === 'assign_shipper') {
-            $shipperId = (int) ($parameters['shipper_id'] ?? 0);
-            $shipper = $shipperId > 0 ? User::query()->find($shipperId) : null;
-            if (! $shipper || ! $shipper->is_active || (! $shipper->hasRole('shipper') && ! $shipper->hasPermission('shipper.orders'))) {
-                throw ValidationException::withMessages([
-                    'parameters.shipper_id' => ['Nhân viên giao hàng không hợp lệ hoặc đã ngừng hoạt động.'],
-                ]);
-            }
-        }
     }
 
     /**
@@ -679,13 +600,12 @@ class BulkOrderEngine
         )));
     }
 
-    protected function describeAction(string $action, ?string $targetStatus, ?User $shipper): string
+    protected function describeAction(string $action, ?string $targetStatus): string
     {
         return match ($action) {
             'confirm' => 'Xác nhận đơn hàng (Chờ xác nhận → Đã xác nhận)',
             'prepare' => 'Chuyển sang chuẩn bị hàng (Đã xác nhận → Đang chuẩn bị)',
             'cancel' => 'Hủy đơn hàng & hoàn trả tồn kho / coupon / thanh toán',
-            'assign_shipper' => 'Phân công nhân viên giao hàng: '.($shipper?->name ?? 'N/A'),
             'update_status' => "Chuyển trạng thái đơn hàng sang: {$targetStatus}",
             default => $action,
         };
