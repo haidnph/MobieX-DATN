@@ -83,13 +83,13 @@ export default function VariantAttributeSelector({
                 if (isSelected) {
                   if (isIncompatible) {
                     stateClasses =
-                      'border-2 border-error/80 bg-error-container/15 text-error ring-2 ring-error/20'
+                      'border border-error/65 bg-error-container/12 text-error ring-1 ring-error/15'
                   } else if (isOutOfStock) {
                     stateClasses =
-                      'border-2 border-tertiary/80 bg-tertiary-container/15 text-on-surface ring-2 ring-tertiary/20'
+                      'border border-tertiary/65 bg-tertiary-container/12 text-on-surface ring-1 ring-tertiary/15'
                   } else {
                     stateClasses =
-                      'border-2 border-primary bg-primary/10 text-primary ring-2 ring-primary/20 shadow-sm'
+                      'border border-primary/70 bg-primary/8 text-primary ring-1 ring-primary/15 shadow-xs'
                   }
                 } else if (isIncompatible) {
                   stateClasses =
@@ -99,7 +99,7 @@ export default function VariantAttributeSelector({
                     'border border-outline-variant/30 bg-surface-container-low text-outline opacity-70 hover:opacity-95 hover:border-outline-variant'
                 } else {
                   stateClasses =
-                    'border border-outline-variant/40 bg-surface-container text-on-surface hover:border-primary/60 hover:bg-surface-container-high'
+                    'border border-outline-variant/45 bg-surface-container text-on-surface hover:border-primary/45 hover:bg-surface-container-high'
                 }
 
                 const statusSuffix = isIncompatible
