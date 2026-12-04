@@ -592,94 +592,106 @@ export default function HomePage() {
     )
   }
 
-  const bannerSliderSection = sections.find((s) => s.section_type === 'banner_slider' && s.is_active)
-  const flashSaleSection = sections.find((s) => s.section_type === 'flash_sale' && s.is_active)
-  const hasActiveFlashSales = Array.isArray(flashSaleSection?.items) && flashSaleSection.items.some((product) => {
-    const sale = product?.flash_sale
-    if (!sale || !sale.id || Number(sale.sale_price) <= 0 || Number(sale.original_price) <= Number(sale.sale_price)) return false
-    const endMs = new Date(sale.end_at).getTime()
-    return Number.isFinite(endMs) && endMs > Date.now()
-  })
-  const categorySection = sections.find((s) => s.section_type === 'categories' && s.is_active)
-  const productsSections = sections.filter((s) => s.section_type === 'products' && s.is_active)
-  const bannerPromoSection = sections.find((s) => s.section_type === 'banner_promo' && s.is_active)
-  const brandsSection = sections.find((s) => s.section_type === 'brands' && s.is_active)
+  const orderedSections = [...sections]
+    .filter((s) => Boolean(s?.is_active))
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+    .map((section, idx) => {
+      const key = String(section.id || section.section_key || idx)
+      switch (section.section_type) {
+        case 'banner_slider':
+          return {
+            key,
+            fullWidth: true,
+            ariaLabel: section.title || 'Banner quảng bá flagship',
+            node: (
+              <HeroBannerCarousel
+                banners={section.items ?? []}
+                autoplayInterval={section.settings?.autoplay_interval || 4000}
+              />
+            ),
+          }
 
-  return (
-    <ClientHomepageBlueprint
-      loading={loading}
-      heroBanner={
-        <HeroBannerCarousel
-          banners={bannerSliderSection?.items ?? []}
-          autoplayInterval={bannerSliderSection?.settings?.autoplay_interval || 4000}
-        />
-      }
-      flashSaleSection={
-        hasActiveFlashSales ? (
-          <FlashSaleSection products={flashSaleSection.items} />
-        ) : null
-      }
-      categorySection={
-        categorySection && (
-          <CategoryDiscoverySection section={categorySection} />
-        )
-      }
-      featuredProductsSection={
-        productsSections[0] && (
-          <ProductsSection section={productsSections[0]} />
-        )
-      }
-      bannerPromoSection={
-        bannerPromoSection && (
-          <PromotionalBannerSection section={bannerPromoSection} />
-        )
-      }
-      brandTrustSection={
-        brandsSection && (
-          <FeaturedBrandsSection section={brandsSection} />
-        )
-      }
-    >
-      {/* Remaining dynamic CMS sections: vouchers, additional product shelves, trust services, recently viewed */}
-      {sections.map((section, idx) => {
-        if (!section.is_active) return null
-        if (
-          section === bannerSliderSection ||
-          section === flashSaleSection ||
-          section === categorySection ||
-          section === productsSections[0] ||
-          section === bannerPromoSection ||
-          section === brandsSection
-        ) {
-          return null
+        case 'categories':
+          return {
+            key,
+            ariaLabel: section.title || 'Danh mục nổi bật',
+            node: <CategoryDiscoverySection section={section} />,
+          }
+
+        case 'flash_sale': {
+          const hasActive = Array.isArray(section.items) && section.items.some((product) => {
+            const sale = product?.flash_sale
+            if (!sale || !sale.id || Number(sale.sale_price) <= 0 || Number(sale.original_price) <= Number(sale.sale_price)) return false
+            const endMs = new Date(sale.end_at).getTime()
+            return Number.isFinite(endMs) && endMs > Date.now()
+          })
+          return {
+            key,
+            ariaLabel: section.title || 'Flash sale giờ vàng',
+            node: hasActive ? <FlashSaleSection products={section.items} /> : null,
+          }
         }
 
-        switch (section.section_type) {
-          case 'vouchers':
-            return (
+        case 'vouchers':
+          return {
+            key,
+            ariaLabel: section.title || 'Săn Voucher Ưu Đãi',
+            node: (
               <VoucherWallet
-                key={section.id || idx}
                 home
                 title={section.title}
                 subtitle={section.subtitle}
                 couponIds={section.settings?.coupon_ids || []}
                 limit={section.items_limit}
               />
-            )
+            ),
+          }
 
-          case 'products':
-            return <ProductsSection key={section.id || idx} section={section} />
+        case 'products':
+          return {
+            key,
+            ariaLabel: section.title || 'Sản phẩm',
+            node: <ProductsSection section={section} />,
+          }
 
-          case 'trust_services':
-            return <TrustServicesSection key={section.id || idx} section={section} />
+        case 'banner_promo':
+          return {
+            key,
+            ariaLabel: section.title || 'Chương trình ưu đãi',
+            node: <PromotionalBannerSection section={section} />,
+          }
 
-          case 'recently_viewed':
-            return <RecentlyViewedSection key={section.id || idx} section={section} />
+        case 'brands':
+          return {
+            key,
+            ariaLabel: section.title || 'Thương hiệu nổi bật',
+            node: <FeaturedBrandsSection section={section} />,
+          }
 
-          default:
-            return null
-        }
-      })}
-    </ClientHomepageBlueprint>
+        case 'trust_services':
+          return {
+            key,
+            ariaLabel: section.title || 'Cam kết dịch vụ',
+            node: <TrustServicesSection section={section} />,
+          }
+
+        case 'recently_viewed':
+          return {
+            key,
+            ariaLabel: section.title || 'Sản phẩm vừa xem',
+            node: <RecentlyViewedSection section={section} />,
+          }
+
+        default:
+          return null
+      }
+    })
+    .filter((entry) => entry && entry.node)
+
+  return (
+    <ClientHomepageBlueprint
+      loading={loading}
+      orderedSections={orderedSections}
+    />
   )
 }

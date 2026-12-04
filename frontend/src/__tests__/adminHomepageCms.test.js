@@ -2,8 +2,11 @@
 // Unit and integration tests for MobieX Admin Homepage CMS and Storefront Synchronization.
 
 import { describe, it, expect } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import EP from '../api/endpoints'
 import { resolveImageUrl } from '../utils/resolveImageUrl'
+import ClientHomepageBlueprint from '../blueprints/client/ClientHomepageBlueprint'
 
 describe('Homepage CMS Endpoints & URL Resolution', () => {
   it('defines all required Homepage CMS and Banner upload endpoints', () => {
@@ -70,5 +73,25 @@ describe('Homepage CMS Endpoints & URL Resolution', () => {
 
     expect(liveBanners).toHaveLength(1)
     expect(liveBanners[0].title).toBe('Active Now')
+  })
+
+  it('renders ClientHomepageBlueprint orderedSections in exact configured order', () => {
+    const html = renderToStaticMarkup(
+      createElement(ClientHomepageBlueprint, {
+        orderedSections: [
+          { key: 'products', node: createElement('div', null, 'SECTION_PRODUCTS') },
+          { key: 'categories', node: createElement('div', null, 'SECTION_CATEGORIES') },
+          { key: 'vouchers', node: createElement('div', null, 'SECTION_VOUCHERS') },
+        ],
+      }),
+    )
+
+    const idxProducts = html.indexOf('SECTION_PRODUCTS')
+    const idxCategories = html.indexOf('SECTION_CATEGORIES')
+    const idxVouchers = html.indexOf('SECTION_VOUCHERS')
+
+    expect(idxProducts).toBeGreaterThan(-1)
+    expect(idxCategories).toBeGreaterThan(idxProducts)
+    expect(idxVouchers).toBeGreaterThan(idxCategories)
   })
 })

@@ -15,6 +15,7 @@ import { SkeletonCard } from '../../design-system/States'
  *   bannerPromoSection?: React.ReactNode,
  *   newArrivalsSection?: React.ReactNode,
  *   brandTrustSection?: React.ReactNode,
+ *   orderedSections?: Array<{ key: string, fullWidth?: boolean, ariaLabel?: string, node: React.ReactNode }>,
  *   loading?: boolean,
  *   children?: React.ReactNode,
  * }} props
@@ -33,9 +34,33 @@ export default function ClientHomepageBlueprint({
   bannerPromoSection,
   newArrivalsSection,
   brandTrustSection,
+  orderedSections,
   loading = false,
   children,
 }) {
+  if (Array.isArray(orderedSections)) {
+    return (
+      <div className="space-y-10 sm:space-y-14 pb-16 animate-in fade-in duration-300">
+        {orderedSections.map((entry) => {
+          if (!entry?.node) return null
+          if (entry.fullWidth) {
+            return (
+              <section key={entry.key} aria-label={entry.ariaLabel || 'Khối trang chủ'} className="relative w-full">
+                {entry.node}
+              </section>
+            )
+          }
+          return (
+            <div key={entry.key} className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+              {entry.node}
+            </div>
+          )
+        })}
+        {children}
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-10 sm:space-y-16 pb-16 animate-in fade-in duration-300">
       {/* ── Hero Banner Section ── */}
