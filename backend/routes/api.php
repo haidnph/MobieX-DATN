@@ -7,7 +7,6 @@ use App\Http\Controllers\Admin\AdminDashboardController;
 use App\Http\Controllers\Admin\AdminFlashSaleController;
 use App\Http\Controllers\Admin\AdminHomepageController;
 use App\Http\Controllers\Admin\AdminOmnisearchController;
-use App\Http\Controllers\Admin\AdminOrderAutomationController;
 use App\Http\Controllers\Admin\AdminOrderBulkController;
 use App\Http\Controllers\Admin\AdminOrderController;
 use App\Http\Controllers\Admin\AdminPaymentRefundController;
@@ -995,23 +994,9 @@ Route::prefix('admin')
             Route::match(['get', 'post'], '/orders/print', [AdminOrderController::class, 'batchPrint'])
                 ->name('orders.print-multiple');
 
-            // Smart Order Operations — Bulk Read/Export & Automation Monitoring (View)
+            // Bulk Order Export (View)
             Route::post('/orders/bulk/export', [AdminOrderBulkController::class, 'export'])
                 ->name('orders.bulk.export');
-            Route::get('/orders/bulk/batches', [AdminOrderBulkController::class, 'batches'])
-                ->name('orders.bulk.batches.index');
-            Route::get('/orders/bulk/batches/{id}', [AdminOrderBulkController::class, 'showBatch'])
-                ->whereNumber('id')
-                ->name('orders.bulk.batches.show');
-
-            Route::get('/orders/automation/dashboard', [AdminOrderAutomationController::class, 'dashboard'])
-                ->name('orders.automation.dashboard');
-            Route::get('/orders/automation/rules', [AdminOrderAutomationController::class, 'rules'])
-                ->name('orders.automation.rules.index');
-            Route::get('/orders/automation/executions', [AdminOrderAutomationController::class, 'executions'])
-                ->name('orders.automation.executions.index');
-            Route::get('/orders/audit-logs', [AdminOrderAutomationController::class, 'audits'])
-                ->name('orders.audits.index');
 
             Route::get(
                 '/orders/{id}',
@@ -1048,26 +1033,11 @@ Route::prefix('admin')
         });
 
         Route::middleware('permission:orders.manage')->group(function (): void {
-            // Smart Order Operations — Bulk Processing & Automation Mutations
+            // Bulk Order Processing (Manage)
             Route::post('/orders/bulk/preview', [AdminOrderBulkController::class, 'preview'])
                 ->name('orders.bulk.preview');
             Route::post('/orders/bulk/execute', [AdminOrderBulkController::class, 'execute'])
                 ->name('orders.bulk.execute');
-            Route::post('/orders/bulk/batches/{id}/retry', [AdminOrderBulkController::class, 'retryBatch'])
-                ->whereNumber('id')
-                ->name('orders.bulk.batches.retry');
-
-            Route::patch('/orders/automation/rules/{id}', [AdminOrderAutomationController::class, 'updateRule'])
-                ->whereNumber('id')
-                ->name('orders.automation.rules.update');
-            Route::post('/orders/automation/rules/{id}/toggle', [AdminOrderAutomationController::class, 'toggleRule'])
-                ->whereNumber('id')
-                ->name('orders.automation.rules.toggle');
-            Route::post('/orders/automation/rules/{id}/dry-run', [AdminOrderAutomationController::class, 'dryRun'])
-                ->whereNumber('id')
-                ->name('orders.automation.rules.dry-run');
-            Route::post('/orders/automation/scan-stale', [AdminOrderAutomationController::class, 'scanStale'])
-                ->name('orders.automation.scan-stale');
 
             Route::patch(
                 '/orders/{id}/status',
