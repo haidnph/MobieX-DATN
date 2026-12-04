@@ -24,6 +24,7 @@ import {
   navigateReservedTab,
   reserveGatewayTab,
   saveActivePaymentSession,
+  saveGuestOrderToken,
 } from '../../utils/paymentTabSync'
 export default function CheckoutPage() {
   const cart = useCart()
@@ -74,7 +75,7 @@ export default function CheckoutPage() {
     shipping_address: '',
     city: '',
     note: '',
-    payment_method: user ? 'vnpay' : 'cod',
+    payment_method: 'vnpay',
   })
   const [savedAddresses, setSavedAddresses] = useState([])
   const [selectedAddressId, setSelectedAddressId] = useState(null)
@@ -263,8 +264,8 @@ export default function CheckoutPage() {
     setSubmitting(true)
     setErrors({})
 
-    const method = !user ? 'cod' : form.payment_method
-    const onlineGateway = Boolean(user) && isOnlineGateway(method)
+    const method = form.payment_method
+    const onlineGateway = isOnlineGateway(method)
     const gatewayCfg = onlineGateway ? getGatewayConfig(method) : null
 
     // Synchronously reserve separate tab inside click gesture BEFORE async calls
@@ -320,6 +321,13 @@ export default function CheckoutPage() {
 
       const { data } = await axiosClient.post(EP.ORDERS, payload)
       const createdOrder = data.data ?? data
+
+      if (!user && createdOrder?.id && createdOrder?.guest_access_token) {
+        saveGuestOrderToken(createdOrder.id, createdOrder.guest_access_token, {
+          orderCode: createdOrder.order_code || '',
+          phone: form.phone.trim(),
+        })
+      }
 
       const snapshot = {
         orderCode: createdOrder.order_code || `#${createdOrder.id}`,
@@ -400,8 +408,14 @@ export default function CheckoutPage() {
           showToast(errMsg, 'error')
         }
 
-        // Refresh cart in background after payment waiting panel is active
-        if (!direct) clearCoupon().catch(() => {})
+        // Refresh/clear cart in background after payment waiting panel is active
+        if (!direct) {
+          if (!user && cart.clearCart) {
+            cart.clearCart().catch(() => {})
+          } else {
+            clearCoupon().catch(() => {})
+          }
+        }
       } else {
         clearActivePaymentSession()
 
@@ -409,10 +423,14 @@ export default function CheckoutPage() {
           if (!direct && cart.clearCart) {
             await cart.clearCart()
           }
-          showToast('Đặt hàng thành công!', 'success')
-          navigate(
-            `/tracking?code=${encodeURIComponent(createdOrder.order_code || '')}&phone=${encodeURIComponent(form.phone.trim())}&success=1`,
-          )
+          if (method === 'bank_transfer') {
+            navigate(`/payment/bank-transfer?order_id=${createdOrder.id}`)
+          } else {
+            showToast('Đặt hàng thành công!', 'success')
+            navigate(
+              `/tracking?code=${encodeURIComponent(createdOrder.order_code || '')}&phone=${encodeURIComponent(form.phone.trim())}&success=1`,
+            )
+          }
         } else {
           if (!direct) await clearCoupon()
           if (method === 'bank_transfer') {
@@ -751,19 +769,6 @@ export default function CheckoutPage() {
               </div>
               <span className="text-xs text-outline">Bảo mật chuẩn PCI-DSS</span>
             </div>
-
-            {!user && (
-              <div className="rounded-xl bg-primary/10 border border-primary/25 px-3.5 py-2.5 text-xs text-on-surface flex items-start gap-2">
-                <Icon name="info" size="xs" className="text-primary shrink-0 mt-0.5" />
-                <span>
-                  Khách vãng lai sử dụng phương thức <strong>Thanh toán khi nhận hàng (COD)</strong>. Vui lòng{' '}
-                  <Link to="/login" state={{ from: { pathname: '/checkout' } }} className="text-primary font-semibold hover:underline">
-                    đăng nhập
-                  </Link>{' '}
-                  nếu muốn thanh toán trực tuyến hoặc áp dụng Voucher.
-                </span>
-              </div>
-            )}
 
             <div className="space-y-3">
               <div

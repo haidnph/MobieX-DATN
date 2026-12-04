@@ -143,52 +143,19 @@ export default function AppRoutes() {
           <Route path="tracking"     element={<OrderTrackingPage />} />
           <Route path="checkout"     element={<CheckoutPage />} />
 
-          {/* ── Customer-protected routes ── */}
-          <Route
-            path="payment/vnpay"
-            element={
-              <ProtectedRoute>
-                <VNPayPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="checkout/vnpay"
-            element={
-              <ProtectedRoute>
-                <VNPayPage />
-              </ProtectedRoute>
-            }
-          />
+          {/* ── Payment routes (Customer & Guest) ── */}
+          <Route path="payment/vnpay" element={<VNPayPage />} />
+          <Route path="checkout/vnpay" element={<VNPayPage />} />
           <Route path="payment/vnpay/return" element={<PaymentReturnPage />} />
 
-          <Route
-            path="payment/zalopay"
-            element={
-              <ProtectedRoute>
-                <ZaloPayPage />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="payment/zalopay" element={<ZaloPayPage />} />
           <Route path="payment/zalopay/return" element={<ZaloPayReturnPage />} />
 
-          <Route
-            path="payment/momo"
-            element={
-              <ProtectedRoute>
-                <MoMoPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="payment/bank-transfer"
-            element={
-              <ProtectedRoute>
-                <BankTransferPage />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="payment/momo" element={<MoMoPage />} />
+          <Route path="payment/bank-transfer" element={<BankTransferPage />} />
           <Route path="payment/momo/return" element={<MoMoReturnPage />} />
+
+          {/* ── Customer-protected routes ── */}
 
           <Route
             path="orders"

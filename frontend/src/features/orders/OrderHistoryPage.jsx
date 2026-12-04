@@ -33,6 +33,14 @@ const STATUS_CONFIG = {
   cancelled: { label: 'Đã hủy', variant: 'error' },
 }
 
+const PAYMENT_METHOD_LABELS = {
+  cod: 'Thanh toán khi nhận hàng (COD)',
+  vnpay: 'Cổng VNPay',
+  zalopay: 'Cổng ZaloPay',
+  momo: 'Ví MoMo',
+  bank_transfer: 'Chuyển khoản ngân hàng (VietQR)',
+}
+
 export default function OrderHistoryPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const statusParam = searchParams.get('status') || ''
@@ -216,7 +224,7 @@ export default function OrderHistoryPage() {
                   {/* Action Buttons Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-outline-variant/15 text-xs">
                     <span className="text-[11px] text-on-surface-variant">
-                      Phương thức: <strong className="uppercase text-on-surface">{order.payment_method || 'COD'}</strong>
+                      Phương thức: <strong className="text-on-surface">{PAYMENT_METHOD_LABELS[order.payment_method] || order.payment_method || 'COD'}</strong>
                     </span>
 
                     <div className="flex items-center gap-2">

@@ -12,6 +12,7 @@ import Button from '../../components/common/Button'
 import Spinner from '../../components/common/Spinner'
 import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { useToast } from '../../contexts/ToastContext'
+import storage from '../../utils/storage'
 import {
   clearActivePaymentSession,
   closeReservedTab,
@@ -21,6 +22,7 @@ import {
   navigateReservedTab,
   openPaymentTabOnUserAction,
   reserveGatewayTab,
+  resolveOrderViewPath,
   subscribePaymentResult,
 } from '../../utils/paymentTabSync'
 
@@ -438,6 +440,14 @@ export default function PaymentWaitingPanel({
   const displayAmount = Number(
     order?.total_amount ?? order?.grand_total ?? paymentData?.amount ?? checkoutSnapshot?.totalAmount ?? 0,
   )
+  const isAuthenticated = Boolean(storage.get('token'))
+  const orderViewPath = resolveOrderViewPath({
+    orderId,
+    orderCode: order?.order_code || paymentData?.order_code || checkoutSnapshot?.orderCode || '',
+    phone: order?.shipping_phone || checkoutSnapshot?.phone || '',
+    isAuthenticated,
+    paymentSuccess: isPaid,
+  })
 
   // ── Loading State ─────────────────────────────────────────────────────────────
   if (loading) {
@@ -492,11 +502,11 @@ export default function PaymentWaitingPanel({
             <Button
               type="button"
               variant="primary"
-              onClick={() => navigate(`/orders/${orderId}?payment_success=1`)}
+              onClick={() => navigate(orderViewPath)}
               className="flex-1"
             >
               <span className="material-symbols-outlined text-base">visibility</span>
-              Xem chi tiết đơn hàng
+              {isAuthenticated ? 'Xem chi tiết đơn hàng' : 'Tra cứu đơn hàng'}
             </Button>
             <Link
               to="/products"
@@ -523,10 +533,10 @@ export default function PaymentWaitingPanel({
         </p>
         <div className="flex justify-center gap-3 pt-2 flex-wrap">
           <Link
-            to={`/orders/${orderId}`}
+            to={orderViewPath}
             className="px-5 py-2.5 bg-surface-container text-on-surface rounded-xl text-sm font-semibold hover:bg-surface-container-high transition-colors"
           >
-            Xem chi tiết đơn hàng
+            {isAuthenticated ? 'Xem chi tiết đơn hàng' : 'Tra cứu đơn hàng'}
           </Link>
           <Link
             to="/products"
@@ -569,11 +579,11 @@ export default function PaymentWaitingPanel({
             </Button>
             {orderId && (
               <Link
-                to={`/orders/${orderId}`}
+                to={orderViewPath}
                 onClick={() => onClearSession?.()}
                 className="px-5 py-2.5 bg-surface-container-high text-on-surface rounded-lg text-sm font-semibold hover:bg-surface-bright transition-colors flex items-center justify-center"
               >
-                Xem đơn hàng
+                {isAuthenticated ? 'Xem đơn hàng' : 'Tra cứu đơn hàng'}
               </Link>
             )}
           </div>
@@ -865,11 +875,11 @@ export default function PaymentWaitingPanel({
 
           <div className="flex items-center justify-center gap-4 pt-2 text-xs text-outline flex-wrap">
             <Link
-              to={`/orders/${orderId}`}
+              to={orderViewPath}
               onClick={() => onClearSession?.()}
               className="hover:text-on-surface hover:underline transition-colors"
             >
-              Xem chi tiết đơn hàng {displayOrderCode}
+              {isAuthenticated ? `Xem chi tiết đơn hàng ${displayOrderCode}` : `Tra cứu đơn hàng ${displayOrderCode}`}
             </Link>
             {onClearSession && (
               <>
@@ -879,7 +889,7 @@ export default function PaymentWaitingPanel({
                   onClick={() => {
                     clearActivePaymentSession()
                     onClearSession()
-                    navigate(`/orders/${orderId}`)
+                    navigate(orderViewPath)
                   }}
                   className="hover:text-on-surface hover:underline transition-colors cursor-pointer"
                 >

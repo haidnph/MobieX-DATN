@@ -1,13 +1,18 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   GATEWAY_CONFIGS,
+  clearGuestOrderToken,
   closeReservedTab,
+  getGuestOrderMeta,
+  getGuestOrderToken,
   getOrderTabName,
   isOnlineGateway,
   isValidPaymentUrl,
   navigateReservedTab,
   openPaymentTabOnUserAction,
   reserveGatewayTab,
+  resolveOrderViewPath,
+  saveGuestOrderToken,
 } from '../utils/paymentTabSync'
 import { parseVNPayReturnState } from '../features/checkout/PaymentReturnPage'
 import { parseZaloPayReturnState } from '../features/checkout/ZaloPayReturnPage'
@@ -240,5 +245,32 @@ describe('Separate-Tab Payment Flow & Sync', () => {
     )
     expect(vnpCancelled.isCancelled).toBe(true)
     expect(vnpCancelled.gatewaySucceeded).toBe(false)
+  })
+
+  it('stores guest order tokens and resolves guest vs authenticated order view paths', () => {
+    const store = {}
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn((k) => (k in store ? store[k] : null)),
+      setItem: vi.fn((k, v) => { store[k] = String(v) }),
+      removeItem: vi.fn((k) => { delete store[k] }),
+    })
+
+    saveGuestOrderToken(77, 'hmac-guest-77', { orderCode: 'MX-GUEST-77', phone: '0912345678' })
+    expect(getGuestOrderToken(77)).toBe('hmac-guest-77')
+    expect(getGuestOrderMeta(77)).toMatchObject({
+      token: 'hmac-guest-77',
+      orderCode: 'MX-GUEST-77',
+      phone: '0912345678',
+    })
+
+    expect(resolveOrderViewPath({ orderId: 77, isAuthenticated: false, paymentSuccess: true })).toBe(
+      '/tracking?code=MX-GUEST-77&phone=0912345678&success=1',
+    )
+    expect(resolveOrderViewPath({ orderId: 77, isAuthenticated: true, paymentSuccess: true })).toBe(
+      '/orders/77?payment_success=1',
+    )
+
+    clearGuestOrderToken(77)
+    expect(getGuestOrderToken(77)).toBeNull()
   })
 })

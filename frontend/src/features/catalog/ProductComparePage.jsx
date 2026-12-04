@@ -916,7 +916,10 @@ export default function ProductComparePage() {
       })
     }
 
-    return groups
+    return groups.map((group, idx) => ({
+      ...group,
+      title: `${idx + 2}. ${String(group.title).replace(/^\d+\.\s*/, '')}`,
+    }))
   }, [visibleDefinitions, t.sections])
 
   // Empty state

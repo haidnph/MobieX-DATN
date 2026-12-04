@@ -11,6 +11,8 @@ import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import Button from '../../components/common/Button'
 import Spinner from '../../components/common/Spinner'
 import { useToast } from '../../contexts/ToastContext'
+import storage from '../../utils/storage'
+import { resolveOrderViewPath } from '../../utils/paymentTabSync'
 
 export default function BankTransferPage() {
   const [searchParams] = useSearchParams()
@@ -88,7 +90,15 @@ export default function BankTransferPage() {
           if (pollingRef.current) clearInterval(pollingRef.current)
           showToast('Thanh toán đơn hàng thành công!', 'success')
           setTimeout(() => {
-            navigate(`/orders/${orderId}?payment_success=1`)
+            navigate(
+              resolveOrderViewPath({
+                orderId,
+                orderCode: orderData.order_code || '',
+                phone: orderData.shipping_phone || '',
+                isAuthenticated: Boolean(storage.get('token')),
+                paymentSuccess: true,
+              }),
+            )
           }, 1800)
         }
       } catch {
@@ -140,6 +150,14 @@ export default function BankTransferPage() {
   const amount = Number(order?.grand_total || order?.total_amount || order?.total || 0)
   const orderCode = order?.order_code || `DH${orderId}`
   const transferContent = orderCode
+  const isAuthenticated = Boolean(storage.get('token'))
+  const orderViewPath = resolveOrderViewPath({
+    orderId,
+    orderCode: order?.order_code || '',
+    phone: order?.shipping_phone || '',
+    isAuthenticated,
+    paymentSuccess: isPaid,
+  })
 
   const qrImageUrl = bankInfo.qrUrl
 
@@ -155,17 +173,17 @@ export default function BankTransferPage() {
         <div className="flex justify-center gap-4 pt-2">
           {orderId && (
             <Link
-              to={`/orders/${orderId}`}
+              to={orderViewPath}
               className="px-4 py-2 bg-surface-container text-on-surface rounded-xl text-sm font-semibold hover:bg-surface-container-high transition-colors"
             >
-              Xem đơn hàng
+              {isAuthenticated ? 'Xem đơn hàng' : 'Tra cứu đơn hàng'}
             </Link>
           )}
           <Link
-            to="/orders"
+            to={isAuthenticated ? '/orders' : '/tracking'}
             className="px-4 py-2 bg-primary text-on-primary rounded-xl text-sm font-semibold hover:opacity-90 transition-opacity"
           >
-            Danh sách đơn
+            {isAuthenticated ? 'Danh sách đơn' : 'Tra cứu'}
           </Link>
         </div>
       </div>
@@ -414,10 +432,10 @@ export default function BankTransferPage() {
 
             <div className="text-center pt-2">
               <Link
-                to={`/orders/${orderId}`}
+                to={orderViewPath}
                 className="text-xs text-outline hover:text-on-surface hover:underline transition-colors"
               >
-                Để thanh toán sau &amp; Xem đơn hàng #{orderCode}
+                {isAuthenticated ? `Để thanh toán sau & Xem đơn hàng #${orderCode}` : `Để thanh toán sau & Tra cứu đơn hàng #${orderCode}`}
               </Link>
             </div>
           </div>

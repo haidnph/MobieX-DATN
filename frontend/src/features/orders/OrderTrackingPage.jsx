@@ -9,6 +9,7 @@ import { formatCurrencyVND } from '../../utils/formatCurrencyVND'
 import { formatDateTime } from '../../utils/formatDate'
 import { formatVariantLabel } from '../../utils/formatVariantLabel'
 import { useToast } from '../../contexts/ToastContext'
+import { saveGuestOrderToken } from '../../utils/paymentTabSync'
 import { Alert, Icon } from '../../design-system'
 import Badge from '../../components/common/Badge'
 import Button from '../../components/common/Button'
@@ -33,6 +34,21 @@ const TIMELINE_STEPS = [
   { key: 'received', label: 'Đã nhận hàng' },
   { key: 'delivered', label: 'Giao thành công' },
 ]
+
+const PAYMENT_METHOD_LABELS = {
+  cod: 'Thanh toán khi nhận hàng (COD)',
+  vnpay: 'Cổng VNPay',
+  zalopay: 'Cổng ZaloPay',
+  momo: 'Ví MoMo',
+  bank_transfer: 'Chuyển khoản ngân hàng (VietQR)',
+}
+
+const PAYMENT_STATUS_LABELS = {
+  pending: 'Chờ thanh toán',
+  paid: 'Đã thanh toán',
+  failed: 'Thanh toán thất bại',
+  refunded: 'Đã hoàn tiền',
+}
 
 export default function OrderTrackingPage() {
   const [searchParams] = useSearchParams()
@@ -60,6 +76,12 @@ export default function OrderTrackingPage() {
           phone,
         })
         const foundOrder = data.data ?? data
+        if (foundOrder?.id && foundOrder?.guest_access_token) {
+          saveGuestOrderToken(foundOrder.id, foundOrder.guest_access_token, {
+            orderCode: foundOrder.order_code || code,
+            phone: foundOrder.shipping_phone || phone,
+          })
+        }
         setOrder(foundOrder)
         if (!silent) {
           showToast('Đã tìm thấy thông tin đơn hàng!', 'success')
@@ -202,7 +224,7 @@ export default function OrderTrackingPage() {
             {/* Visual Step Progress */}
             {!isCancelled ? (
               <div className="pt-2">
-                <div className="grid grid-cols-5 gap-1 relative">
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 relative">
                   {TIMELINE_STEPS.map((step, idx) => {
                     const stepNum = idx + 1
                     const isDone = currentStep >= stepNum
@@ -255,9 +277,24 @@ export default function OrderTrackingPage() {
 
               <div className="bg-surface-container-low rounded-xl p-4 space-y-1.5">
                 <p className="font-bold text-on-surface-variant uppercase tracking-wider text-[11px]">Thanh toán & Vận chuyển</p>
-                <p className="text-on-surface">Phương thức: <strong className="uppercase">{order.payment_method}</strong></p>
-                <p className="text-on-surface">Trạng thái TT: <strong className="capitalize">{order.payment_status}</strong></p>
+                <p className="text-on-surface">
+                  Phương thức: <strong>{PAYMENT_METHOD_LABELS[order.payment_method] || order.payment_method}</strong>
+                </p>
+                <p className="text-on-surface">
+                  Trạng thái TT: <strong>{PAYMENT_STATUS_LABELS[order.payment_status] || order.payment_status}</strong>
+                </p>
                 <p className="text-on-surface">Hình thức giao: <strong>{order.shipping_method_name || 'Giao hàng tiêu chuẩn'}</strong></p>
+                {order.status === 'pending' && order.payment_status !== 'paid' && order.payment_method !== 'cod' && (
+                  <div className="pt-2">
+                    <Link
+                      to={`/payment/${order.payment_method === 'bank_transfer' ? 'bank-transfer' : order.payment_method}?order_id=${order.id}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:opacity-90 transition-opacity"
+                    >
+                      <span className="material-symbols-outlined text-sm">payments</span>
+                      {order.payment_status === 'failed' ? 'Thử thanh toán lại' : 'Thanh toán ngay'}
+                    </Link>
+                  </div>
+                )}
               </div>
             </div>
 

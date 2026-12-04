@@ -4,6 +4,7 @@
 
 import axios from 'axios'
 import storage from '../utils/storage'
+import { getGuestOrderToken } from '../utils/paymentTabSync'
 
 const axiosClient = axios.create({
   baseURL: '/api', // proxied by Vite to http://127.0.0.1:8000/api in dev
@@ -14,13 +15,39 @@ const axiosClient = axios.create({
   timeout: 15_000,
 })
 
+function extractOrderIdFromConfig(config) {
+  const url = String(config?.url || '')
+  const urlMatch = url.match(/\/(?:orders|payments\/orders)\/(\d+)/)
+  if (urlMatch) return urlMatch[1]
+
+  const data = config?.data
+  if (data && typeof data === 'object' && data.order_id) {
+    return String(data.order_id)
+  }
+  if (typeof data === 'string') {
+    try {
+      const parsed = JSON.parse(data)
+      if (parsed?.order_id) return String(parsed.order_id)
+    } catch {
+      // Ignore non-JSON body
+    }
+  }
+  return null
+}
+
 // ── Request Interceptor ────────────────────────────────────────────────────
-// Attach the Bearer token from localStorage on every outgoing request.
+// Attach the Bearer token (or signed guest order token) on outgoing requests.
 axiosClient.interceptors.request.use(
   (config) => {
     const token = storage.get('token')
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
+    } else if (!config.headers['X-Guest-Token']) {
+      const orderId = extractOrderIdFromConfig(config)
+      const guestToken = orderId ? getGuestOrderToken(orderId) : null
+      if (guestToken) {
+        config.headers['X-Guest-Token'] = guestToken
+      }
     }
     return config
   },
@@ -86,7 +113,7 @@ axiosClient.interceptors.response.use(
         window.location.href = '/admin/login'
       } else {
         // Protected storefront routes that require immediate authentication
-        const customerProtectedPrefixes = ['/payment', '/orders', '/account']
+        const customerProtectedPrefixes = ['/orders', '/account']
         const isCustomerProtected = customerProtectedPrefixes.some((prefix) =>
           currentPath.startsWith(prefix),
         )

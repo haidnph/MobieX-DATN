@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Services\CouponRules;
 use App\Services\FlashSaleOrderService;
 use App\Services\FlashSalePricing;
+use App\Services\GuestOrderTokenService;
 use App\Services\OrderMailService;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -38,7 +39,10 @@ class OrderController extends Controller
 {
     private const MAX_PRODUCT_QUANTITY = 4;
 
-    public function __construct(private readonly CouponRules $couponRules) {}
+    public function __construct(
+        private readonly CouponRules $couponRules,
+        private readonly GuestOrderTokenService $guestOrderTokenService
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -74,10 +78,8 @@ class OrderController extends Controller
             'returnRequests',
         ])->findOrFail($id);
 
-        if ((int) $order->user_id !== (int) $request->user()->id) {
-            return response()->json([
-                'message' => 'Bạn không có quyền truy cập đơn hàng này.',
-            ], 403);
+        if ($authError = $this->guestOrderTokenService->authorize($request, $order, 'Bạn không có quyền truy cập đơn hàng này.')) {
+            return $authError;
         }
 
         $returnedMap = DB::table('return_request_items')
@@ -157,6 +159,10 @@ class OrderController extends Controller
             ], 404);
         }
 
+        if ($order->user_id === null) {
+            $order->setAttribute('guest_access_token', $this->guestOrderTokenService->generate($order));
+        }
+
         return response()->json([
             'status' => true,
             'data' => $order,
@@ -171,10 +177,8 @@ class OrderController extends Controller
 
         $order = Order::with('items')->findOrFail($id);
 
-        if ((int) $order->user_id !== (int) $request->user()->id) {
-            return response()->json([
-                'message' => 'Bạn không có quyền hủy đơn hàng này.',
-            ], 403);
+        if ($authError = $this->guestOrderTokenService->authorize($request, $order, 'Bạn không có quyền hủy đơn hàng này.')) {
+            return $authError;
         }
 
         if ($order->status === 'cancelled') {
@@ -191,7 +195,7 @@ class OrderController extends Controller
             ], 409);
         }
 
-        $userId = $request->user()->id;
+        $userId = ($request->user('sanctum') ?? $request->user())?->id;
         $reason = $validated['cancel_reason'] ?? 'Khách hàng yêu cầu hủy đơn';
 
         try {
@@ -1216,6 +1220,10 @@ class OrderController extends Controller
         });
 
         $order->load(['items.variant.product', 'statusHistories']);
+
+        if ($order->user_id === null) {
+            $order->setAttribute('guest_access_token', $this->guestOrderTokenService->generate($order));
+        }
 
         if ($idempotencyKey) {
             Cache::put("idempotency_order:{$idempotencyKey}", [

@@ -307,6 +307,16 @@ Route::post(
     [OrderController::class, 'store'],
 )->name('api.orders.store');
 
+Route::get(
+    '/orders/{id}',
+    [OrderController::class, 'show'],
+)->whereNumber('id')
+    ->name('api.orders.show');
+
+Route::match(['patch', 'post'], '/orders/{id}/cancel', [OrderController::class, 'cancel'])
+    ->whereNumber('id')
+    ->name('api.orders.cancel');
+
 /*
 |--------------------------------------------------------------------------
 | Public Shipping Methods
@@ -734,16 +744,6 @@ Route::middleware([
         [OrderController::class, 'index'],
     )->name('api.orders.index');
 
-    Route::get(
-        '/orders/{id}',
-        [OrderController::class, 'show'],
-    )->whereNumber('id')
-        ->name('api.orders.show');
-
-    Route::match(['patch', 'post'], '/orders/{id}/cancel', [OrderController::class, 'cancel'])
-        ->whereNumber('id')
-        ->name('api.orders.cancel');
-
     Route::patch('/orders/{id}/confirm-received', [OrderController::class, 'confirmReceived'])
         ->whereNumber('id')
         ->name('api.orders.confirm-received');
@@ -768,28 +768,33 @@ Route::middleware([
     Route::post('/returns/{id}/supplement', [ReturnController::class, 'supplement'])->whereNumber('id')->name('api.returns.supplement');
     Route::patch('/returns/{id}/cancel', [ReturnController::class, 'cancel'])->whereNumber('id')->name('api.returns.cancel');
 
-    // Online Payments
-    Route::post('/payments/vnpay/create', [PaymentController::class, 'createVNPayPayment'])
-        ->name('api.payments.vnpay.create');
-
-    Route::post('/payments/zalopay/create', [PaymentController::class, 'createZaloPayPayment'])
-        ->name('api.payments.zalopay.create');
-
-    Route::post('/payments/momo/create', [PaymentController::class, 'createMoMoPayment'])
-        ->name('api.payments.momo.create');
-
-    Route::post('/payments/bank-transfer/create', [PaymentController::class, 'createBankTransferPayment'])
-        ->name('api.payments.bank.create');
-
-    Route::post('/payments/bank-transfer/confirm-paid', [PaymentController::class, 'confirmBankTransferPaid'])
-        ->name('api.payments.bank.confirm-paid');
-
-    Route::post('/payments/orders/{orderId}/verify-status', [PaymentController::class, 'verifyOrderPaymentStatus'])
-        ->whereNumber('orderId')
-        ->middleware('throttle:60,1')
-        ->name('api.payments.orders.verify-status');
-
 });
+
+/*
+|--------------------------------------------------------------------------
+| Online Payments (Customer & Guest with Signed Order Token)
+|--------------------------------------------------------------------------
+*/
+
+Route::post('/payments/vnpay/create', [PaymentController::class, 'createVNPayPayment'])
+    ->name('api.payments.vnpay.create');
+
+Route::post('/payments/zalopay/create', [PaymentController::class, 'createZaloPayPayment'])
+    ->name('api.payments.zalopay.create');
+
+Route::post('/payments/momo/create', [PaymentController::class, 'createMoMoPayment'])
+    ->name('api.payments.momo.create');
+
+Route::post('/payments/bank-transfer/create', [PaymentController::class, 'createBankTransferPayment'])
+    ->name('api.payments.bank.create');
+
+Route::post('/payments/bank-transfer/confirm-paid', [PaymentController::class, 'confirmBankTransferPaid'])
+    ->name('api.payments.bank.confirm-paid');
+
+Route::post('/payments/orders/{orderId}/verify-status', [PaymentController::class, 'verifyOrderPaymentStatus'])
+    ->whereNumber('orderId')
+    ->middleware('throttle:60,1')
+    ->name('api.payments.orders.verify-status');
 
 /*
 |--------------------------------------------------------------------------

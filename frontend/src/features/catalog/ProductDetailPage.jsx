@@ -283,7 +283,7 @@ export default function ProductDetailPage() {
         ...selectedVariant,
         product_id: product.id,
         available_quantity: availableStock,
-        effective_price: activePrice,
+        effective_price: currentPrice,
         product: {
           id: product.id,
           name: product.name,

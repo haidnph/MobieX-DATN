@@ -136,7 +136,7 @@ class ProductSampleDataSeeder extends Seeder
                     'description' => 'Titan tự nhiên với nút Action mới, A17 Pro và camera 48MP tiên tiến. Trải nghiệm Pro hoàn hảo.',
                     'status' => 'active',
                 ],
-                'image' => 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?q=80&w=600&auto=format&fit=crop',
+                'image' => 'https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?q=80&w=600&auto=format&fit=crop',
                 'variants' => [
                     ['sku' => 'IP15PRO-128-NAT', 'option_signature' => 'color:titan-tu-nhien|storage:128gb', 'price' => 23990000, 'compare_price' => 28990000, 'cost_price' => 19500000, 'stock' => 15],
                     ['sku' => 'IP15PRO-256-BLK', 'option_signature' => 'color:titan-den|storage:256gb', 'price' => 27490000, 'compare_price' => 32490000, 'cost_price' => 23000000, 'stock' => 10],

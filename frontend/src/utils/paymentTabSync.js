@@ -8,7 +8,9 @@ export const PAYMENT_TAB_TARGET = 'mobiex_online_payment_tab'
 const PAYMENT_CHANNEL_NAME = 'mobiex_payment_sync'
 const PAYMENT_STORAGE_KEY_PREFIX = 'mobiex_payment_event_'
 const ACTIVE_SESSION_KEY = 'mobiex_active_payment_session'
+const GUEST_ORDER_TOKENS_KEY = 'mobiex_guest_order_tokens'
 const SESSION_MAX_AGE_MS = 2 * 60 * 60 * 1000 // 2 hours
+const GUEST_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 export const GATEWAY_CONFIGS = {
   vnpay: {
@@ -394,4 +396,83 @@ export function clearActivePaymentSession() {
   } catch {
     // Ignore storage errors
   }
+}
+
+function readGuestOrderTokensMap() {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(GUEST_ORDER_TOKENS_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return {}
+    const now = Date.now()
+    const cleaned = {}
+    for (const [id, entry] of Object.entries(parsed)) {
+      if (entry?.token && (!entry.savedAt || now - entry.savedAt <= GUEST_TOKEN_MAX_AGE_MS)) {
+        cleaned[id] = entry
+      }
+    }
+    return cleaned
+  } catch {
+    return {}
+  }
+}
+
+export function saveGuestOrderToken(orderId, token, meta = {}) {
+  if (typeof localStorage === 'undefined' || !orderId || !token) return
+  try {
+    const map = readGuestOrderTokensMap()
+    map[String(orderId)] = {
+      token,
+      orderCode: meta?.orderCode || map[String(orderId)]?.orderCode || '',
+      phone: meta?.phone || map[String(orderId)]?.phone || '',
+      savedAt: Date.now(),
+    }
+    localStorage.setItem(GUEST_ORDER_TOKENS_KEY, JSON.stringify(map))
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+export function getGuestOrderMeta(orderId) {
+  if (!orderId) return null
+  const map = readGuestOrderTokensMap()
+  return map[String(orderId)] || null
+}
+
+export function getGuestOrderToken(orderId) {
+  return getGuestOrderMeta(orderId)?.token || null
+}
+
+export function clearGuestOrderToken(orderId) {
+  if (typeof localStorage === 'undefined' || !orderId) return
+  try {
+    const map = readGuestOrderTokensMap()
+    delete map[String(orderId)]
+    localStorage.setItem(GUEST_ORDER_TOKENS_KEY, JSON.stringify(map))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function resolveOrderViewPath({
+  orderId,
+  orderCode = '',
+  phone = '',
+  isAuthenticated = false,
+  paymentSuccess = false,
+}) {
+  if (isAuthenticated && orderId) {
+    return `/orders/${orderId}${paymentSuccess ? '?payment_success=1' : ''}`
+  }
+
+  const meta = getGuestOrderMeta(orderId)
+  const resolvedCode = orderCode || meta?.orderCode || ''
+  const resolvedPhone = phone || meta?.phone || ''
+  const params = new URLSearchParams()
+  if (resolvedCode) params.set('code', resolvedCode)
+  if (resolvedPhone) params.set('phone', resolvedPhone)
+  if (paymentSuccess) params.set('success', '1')
+  const qs = params.toString()
+  return qs ? `/tracking?${qs}` : '/tracking'
 }

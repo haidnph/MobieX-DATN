@@ -12,6 +12,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Models\PaymentWebhookEvent;
 use App\Services\FlashSaleOrderService;
+use App\Services\GuestOrderTokenService;
 use App\Services\MoMoService;
 use App\Services\OrderMailService;
 use App\Services\VNPayService;
@@ -29,7 +30,8 @@ class PaymentController extends Controller
     public function __construct(
         private readonly VNPayService $vnpayService,
         private readonly ZaloPayService $zalopayService,
-        private readonly MoMoService $momoService
+        private readonly MoMoService $momoService,
+        private readonly GuestOrderTokenService $guestOrderTokenService
     ) {}
 
     /**
@@ -44,11 +46,9 @@ class PaymentController extends Controller
 
         $order = Order::findOrFail($validated['order_id']);
 
-        // Prevent IDOR: Order must belong to authenticated user
-        if ((int) $order->user_id !== (int) $request->user()->id) {
-            return response()->json([
-                'message' => 'Bạn không có quyền thực hiện thanh toán cho đơn hàng này.',
-            ], 403);
+        // Prevent IDOR: Order must belong to authenticated user or hold a valid guest order token
+        if ($authError = $this->guestOrderTokenService->authorize($request, $order, 'Bạn không có quyền thực hiện thanh toán cho đơn hàng này.')) {
+            return $authError;
         }
 
         if ($order->payment_status === 'paid') {
@@ -607,10 +607,8 @@ class PaymentController extends Controller
 
         $order = Order::with('items')->findOrFail($validated['order_id']);
 
-        if ((int) $order->user_id !== (int) $request->user()->id) {
-            return response()->json([
-                'message' => 'Bạn không có quyền thực hiện thanh toán cho đơn hàng này.',
-            ], 403);
+        if ($authError = $this->guestOrderTokenService->authorize($request, $order, 'Bạn không có quyền thực hiện thanh toán cho đơn hàng này.')) {
+            return $authError;
         }
 
         if ($order->payment_status === 'paid') {
@@ -928,10 +926,8 @@ class PaymentController extends Controller
 
         $order = Order::with('items')->findOrFail($validated['order_id']);
 
-        if ((int) $order->user_id !== (int) $request->user()->id) {
-            return response()->json([
-                'message' => 'Bạn không có quyền thực hiện thanh toán cho đơn hàng này.',
-            ], 403);
+        if ($authError = $this->guestOrderTokenService->authorize($request, $order, 'Bạn không có quyền thực hiện thanh toán cho đơn hàng này.')) {
+            return $authError;
         }
 
         if ($order->payment_status === 'paid') {
@@ -1277,10 +1273,8 @@ class PaymentController extends Controller
     {
         $order = Order::findOrFail($orderId);
 
-        if ((int) $order->user_id !== (int) $request->user()->id) {
-            return response()->json([
-                'message' => 'Bạn không có quyền kiểm tra thanh toán cho đơn hàng này.',
-            ], 403);
+        if ($authError = $this->guestOrderTokenService->authorize($request, $order, 'Bạn không có quyền kiểm tra thanh toán cho đơn hàng này.')) {
+            return $authError;
         }
 
         return $this->runLockedGatewayVerification($order, (string) ($request->ip() ?? '127.0.0.1'));
@@ -1870,10 +1864,8 @@ class PaymentController extends Controller
             return response()->json(['message' => 'Ph??ng th?c thanh to?n c?a ??n h?ng kh?ng ph?i chuy?n kho?n ng?n h?ng.'], 422);
         }
 
-        if ($request->user() && (int) $order->user_id !== (int) $request->user()->id) {
-            return response()->json([
-                'message' => 'Bạn không có quyền thực hiện thanh toán cho đơn hàng này.',
-            ], 403);
+        if ($authError = $this->guestOrderTokenService->authorize($request, $order, 'Bạn không có quyền thực hiện thanh toán cho đơn hàng này.')) {
+            return $authError;
         }
 
         if ($order->payment_status === 'paid') {
@@ -1974,8 +1966,13 @@ class PaymentController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ((int) $order->user_id !== (int) $request->user()->id) {
-                return ['status' => 403, 'message' => 'Bạn không có quyền thực hiện hành động này.'];
+            if ($authError = $this->guestOrderTokenService->authorize($request, $order, 'Bạn không có quyền thực hiện hành động này.')) {
+                $errPayload = $authError->getData(true);
+
+                return [
+                    'status' => $authError->getStatusCode(),
+                    'message' => $errPayload['message'] ?? 'Bạn không có quyền thực hiện hành động này.',
+                ];
             }
 
             if ($order->payment_method !== 'bank_transfer') {
@@ -2024,7 +2021,7 @@ class PaymentController extends Controller
 
             OrderStatusHistory::create([
                 'order_id' => $order->id,
-                'user_id' => $request->user()->id,
+                'user_id' => ($request->user('sanctum') ?? $request->user())?->id,
                 'from_status' => $order->status,
                 'status' => $order->status,
                 'note' => 'Khách hàng thông báo đã chuyển khoản qua VietQR. Đang chờ đối soát biến động số dư.',

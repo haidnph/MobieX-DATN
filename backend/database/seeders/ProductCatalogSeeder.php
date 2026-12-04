@@ -40,7 +40,7 @@ class ProductCatalogSeeder extends Seeder
                     'description' => 'Thiết kế titan chuẩn hàng không vũ trụ với nút Điều Khiển Camera hoàn toàn mới. Chip A18 Pro mang đến hiệu năng đồ họa cực đỉnh và thời lượng pin đột phá chưa từng có.',
                     'status' => 'active',
                 ],
-                'image' => 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?q=80&w=600&auto=format&fit=crop',
+                'image' => 'https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?q=80&w=600&auto=format&fit=crop',
                 'variants' => [
                     [
                         'sku' => 'IP16PM-256-TI',

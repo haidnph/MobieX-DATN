@@ -15,7 +15,7 @@ class BannerSeeder extends Seeder
         $banners = [
             [
                 'title' => 'iPhone 16 Pro Max — Titanium Đỉnh Cao',
-                'image_path' => 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?q=80&w=1400&auto=format&fit=crop',
+                'image_path' => 'https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?q=80&w=1400&auto=format&fit=crop',
                 'target_url' => '/products',
                 'position' => 'home',
                 'sort_order' => 1,

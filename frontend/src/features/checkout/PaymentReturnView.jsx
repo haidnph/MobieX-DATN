@@ -15,6 +15,8 @@ import {
   broadcastPaymentResult,
   clearActivePaymentSession,
   getGatewayConfig,
+  getGuestOrderToken,
+  resolveOrderViewPath,
 } from '../../utils/paymentTabSync'
 
 const MAX_RETURN_POLLS = 6
@@ -45,9 +47,9 @@ export default function PaymentReturnView({
 
   const runVerifyWithBackend = useCallback(async (targetOrderId, manual = false) => {
     if (!targetOrderId) return false
-    if (!storage.get('token')) {
+    if (!storage.get('token') && !getGuestOrderToken(targetOrderId)) {
       if (manual) {
-        showToast('Phiên đăng nhập chưa sẵn sàng trên tab này — đang kiểm tra trạng thái đơn hàng...', 'info')
+        showToast('Đang kiểm tra trạng thái đơn hàng...', 'info')
       }
       return false
     }
@@ -278,7 +280,7 @@ export default function PaymentReturnView({
     const delayMs = isUnavailableTemp ? 5000 : 4000
     const timer = window.setTimeout(async () => {
       setSyncPollCount((c) => c + 1)
-      if (!isUnavailableTemp && storage.get('token')) {
+      if (!isUnavailableTemp && (storage.get('token') || getGuestOrderToken(orderId))) {
         await runVerifyWithBackend(orderId, false)
       } else {
         // Lightweight DB-only re-check in case IPN webhook arrived asynchronously
@@ -319,7 +321,7 @@ export default function PaymentReturnView({
     }
     lastManualCheckAtRef.current = now
 
-    if (storage.get('token')) {
+    if (storage.get('token') || getGuestOrderToken(orderId)) {
       await runVerifyWithBackend(orderId, true)
     } else {
       setChecking(true)
@@ -328,18 +330,26 @@ export default function PaymentReturnView({
       if (payload?.payment_status === 'paid') {
         showToast('Thanh toán đã được hệ thống xác nhận!', 'success')
       } else {
-        showToast('Đơn hàng đang chờ xác nhận thanh toán. Bạn có thể đăng nhập để kiểm tra đối soát trực tiếp.', 'info')
+        showToast('Đơn hàng đang chờ xác nhận thanh toán. Bạn có thể tra cứu đơn hàng bằng mã đơn và SĐT.', 'info')
       }
     }
   }
+
+  const orderDetailPath = resolveOrderViewPath({
+    orderId,
+    orderCode,
+    isAuthenticated: Boolean(storage.get('token')),
+    paymentSuccess: Boolean(isConfirmed),
+  })
+  const orderListPath = storage.get('token') ? '/orders' : '/tracking'
 
   const handleCloseOrReturn = () => {
     window.close()
     // Fallback if browser blocks script close on non-script-opened tabs
     if (orderId) {
-      navigate(`/orders/${orderId}`)
+      navigate(orderDetailPath)
     } else {
-      navigate('/orders')
+      navigate(orderListPath)
     }
   }
 
@@ -448,11 +458,11 @@ export default function PaymentReturnView({
             <div className="flex flex-col sm:flex-row gap-3">
               {orderId && (
                 <Link
-                  to={`/orders/${orderId}?payment_success=1`}
+                  to={orderDetailPath}
                   className="flex-1 py-3 bg-primary text-on-primary rounded-xl text-sm font-bold hover:opacity-90 transition-opacity text-center flex items-center justify-center gap-1.5 shadow-md"
                 >
                   <span className="material-symbols-outlined text-base">visibility</span>
-                  Xem chi tiết đơn hàng
+                  {storage.get('token') ? 'Xem chi tiết đơn hàng' : 'Tra cứu đơn hàng'}
                 </Link>
               )}
               <button
@@ -565,10 +575,10 @@ export default function PaymentReturnView({
             <div className="flex flex-col sm:flex-row gap-3">
               {orderId && (
                 <Link
-                  to={`/orders/${orderId}`}
+                  to={orderDetailPath}
                   className="flex-1 py-2.5 px-4 bg-surface-container-high text-on-surface rounded-xl text-xs font-semibold hover:bg-surface-bright transition-colors text-center"
                 >
-                  Xem chi tiết đơn hàng
+                  {storage.get('token') ? 'Xem chi tiết đơn hàng' : 'Tra cứu đơn hàng'}
                 </Link>
               )}
               <button
@@ -644,10 +654,10 @@ export default function PaymentReturnView({
               )}
               {orderId && (
                 <Link
-                  to={`/orders/${orderId}`}
+                  to={orderDetailPath}
                   className="py-3 px-5 bg-surface-container-high text-on-surface rounded-xl text-sm font-semibold hover:bg-surface-bright transition-colors text-center"
                 >
-                  Xem đơn hàng
+                  {storage.get('token') ? 'Xem đơn hàng' : 'Tra cứu đơn hàng'}
                 </Link>
               )}
             </div>
@@ -662,10 +672,10 @@ export default function PaymentReturnView({
               </button>
               <span className="text-outline">•</span>
               <Link
-                to="/orders"
+                to={orderListPath}
                 className="text-xs text-outline hover:text-on-surface hover:underline transition-colors"
               >
-                Danh sách đơn hàng
+                {storage.get('token') ? 'Danh sách đơn hàng' : 'Tra cứu đơn hàng'}
               </Link>
             </div>
           </div>
