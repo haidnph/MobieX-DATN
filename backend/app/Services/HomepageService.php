@@ -400,7 +400,7 @@ class HomepageService
     public function resetDefaults(?User $user = null): void
     {
         DB::transaction(function () {
-            HomepageSection::truncate();
+            HomepageSection::query()->delete();
             $this->ensureDefaultSections();
         });
 
