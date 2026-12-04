@@ -131,7 +131,7 @@ export default function AdminBannerPage() {
     setDeleting(true)
     try {
       await axiosClient.delete(EP.ADMIN_BANNER_DETAIL(deleteTarget.id))
-      showToast('Đã chuyển banner vào thùng rác!', 'info')
+      showToast('Đã xóa banner thành công!', 'info')
       setDeleteTarget(null)
       fetchBanners(pagination.currentPage)
     } catch (err) {
@@ -157,7 +157,7 @@ export default function AdminBannerPage() {
     setConfirmBulkDelete(false)
     setSelectedIds([])
     if (successCount > 0) {
-      showToast(`Đã chuyển ${successCount} banner vào thùng rác.`, 'success')
+      showToast(`Đã xóa ${successCount} banner thành công.`, 'success')
     } else {
       showToast('Không thể xóa các banner đã chọn.', 'error')
     }
@@ -307,7 +307,7 @@ export default function AdminBannerPage() {
             variant="ghost"
             size="sm"
             className="p-1.5 text-error hover:bg-error/15"
-            title="Xóa vào thùng rác"
+            title="Xóa banner"
             onClick={() => setDeleteTarget(b)}
           >
             <Icon name="delete" size="xs" />
@@ -378,7 +378,7 @@ export default function AdminBannerPage() {
             leftIcon="delete"
             onClick={() => setConfirmBulkDelete(true)}
           >
-            Chuyển vào thùng rác ({selectedIds.length})
+            Xóa ({selectedIds.length})
           </Button>
         }
         columns={columns}
@@ -486,9 +486,9 @@ export default function AdminBannerPage() {
       {/* Single Delete Confirmation */}
       <ConfirmModal
         open={Boolean(deleteTarget)}
-        title="Chuyển vào Thùng rác"
-        message={`Bạn có chắc chắn muốn chuyển banner "${deleteTarget?.title}" vào Thùng rác? Bạn có thể khôi phục lại bất kỳ lúc nào từ mục Thùng rác.`}
-        confirmText="Chuyển vào Thùng rác"
+        title="Xác nhận xóa Banner"
+        message={`Bạn có chắc chắn muốn xóa banner "${deleteTarget?.title}" không?`}
+        confirmText="Xóa banner"
         onConfirm={handleDelete}
         onClose={() => setDeleteTarget(null)}
         variant="danger"
@@ -498,9 +498,9 @@ export default function AdminBannerPage() {
       {/* Bulk Delete Confirmation */}
       <ConfirmModal
         open={confirmBulkDelete}
-        title="Chuyển nhiều Banner vào Thùng rác?"
-        message={`Bạn có chắc chắn muốn chuyển ${selectedIds.length} banner đã chọn vào Thùng rác?`}
-        confirmText={`Chuyển ${selectedIds.length} mục`}
+        title="Xóa nhiều Banner?"
+        message={`Bạn có chắc chắn muốn xóa ${selectedIds.length} banner đã chọn không?`}
+        confirmText={`Xóa ${selectedIds.length} mục`}
         onConfirm={handleBulkDelete}
         onClose={() => setConfirmBulkDelete(false)}
         variant="danger"

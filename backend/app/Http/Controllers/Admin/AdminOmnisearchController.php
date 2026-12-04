@@ -42,15 +42,6 @@ class AdminOmnisearchController extends Controller
             'keywords' => ['don hang', 'cho xac nhan', 'pending', 'orders'],
         ],
         [
-            'id' => 'act_trash',
-            'title' => 'Thùng rác hệ thống (Khôi phục)',
-            'subtitle' => 'Xem và khôi phục các mục đã xóa mềm',
-            'icon' => 'auto_delete',
-            'url' => '/admin/trash',
-            'group' => 'Thao tác nhanh',
-            'keywords' => ['thung rac', 'khoi phuc', 'xoa', 'trash', 'recycle', 'restore'],
-        ],
-        [
             'id' => 'act_coupons',
             'title' => 'Mã giảm giá & Khuyến mãi',
             'subtitle' => 'Tạo mã voucher, cấu hình chiết khấu',

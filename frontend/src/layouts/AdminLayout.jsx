@@ -7,8 +7,6 @@ import { Suspense, useEffect, useState, useMemo } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useTheme } from '../contexts/ThemeContext'
-import axiosClient from '../api/axiosClient'
-import EP from '../api/endpoints'
 import AdminOmnisearchModal from '../components/admin/AdminOmnisearchModal'
 import ErrorBoundary from '../components/feedback/ErrorBoundary'
 import { Icon, Breadcrumb, Badge, Spinner } from '../design-system'
@@ -113,14 +111,6 @@ export const ADMIN_NAV_CONFIG = [
         icon: 'reviews',
         permission: 'reviews.view',
       },
-      {
-        key: 'trash',
-        label: 'Thùng rác hệ thống',
-        to: '/admin/trash',
-        icon: 'delete_outline',
-        permission: 'products.view',
-        badge: 'trash',
-      },
     ],
   },
 ]
@@ -168,7 +158,6 @@ function getBreadcrumbsForPath(pathname) {
     '/admin/banners': 'Banner',
     '/admin/banners/create': 'Thêm Banner',
     '/admin/reviews': 'Đánh giá',
-    '/admin/trash': 'Thùng rác',
   }
 
   if (pathMap[pathname]) {
@@ -209,7 +198,6 @@ export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(() => {
     return localStorage.getItem('mobiex_admin_sidebar_collapsed') === 'true'
   })
-  const [trashCount, setTrashCount] = useState(0)
   const [omnisearchOpen, setOmnisearchOpen] = useState(false)
   const [userDropdownOpen, setUserDropdownOpen] = useState(false)
   const [hoveredNavItem, setHoveredNavItem] = useState(null)
@@ -247,20 +235,6 @@ export default function AdminLayout() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
-
-  // Fetch trash summary badge count
-  useEffect(() => {
-    let mounted = true
-    axiosClient.get(EP.ADMIN_TRASH_SUMMARY)
-      .then(({ data }) => {
-        if (mounted && data?.data?.total) {
-          setTrashCount(data.data.total)
-        }
-      })
-      .catch(() => {})
-
-    return () => { mounted = false }
   }, [])
 
   const setSidebarCollapsed = (next) => {
@@ -375,7 +349,7 @@ export default function AdminLayout() {
                             setHoveredNavItem({
                               label: item.label,
                               top: rect.top + rect.height / 2,
-                              badge: item.badge === 'trash' ? trashCount : 0,
+                              badge: 0,
                             })
                           }
                         }}
@@ -406,23 +380,11 @@ export default function AdminLayout() {
                                   : 'text-slate-400 dark:text-on-surface-variant/80 group-hover:text-slate-700 dark:group-hover:text-on-surface'
                               }
                             />
-                            {isCollapsedDesktop && item.badge === 'trash' && trashCount > 0 && (
-                              <span
-                                className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-error ring-2 ring-white dark:ring-surface-container-low"
-                                aria-hidden="true"
-                              />
-                            )}
                           </span>
                           {!isCollapsedDesktop && (
                             <span className="truncate leading-snug">{item.label}</span>
                           )}
                         </div>
-
-                        {!isCollapsedDesktop && item.badge === 'trash' && trashCount > 0 && (
-                          <Badge variant="error" size="xs">
-                            {trashCount}
-                          </Badge>
-                        )}
                       </Link>
                     )
                   })}

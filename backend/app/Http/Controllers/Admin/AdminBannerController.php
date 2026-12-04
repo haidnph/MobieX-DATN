@@ -176,7 +176,7 @@ class AdminBannerController extends Controller
             'banner.deleted',
             'Banner',
             $banner->id,
-            "Chuyển banner vào thùng rác: {$banner->title}",
+            "Xóa banner: {$banner->title}",
             null,
             $request->user()
         );

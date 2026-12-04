@@ -49,9 +49,8 @@ describe('AdminLayout Flat Grouped Navigation Suite', () => {
       '/admin/homepage',
       '/admin/banners',
       '/admin/reviews',
-      '/admin/trash',
     ])
-    expect(system.items.find((i) => i.key === 'trash')?.badge).toBe('trash')
+    expect(system.items.find((i) => i.key === 'trash')).toBeUndefined()
   })
 
   it('highlights exactly one flat sidebar item for every Admin URL including create/edit/detail sub-routes', () => {
@@ -79,7 +78,6 @@ describe('AdminLayout Flat Grouped Navigation Suite', () => {
       ['/admin/banners/create', '/admin/banners'],
       ['/admin/banners/3/edit', '/admin/banners'],
       ['/admin/reviews', '/admin/reviews'],
-      ['/admin/trash', '/admin/trash'],
     ]
 
     cases.forEach(([pathname, expectedTo]) => {

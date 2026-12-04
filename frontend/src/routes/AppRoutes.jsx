@@ -70,7 +70,6 @@ const AdminBannerPage      = lazy(() => import('../features/admin/AdminBannerPag
 const AdminBannerCreatePage = lazy(() => import('../features/admin/AdminBannerCreatePage'))
 const AdminBannerEditPage   = lazy(() => import('../features/admin/AdminBannerEditPage'))
 const AdminHomepagePage     = lazy(() => import('../features/admin/homepage/AdminHomepagePage'))
-const AdminTrashPage       = lazy(() => import('../features/admin/AdminTrashPage'))
 
 // Product Return
 const AdminReturnPage = lazy(() => import('../features/admin/AdminReturnPage'))
@@ -251,7 +250,6 @@ export default function AppRoutes() {
           <Route path="banners/create" element={<PermissionRoute permission="banners.manage"><AdminBannerCreatePage /></PermissionRoute>} />
           <Route path="banners/:id/edit" element={<PermissionRoute permission="banners.manage"><AdminBannerEditPage /></PermissionRoute>} />
           <Route path="homepage" element={<PermissionRoute permission="banners.view"><AdminHomepagePage /></PermissionRoute>} />
-          <Route path="trash" element={<PermissionRoute permission="products.view"><AdminTrashPage /></PermissionRoute>} />
 
           {/* ── Product Return Management ── */}
           <Route path="returns" element={<PermissionRoute permission="orders.view"><AdminReturnPage /></PermissionRoute>} />
