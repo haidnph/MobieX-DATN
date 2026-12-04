@@ -32,3 +32,7 @@ Schedule::command('orders:run-stale-automation')
 Schedule::command('flash-sales:sync-lifecycle')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('users:unlock-expired')
+    ->everyMinute()
+    ->withoutOverlapping();

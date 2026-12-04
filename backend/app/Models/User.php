@@ -24,6 +24,8 @@ use LogicException;
     'phone',
     'password',
     'locked_at',
+    'lock_type',
+    'locked_until',
     'lock_reason',
     'locked_by_user_id',
 ])]
@@ -55,6 +57,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_active' => 'boolean',
             'locked_at' => 'datetime',
+            'locked_until' => 'datetime',
         ];
     }
 

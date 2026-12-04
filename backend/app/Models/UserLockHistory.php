@@ -17,12 +17,16 @@ class UserLockHistory extends Model
     protected $fillable = [
         'user_id',
         'actor_id',
+        'actor_type',
         'action',
+        'lock_type',
+        'locked_until',
         'reason',
         'created_at',
     ];
 
     protected $casts = [
+        'locked_until' => 'datetime',
         'created_at' => 'datetime',
     ];
 

@@ -26,6 +26,8 @@ class UserResource extends JsonResource
             'phone' => $this->phone,
             'is_active' => (bool) $this->is_active,
             'locked_at' => $this->locked_at?->toISOString(),
+            'lock_type' => $this->lock_type,
+            'locked_until' => $this->locked_until?->toISOString(),
             'lock_reason' => $this->lock_reason,
             'locked_by_user_id' => $this->locked_by_user_id,
             'created_at' => $this->created_at?->toISOString(),
