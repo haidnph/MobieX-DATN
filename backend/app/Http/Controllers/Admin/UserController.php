@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Admin\UserResource;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\UserLockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -14,8 +15,10 @@ use Illuminate\Validation\Rules\Password;
 
 class UserController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request, UserLockService $userLockService): AnonymousResourceCollection
     {
+        $userLockService->unlockExpiredUsers();
+
         $query = User::query()->with('roles:id,name,slug');
 
         // Server-side search
@@ -32,9 +35,20 @@ class UserController extends Controller
             $query->whereHas('roles', fn ($q) => $q->where('slug', $role));
         }
 
-        // Status filter
+        // Status filter (active | blocked/locked | temporary_locked | permanent_locked)
         if ($request->filled('status')) {
-            $query->where('is_active', $request->string('status')->value() === 'active');
+            $status = $request->string('status')->value();
+            if ($status === 'active') {
+                $query->where('is_active', true);
+            } elseif ($status === 'temporary_locked') {
+                $query->where('is_active', false)->where('lock_type', UserLockService::LOCK_TYPE_TEMPORARY);
+            } elseif ($status === 'permanent_locked') {
+                $query->where('is_active', false)->where(function ($q): void {
+                    $q->where('lock_type', UserLockService::LOCK_TYPE_PERMANENT)->orWhereNull('lock_type');
+                });
+            } else {
+                $query->where('is_active', false);
+            }
         }
 
         // Date range filter
@@ -66,10 +80,13 @@ class UserController extends Controller
         ]);
     }
 
-    public function show(Request $request, User $user): JsonResponse
+    public function show(Request $request, User $user, UserLockService $userLockService): JsonResponse
     {
+        $userLockService->autoUnlockIfExpired($user);
+
         $user->load([
             'roles:id,name,slug',
+            'lockedByUser:id,name,email',
             'orders' => static fn ($q) => $q->select('id', 'user_id', 'order_code', 'total_amount', 'status', 'created_at')->latest('id')->take(5),
         ]);
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\UserLockService;
 use App\Support\AuthRateLimitKey;
 use App\Support\AuthTokenExpiration;
 use Illuminate\Http\JsonResponse;
@@ -67,12 +68,17 @@ class LoginController extends Controller
             ], 401);
         }
 
+        $lockService = app(UserLockService::class);
+        $lockService->autoUnlockIfExpired($user);
+
         // TC-06.01 Bước 3 & D-22: Tài khoản bị khóa đăng nhập bằng mật khẩu đúng trả về 403 ACCOUNT_LOCKED kèm lý do hiển thị cho người dùng; không cấp token.
         if (! $user->is_active) {
             return response()->json([
-                'message' => $user->lock_reason ? "Tài khoản của bạn đã bị khóa: {$user->lock_reason}" : 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.',
+                'message' => $lockService->formatLockedMessage($user),
                 'code' => 'ACCOUNT_LOCKED',
                 'reason' => $user->lock_reason,
+                'lock_type' => $user->lock_type,
+                'locked_until' => $user->locked_until?->toISOString(),
             ], 403);
         }
 

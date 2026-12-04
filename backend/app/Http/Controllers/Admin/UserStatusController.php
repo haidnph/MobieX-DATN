@@ -5,17 +5,20 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateUserStatusRequest;
 use App\Http\Resources\Admin\UserResource;
-use App\Models\Order;
 use App\Models\User;
-use App\Models\UserLockHistory;
+use App\Services\UserLockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Carbon;
 
 class UserStatusController extends Controller
 {
+    public function __construct(
+        private readonly UserLockService $userLockService
+    ) {}
+
     /**
-     * ADM-USER-LOCK: Khóa tài khoản và thu hồi phiên đăng nhập ngay lập tức (D-12, D-17, D-22).
+     * ADM-USER-LOCK: Khóa tài khoản (tạm thời hoặc vô thời hạn) và thu hồi phiên đăng nhập ngay lập tức.
      */
     public function lock(Request $request, User $user): JsonResponse
     {
@@ -27,7 +30,6 @@ class UserStatusController extends Controller
 
         $currentUser = $request->user();
 
-        // D-17: Không tự khóa mình (422 CANNOT_LOCK_SELF)
         if ($currentUser && (int) $currentUser->getKey() === (int) $user->getKey()) {
             return response()->json([
                 'message' => 'Bạn không thể tự khóa tài khoản của chính mình.',
@@ -35,7 +37,22 @@ class UserStatusController extends Controller
             ], 422);
         }
 
-        // D-17: Không khóa Admin cuối cùng (422 LAST_ADMIN)
+        if ($user->is_active && $user->hasRole('super-admin')) {
+            $activeSuperAdminCount = User::query()
+                ->where('is_active', true)
+                ->whereHas('roles', static function ($query): void {
+                    $query->where('slug', 'super-admin');
+                })
+                ->count();
+
+            if ($activeSuperAdminCount <= 1) {
+                return response()->json([
+                    'message' => 'Không thể khóa tài khoản quản trị cấp cao (Super-admin) cuối cùng đang hoạt động.',
+                    'code' => 'LAST_SUPER_ADMIN',
+                ], 422);
+            }
+        }
+
         if ($user->is_active && ($user->hasRole('admin') || $user->hasRole('super-admin'))) {
             $activeAdminCount = User::query()
                 ->where('is_active', true)
@@ -52,7 +69,8 @@ class UserStatusController extends Controller
             }
         }
 
-        // TC-06.07: Khóa tài khoản đã khóa trả về 409 ALREADY_LOCKED
+        $this->userLockService->autoUnlockIfExpired($user);
+
         if (! $user->is_active) {
             return response()->json([
                 'message' => 'Tài khoản này đã bị khóa trước đó.',
@@ -61,38 +79,50 @@ class UserStatusController extends Controller
         }
 
         $validated = $request->validate([
-            'reason' => ['nullable', 'string', 'max:500'],
-            'lock_reason' => ['nullable', 'string', 'max:500'],
+            'lock_type' => ['nullable', 'in:temporary,permanent'],
+            'locked_until' => ['required_if:lock_type,temporary', 'nullable', 'date', 'after:now'],
+            'reason' => ['required_without:lock_reason', 'nullable', 'string', 'max:500'],
+            'lock_reason' => ['required_without:reason', 'nullable', 'string', 'max:500'],
+        ], [
+            'lock_type.in' => 'Hình thức khóa phải là tạm thời (temporary) hoặc vô thời hạn (permanent).',
+            'locked_until.required_if' => 'Vui lòng chọn thời điểm mở khóa khi khóa tạm thời.',
+            'locked_until.date' => 'Thời điểm mở khóa không hợp lệ.',
+            'locked_until.after' => 'Thời điểm mở khóa phải nằm ở tương lai.',
+            'reason.required_without' => 'Vui lòng nhập lý do khóa tài khoản.',
+            'lock_reason.required_without' => 'Vui lòng nhập lý do khóa tài khoản.',
         ]);
-        $reason = $validated['reason'] ?? $validated['lock_reason'] ?? 'Khóa bởi quản trị viên';
 
-        DB::transaction(function () use ($user, $currentUser, $reason) {
-            $user->is_active = false;
-            $user->locked_at = now();
-            $user->lock_reason = $reason;
-            $user->locked_by_user_id = $currentUser->id;
-            $user->save();
+        $reason = trim((string) ($validated['reason'] ?? $validated['lock_reason'] ?? ''));
+        if ($reason === '') {
+            return response()->json([
+                'message' => 'Vui lòng nhập lý do khóa tài khoản.',
+                'errors' => ['reason' => ['Vui lòng nhập lý do khóa tài khoản.']],
+            ], 422);
+        }
 
-            // D-12: Khóa thu hồi toàn bộ access token và phiên ở Backend trên mọi thiết bị
-            $user->tokens()->delete();
+        $lockType = (string) ($validated['lock_type'] ?? UserLockService::LOCK_TYPE_PERMANENT);
+        $lockedUntil = ($lockType === UserLockService::LOCK_TYPE_TEMPORARY && ! empty($validated['locked_until']))
+            ? Carbon::parse((string) $validated['locked_until'])
+            : null;
 
-            // TC-06.07: Ghi nhật ký thao tác khóa
-            UserLockHistory::create([
-                'user_id' => $user->id,
-                'actor_id' => $currentUser->id,
-                'action' => 'lock',
-                'reason' => $reason,
-                'created_at' => now(),
-            ]);
-        });
+        $result = $this->userLockService->lock($user, $currentUser, $reason, $lockType, $lockedUntil);
 
-        $user->refresh()->load('roles:id,name,slug');
+        if ($result['status'] === 'already_locked') {
+            return response()->json([
+                'message' => 'Tài khoản này đã bị khóa trước đó.',
+                'code' => 'ALREADY_LOCKED',
+            ], 409);
+        }
+
+        $lockedUser = $result['user']->fresh()->load('roles:id,name,slug');
 
         return response()->json([
-            'message' => 'Khóa tài khoản thành công.',
+            'message' => $lockType === UserLockService::LOCK_TYPE_TEMPORARY
+                ? 'Khóa tài khoản tạm thời thành công.'
+                : 'Khóa tài khoản vô thời hạn thành công.',
             'code' => 'USER_LOCKED',
             'data' => [
-                'user' => UserResource::make($user)->resolve($request),
+                'user' => UserResource::make($lockedUser)->resolve($request),
                 'open_orders_count' => 0,
                 'warning' => null,
             ],
@@ -100,7 +130,7 @@ class UserStatusController extends Controller
     }
 
     /**
-     * ADM-USER-UNLOCK: Mở khóa tài khoản (D-12, D-17, TC-06.06).
+     * ADM-USER-UNLOCK: Mở khóa tài khoản thủ công (không tự động đăng nhập lại).
      */
     public function unlock(Request $request, User $user): JsonResponse
     {
@@ -110,7 +140,8 @@ class UserStatusController extends Controller
             ], 403);
         }
 
-        // TC-06.07: Mở khóa tài khoản đang hoạt động trả về 409 ALREADY_ACTIVE
+        $this->userLockService->autoUnlockIfExpired($user);
+
         if ($user->is_active) {
             return response()->json([
                 'message' => 'Tài khoản này đang hoạt động bình thường.',
@@ -118,47 +149,42 @@ class UserStatusController extends Controller
             ], 409);
         }
 
-        $currentUser = $request->user();
         $validated = $request->validate([
             'reason' => ['nullable', 'string', 'max:500'],
         ]);
-        $reason = $validated['reason'] ?? 'Mở khóa bởi quản trị viên';
 
-        DB::transaction(function () use ($user, $currentUser, $reason) {
-            $user->is_active = true;
-            $user->locked_at = null;
-            $user->lock_reason = null;
-            $user->locked_by_user_id = null;
-            $user->save();
+        $result = $this->userLockService->unlock(
+            $user,
+            $request->user(),
+            $validated['reason'] ?? null,
+            'admin',
+        );
 
-            // TC-06.06: Mở khóa KHÔNG khôi phục phiên cũ. Token cũ vẫn vô hiệu vĩnh viễn.
+        if ($result['status'] === 'already_active') {
+            return response()->json([
+                'message' => 'Tài khoản này đang hoạt động bình thường.',
+                'code' => 'ALREADY_ACTIVE',
+            ], 409);
+        }
 
-            // Ghi nhật ký thao tác mở khóa
-            UserLockHistory::create([
-                'user_id' => $user->id,
-                'actor_id' => $currentUser?->id,
-                'action' => 'unlock',
-                'reason' => $reason,
-                'created_at' => now(),
-            ]);
-        });
-
-        $user->refresh()->load('roles:id,name,slug');
+        $unlockedUser = $result['user']->fresh()->load('roles:id,name,slug');
 
         return response()->json([
             'message' => 'Mở khóa tài khoản thành công.',
             'code' => 'USER_UNLOCKED',
             'data' => [
-                'user' => UserResource::make($user)->resolve($request),
+                'user' => UserResource::make($unlockedUser)->resolve($request),
             ],
         ]);
     }
 
     /**
-     * ADM-USER-LOCK-HISTORY: Xem lịch sử khóa/mở khóa tài khoản (TC-06.07).
+     * ADM-USER-LOCK-HISTORY: Xem lịch sử khóa/mở khóa tài khoản.
      */
     public function lockHistory(Request $request, User $user): JsonResponse
     {
+        $this->userLockService->autoUnlockIfExpired($user);
+
         $histories = $user->lockHistories()
             ->with('actor:id,name,email')
             ->latest('id')
@@ -192,6 +218,22 @@ class UserStatusController extends Controller
                 ], 409);
             }
 
+            if ($user->is_active && $user->hasRole('super-admin')) {
+                $activeSuperAdminCount = User::query()
+                    ->where('is_active', true)
+                    ->whereHas('roles', static function ($query): void {
+                        $query->where('slug', 'super-admin');
+                    })
+                    ->count();
+
+                if ($activeSuperAdminCount <= 1) {
+                    return response()->json([
+                        'message' => 'Cannot deactivate the last active super-admin.',
+                        'code' => 'LAST_SUPER_ADMIN',
+                    ], 409);
+                }
+            }
+
             if ($user->is_active && ($user->hasRole('admin') || $user->hasRole('super-admin'))) {
                 $activeAdminCount = User::query()
                     ->where('is_active', true)
@@ -208,42 +250,14 @@ class UserStatusController extends Controller
                 }
             }
 
-            $reason = $request->input('reason', $request->input('lock_reason', 'Vô hiệu hóa tài khoản'));
+            $reason = trim((string) $request->input('reason', $request->input('lock_reason', 'Vô hiệu hóa tài khoản')));
+            if ($reason === '') {
+                $reason = 'Vô hiệu hóa tài khoản';
+            }
 
-            DB::transaction(function () use ($user, $currentUser, $reason) {
-                $user->is_active = false;
-                $user->locked_at = now();
-                $user->lock_reason = $reason;
-                $user->locked_by_user_id = $currentUser?->id;
-                $user->save();
-
-                // D-12: Revoke tokens
-                $user->tokens()->delete();
-
-                UserLockHistory::create([
-                    'user_id' => $user->id,
-                    'actor_id' => $currentUser?->id,
-                    'action' => 'lock',
-                    'reason' => $reason,
-                    'created_at' => now(),
-                ]);
-            });
+            $this->userLockService->lock($user, $currentUser, $reason, UserLockService::LOCK_TYPE_PERMANENT);
         } else {
-            DB::transaction(function () use ($user, $request) {
-                $user->is_active = true;
-                $user->locked_at = null;
-                $user->lock_reason = null;
-                $user->locked_by_user_id = null;
-                $user->save();
-
-                UserLockHistory::create([
-                    'user_id' => $user->id,
-                    'actor_id' => $request->user()?->id,
-                    'action' => 'unlock',
-                    'reason' => 'Kích hoạt lại tài khoản',
-                    'created_at' => now(),
-                ]);
-            });
+            $this->userLockService->unlock($user, $request->user(), 'Kích hoạt lại tài khoản', 'admin');
         }
 
         $user->refresh()->load('roles:id,name,slug');

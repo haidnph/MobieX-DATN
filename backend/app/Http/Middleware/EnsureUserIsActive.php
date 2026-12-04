@@ -28,6 +28,8 @@ class EnsureUserIsActive
                 'message' => 'This account is inactive.',
                 'code' => 'ACCOUNT_LOCKED',
                 'reason' => $user->lock_reason,
+                'lock_type' => $user->lock_type,
+                'locked_until' => $user->locked_until?->toISOString(),
             ], 403);
         }
 
