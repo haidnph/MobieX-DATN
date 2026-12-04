@@ -152,6 +152,9 @@ export default function AdminUserPage() {
   // Modals state
   const [statusTarget, setStatusTarget] = useState(null)
   const [lockReason, setLockReason] = useState('')
+  const [lockType, setLockType] = useState('permanent')
+  const [lockedUntil, setLockedUntil] = useState('')
+  const [lockFormError, setLockFormError] = useState('')
   const [togglingStatus, setTogglingStatus] = useState(false)
 
   const [roleModalUser, setRoleModalUser] = useState(null)
@@ -170,6 +173,7 @@ export default function AdminUserPage() {
 
   const [detailUser, setDetailUser] = useState(null)
   const [detailData, setDetailData] = useState(null)
+  const [lockHistories, setLockHistories] = useState([])
   const [loadingDetail, setLoadingDetail] = useState(false)
 
   const [passwordTargetUser, setPasswordTargetUser] = useState(null)
@@ -430,10 +434,19 @@ export default function AdminUserPage() {
   const handleOpenDetail = async (user) => {
     setDetailUser(user)
     setDetailData(null)
+    setLockHistories([])
     setLoadingDetail(true)
     try {
-      const { data } = await axiosClient.get(EP.ADMIN_USER_DETAIL(user.id))
-      setDetailData(data.data ?? data)
+      const [detailRes, historyRes] = await Promise.all([
+        axiosClient.get(EP.ADMIN_USER_DETAIL(user.id)),
+        axiosClient.get(`/admin/users/${user.id}/lock-history`).catch(() => ({ data: { data: [] } })),
+      ])
+      const payload = detailRes.data.data ?? detailRes.data
+      setDetailData(payload)
+      if (payload?.user) {
+        setDetailUser(payload.user)
+      }
+      setLockHistories(historyRes.data?.data ?? [])
     } catch {
       showToast('Không thể tải thông tin chi tiết tài khoản.', 'error')
     } finally {
@@ -441,39 +454,76 @@ export default function AdminUserPage() {
     }
   }
 
+  const resetLockModal = () => {
+    setStatusTarget(null)
+    setLockReason('')
+    setLockType('permanent')
+    setLockedUntil('')
+    setLockFormError('')
+  }
+
   // Toggle Account Active Status (Lock / Unlock - YC-06)
   const handleConfirmStatusToggle = async () => {
     if (!statusTarget) return
-    setTogglingStatus(true)
+    setLockFormError('')
     const newStatus = !statusTarget.is_active
+
+    if (!newStatus) {
+      if (!lockReason.trim()) {
+        setLockFormError('Vui lòng nhập lý do khóa tài khoản.')
+        return
+      }
+      if (lockType === 'temporary') {
+        if (!lockedUntil) {
+          setLockFormError('Vui lòng chọn thời điểm mở khóa cho hình thức khóa tạm thời.')
+          return
+        }
+        const untilDate = new Date(lockedUntil)
+        if (Number.isNaN(untilDate.getTime()) || untilDate.getTime() <= Date.now()) {
+          setLockFormError('Thời điểm mở khóa phải nằm ở tương lai.')
+          return
+        }
+      }
+    }
+
+    setTogglingStatus(true)
 
     try {
       if (newStatus) {
         // Unlock user
         await axiosClient.post(`/admin/users/${statusTarget.id}/unlock`, {
-          reason: lockReason || 'Mở khóa bởi quản trị viên',
+          reason: lockReason.trim() || 'Mở khóa bởi quản trị viên',
         })
         showToast('Đã mở khóa tài khoản thành công! Người dùng có thể đăng nhập lại.')
       } else {
         // Lock user
         const res = await axiosClient.post(`/admin/users/${statusTarget.id}/lock`, {
-          reason: lockReason || 'Vi phạm quy định hệ thống',
+          lock_type: lockType,
+          locked_until: lockType === 'temporary' ? new Date(lockedUntil).toISOString() : null,
+          reason: lockReason.trim(),
         })
         const warn = res.data?.data?.warning
         if (warn) {
           showToast(`Đã khóa tài khoản! Lưu ý: ${warn}`, 'warning')
         } else {
-          showToast('Đã khóa tài khoản thành công! Toàn bộ phiên đăng nhập đã bị thu hồi.')
+          showToast(
+            lockType === 'temporary'
+              ? 'Đã khóa tài khoản tạm thời thành công! Toàn bộ phiên đăng nhập đã bị thu hồi.'
+              : 'Đã khóa tài khoản vô thời hạn thành công! Toàn bộ phiên đăng nhập đã bị thu hồi.',
+          )
         }
       }
-      setStatusTarget(null)
-      setLockReason('')
+      const targetId = statusTarget.id
+      const targetSnapshot = statusTarget
+      resetLockModal()
       fetchUsers()
-      if (detailUser?.id === statusTarget.id) {
-        handleOpenDetail(statusTarget)
+      if (detailUser?.id === targetId) {
+        handleOpenDetail(targetSnapshot)
       }
     } catch (err) {
-      showToast(err.message || 'Không thể thay đổi trạng thái tài khoản.', 'error')
+      const msg = err.message || 'Không thể thay đổi trạng thái tài khoản.'
+      setLockFormError(msg)
+      showToast(msg, 'error')
     } finally {
       setTogglingStatus(false)
     }
@@ -1010,7 +1060,9 @@ export default function AdminUserPage() {
                 >
                   <option value="">Tất cả trạng thái</option>
                   <option value="active">Đang hoạt động</option>
-                  <option value="blocked">Đã bị khóa</option>
+                  <option value="blocked">Đã bị khóa (Tất cả)</option>
+                  <option value="temporary_locked">Khóa tạm thời</option>
+                  <option value="permanent_locked">Khóa vô thời hạn</option>
                 </select>
 
                 <select
@@ -1185,10 +1237,24 @@ export default function AdminUserPage() {
                           {/* Status */}
                           <td className="py-3.5 px-4 text-center">
                             <Badge variant={isActive ? 'success' : 'error'}>
-                              {isActive ? 'Hoạt động' : 'Bị khóa'}
+                              {isActive
+                                ? 'Hoạt động'
+                                : u.lock_type === 'temporary'
+                                  ? 'Khóa tạm thời'
+                                  : 'Khóa vô thời hạn'}
                             </Badge>
+                            {!isActive && u.locked_at && (
+                              <p className="text-[10px] text-outline mt-0.5">
+                                Khóa: {formatDate(u.locked_at)}
+                              </p>
+                            )}
+                            {!isActive && u.lock_type === 'temporary' && u.locked_until && (
+                              <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium mt-0.5">
+                                Mở dự kiến: {formatDate(u.locked_until)}
+                              </p>
+                            )}
                             {!isActive && u.lock_reason && (
-                              <p className="text-[10px] text-error font-medium truncate max-w-[120px] mx-auto mt-0.5" title={u.lock_reason}>
+                              <p className="text-[10px] text-error font-medium truncate max-w-[140px] mx-auto mt-0.5" title={u.lock_reason}>
                                 {u.lock_reason}
                               </p>
                             )}
@@ -1249,7 +1315,13 @@ export default function AdminUserPage() {
                               {/* Lock / Unlock button */}
                               {canManageAccount && <button
                                 type="button"
-                                onClick={() => setStatusTarget(u)}
+                                onClick={() => {
+                                  setLockFormError('')
+                                  setLockReason('')
+                                  setLockType('permanent')
+                                  setLockedUntil('')
+                                  setStatusTarget(u)
+                                }}
                                 disabled={isCurrentAuth}
                                 title={
                                   isCurrentAuth
@@ -1360,14 +1432,24 @@ export default function AdminUserPage() {
               {!detailUser.is_active && (
                 <div className="p-3.5 rounded-xl bg-error-container/20 border border-error/30 flex items-start gap-3">
                   <span className="material-symbols-outlined text-error text-xl shrink-0 mt-0.5">lock</span>
-                  <div className="text-xs">
-                    <p className="font-bold text-error">Tài khoản này hiện đang bị khóa</p>
-                    <p className="text-on-surface mt-0.5">
+                  <div className="text-xs space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-bold text-error">Tài khoản này hiện đang bị khóa</p>
+                      <Badge variant="error">
+                        {detailUser.lock_type === 'temporary' ? 'Khóa tạm thời' : 'Khóa vô thời hạn'}
+                      </Badge>
+                    </div>
+                    <p className="text-on-surface">
                       <span className="text-outline">Lý do:</span> {detailUser.lock_reason || 'Không có lý do cụ thể'}
                     </p>
                     {detailUser.locked_at && (
-                      <p className="text-outline mt-0.5 text-[11px]">
+                      <p className="text-outline text-[11px]">
                         Thời gian khóa: {formatDate(detailUser.locked_at)}
+                      </p>
+                    )}
+                    {detailUser.lock_type === 'temporary' && detailUser.locked_until && (
+                      <p className="text-amber-600 dark:text-amber-400 font-semibold text-[11px]">
+                        Thời điểm dự kiến mở khóa: {formatDate(detailUser.locked_until)}
                       </p>
                     )}
                   </div>
@@ -1459,6 +1541,68 @@ export default function AdminUserPage() {
                   </div>
                 </div>
               )}
+
+              {/* Lock / Unlock History */}
+              <div className="space-y-2.5">
+                <h4 className="text-sm font-bold text-on-surface flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-primary text-base">history</span>
+                  Lịch sử khóa / mở khóa ({lockHistories.length})
+                </h4>
+                {lockHistories.length === 0 ? (
+                  <p className="text-xs text-outline italic p-3 rounded-xl bg-surface-container-low border border-outline-variant/15">
+                    Chưa có lịch sử khóa hoặc mở khóa nào cho tài khoản này.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-outline-variant/20 max-h-56 overflow-y-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-surface-container-high/50 border-b border-outline-variant/20 text-outline sticky top-0">
+                        <tr>
+                          <th className="py-2 px-3">Hành động</th>
+                          <th className="py-2 px-3">Hình thức</th>
+                          <th className="py-2 px-3">Người thực hiện</th>
+                          <th className="py-2 px-3">Lý do &amp; Thời hạn</th>
+                          <th className="py-2 px-3 text-right">Thời gian</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant/10 text-on-surface-variant">
+                        {lockHistories.map((h) => {
+                          const isLock = h.action === 'lock'
+                          const isSystem = h.actor_type === 'system'
+                          const typeLabel = h.lock_type === 'temporary' ? 'Tạm thời' : 'Vô thời hạn'
+                          return (
+                            <tr key={h.id}>
+                              <td className="py-2 px-3">
+                                <Badge variant={isLock ? 'error' : 'success'}>
+                                  {isLock ? 'Khóa' : 'Mở khóa'}
+                                </Badge>
+                              </td>
+                              <td className="py-2 px-3 whitespace-nowrap">{typeLabel}</td>
+                              <td className="py-2 px-3">
+                                {isSystem ? (
+                                  <span className="font-semibold text-primary">Hệ thống (Tự động)</span>
+                                ) : (
+                                  <span>{h.actor?.name || h.actor?.email || 'Quản trị viên'}</span>
+                                )}
+                              </td>
+                              <td className="py-2 px-3">
+                                <p className="text-on-surface">{h.reason || '—'}</p>
+                                {h.locked_until && (
+                                  <p className="text-[11px] text-outline mt-0.5">
+                                    Hạn mở khóa: {formatDate(h.locked_until)}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 text-right text-outline font-mono whitespace-nowrap">
+                                {h.created_at ? formatDate(h.created_at) : '—'}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
 
               <div className="flex justify-end pt-3 border-t border-outline-variant/20">
                 <Button variant="ghost" onClick={() => { setDetailUser(null); setDetailData(null) }}>
@@ -1769,35 +1913,154 @@ export default function AdminUserPage() {
       {Boolean(statusTarget) && (
         <Modal
           open={Boolean(statusTarget)}
-          onClose={() => { setStatusTarget(null); setLockReason('') }}
-          title={statusTarget?.is_active ? 'Xác nhận khóa tài khoản' : 'Mở khóa tài khoản'}
-          size="sm"
+          onClose={resetLockModal}
+          title={statusTarget?.is_active ? 'Xác nhận khóa tài khoản' : 'Xác nhận mở khóa tài khoản'}
+          size="md"
         >
           <div className="space-y-4">
-            <p className="text-sm text-on-surface-variant leading-relaxed">
-              {statusTarget?.is_active
-                ? `Bạn có chắc chắn muốn khóa tài khoản "${statusTarget?.name}" (${statusTarget?.email})? Mọi phiên đăng nhập trên toàn bộ thiết bị sẽ bị thu hồi ngay lập tức.`
-                : `Mở khóa cho tài khoản "${statusTarget?.name}" (${statusTarget?.email})? Người dùng có thể đăng nhập lại bằng mật khẩu hiện tại (phiên cũ không được khôi phục).`}
-            </p>
+            {/* Target Account Summary */}
+            <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant/20 text-xs space-y-1">
+              <p className="font-bold text-on-surface text-sm">{statusTarget?.name}</p>
+              <p className="text-outline">{statusTarget?.email}{statusTarget?.phone ? ` · ${statusTarget.phone}` : ''}</p>
+            </div>
 
-            {statusTarget?.is_active && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-outline">
-                  Lý do khóa tài khoản (hiển thị khi người dùng đăng nhập):
-                </label>
-                <textarea
-                  value={lockReason}
-                  onChange={(e) => setLockReason(e.target.value)}
-                  placeholder="Ví dụ: Vi phạm chính sách thanh toán, gian lận khuyến mãi..."
-                  className="w-full bg-surface-container-low text-on-surface rounded-xl p-2.5 text-xs border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary resize-none h-20"
-                />
-              </div>
+            {statusTarget?.is_active ? (
+              <>
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  Tài khoản sau khi khóa sẽ bị đăng xuất khỏi toàn bộ thiết bị và không thể đăng nhập cho đến khi được mở khóa. Các đơn hàng và dữ liệu lịch sử vẫn được giữ nguyên.
+                </p>
+
+                {/* Lock Type Selector */}
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-on-surface block">
+                    Hình thức khóa <span className="text-error">*</span>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label
+                      className={`p-3 rounded-xl border cursor-pointer transition-all flex items-start gap-2.5 text-xs ${
+                        lockType === 'permanent'
+                          ? 'border-error bg-error/5 ring-1 ring-error/30'
+                          : 'border-outline-variant/30 bg-surface-container-low hover:border-outline'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="lock_type"
+                        value="permanent"
+                        checked={lockType === 'permanent'}
+                        onChange={() => { setLockType('permanent'); setLockedUntil(''); setLockFormError('') }}
+                        className="mt-0.5 text-error focus:ring-error"
+                      />
+                      <div>
+                        <p className="font-bold text-on-surface">Khóa vô thời hạn</p>
+                        <p className="text-[11px] text-outline mt-0.5">Chỉ mở khóa khi Admin thao tác thủ công.</p>
+                      </div>
+                    </label>
+
+                    <label
+                      className={`p-3 rounded-xl border cursor-pointer transition-all flex items-start gap-2.5 text-xs ${
+                        lockType === 'temporary'
+                          ? 'border-amber-500 bg-amber-500/5 ring-1 ring-amber-500/30'
+                          : 'border-outline-variant/30 bg-surface-container-low hover:border-outline'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="lock_type"
+                        value="temporary"
+                        checked={lockType === 'temporary'}
+                        onChange={() => { setLockType('temporary'); setLockFormError('') }}
+                        className="mt-0.5 text-amber-500 focus:ring-amber-500"
+                      />
+                      <div>
+                        <p className="font-bold text-on-surface">Khóa tạm thời</p>
+                        <p className="text-[11px] text-outline mt-0.5">Hệ thống tự động mở khóa khi đến hạn.</p>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Temporary Lock Expiration Picker */}
+                {lockType === 'temporary' && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-on-surface block">
+                      Thời điểm mở khóa <span className="text-error">*</span>
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={lockedUntil}
+                      min={new Date(Date.now() + 60_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)}
+                      onChange={(e) => { setLockedUntil(e.target.value); setLockFormError('') }}
+                      className="w-full bg-surface-container-low text-on-surface rounded-xl px-3 py-2 text-xs border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                )}
+
+                {/* Mandatory Lock Reason */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-on-surface block">
+                    Lý do khóa tài khoản <span className="text-error">*</span>
+                  </label>
+                  <textarea
+                    value={lockReason}
+                    onChange={(e) => { setLockReason(e.target.value); setLockFormError('') }}
+                    placeholder="Ví dụ: Vi phạm chính sách thanh toán, gian lận khuyến mãi..."
+                    className="w-full bg-surface-container-low text-on-surface rounded-xl p-2.5 text-xs border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary resize-none h-20"
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Last Lock Info for Unlock Confirmation */}
+                <div className="p-3.5 rounded-xl bg-error-container/15 border border-error/25 text-xs space-y-1.5">
+                  <p className="font-bold text-error">Thông tin lần khóa gần nhất</p>
+                  <p className="text-on-surface">
+                    <span className="text-outline">Hình thức:</span>{' '}
+                    <strong>{statusTarget?.lock_type === 'temporary' ? 'Khóa tạm thời' : 'Khóa vô thời hạn'}</strong>
+                  </p>
+                  <p className="text-on-surface">
+                    <span className="text-outline">Lý do:</span> {statusTarget?.lock_reason || 'Không có lý do cụ thể'}
+                  </p>
+                  {statusTarget?.locked_at && (
+                    <p className="text-outline">
+                      Thời điểm khóa: {formatDate(statusTarget.locked_at)}
+                    </p>
+                  )}
+                  {statusTarget?.lock_type === 'temporary' && statusTarget?.locked_until && (
+                    <p className="text-amber-600 dark:text-amber-400 font-semibold">
+                      Dự kiến mở khóa: {formatDate(statusTarget.locked_until)}
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  Sau khi mở khóa, người dùng có thể đăng nhập lại bằng mật khẩu hiện tại (các phiên cũ không được khôi phục).
+                </p>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-outline block">
+                    Lý do mở khóa (tùy chọn):
+                  </label>
+                  <textarea
+                    value={lockReason}
+                    onChange={(e) => setLockReason(e.target.value)}
+                    placeholder="Ví dụ: Đã xác minh thông tin khách hàng..."
+                    className="w-full bg-surface-container-low text-on-surface rounded-xl p-2.5 text-xs border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary resize-none h-16"
+                  />
+                </div>
+              </>
+            )}
+
+            {lockFormError && (
+              <p className="text-xs text-error font-semibold bg-error/10 border border-error/20 rounded-xl px-3 py-2">
+                {lockFormError}
+              </p>
             )}
 
             <div className="flex justify-end gap-3 pt-3 border-t border-outline-variant/15">
               <Button
                 variant="ghost"
-                onClick={() => { setStatusTarget(null); setLockReason('') }}
+                onClick={resetLockModal}
                 disabled={togglingStatus}
               >
                 Hủy
@@ -1807,7 +2070,7 @@ export default function AdminUserPage() {
                 onClick={handleConfirmStatusToggle}
                 loading={togglingStatus}
               >
-                {statusTarget?.is_active ? 'Khóa tài khoản' : 'Mở khóa'}
+                {statusTarget?.is_active ? 'Xác nhận khóa tài khoản' : 'Xác nhận mở khóa'}
               </Button>
             </div>
           </div>

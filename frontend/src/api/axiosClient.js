@@ -144,11 +144,19 @@ axiosClient.interceptors.response.use(
 
     if (status === 403) {
       if (data?.code === 'ACCOUNT_LOCKED') {
-        const reasonSuffix = data?.reason ? `: ${data.reason}` : ''
+        const baseMsg = 'Tài khoản của bạn hiện đã bị khóa. Vui lòng liên hệ bộ phận hỗ trợ để biết thêm thông tin.'
+        const extraParts = []
+        if (data?.reason) extraParts.push(`Lý do: ${data.reason}`)
+        if (data?.lock_type === 'temporary' && data?.locked_until) {
+          const untilDate = new Date(data.locked_until)
+          if (!Number.isNaN(untilDate.getTime())) {
+            extraParts.push(`Thời điểm dự kiến mở khóa: ${untilDate.toLocaleString('vi-VN')}`)
+          }
+        }
         const lockMessage =
           data?.message && data.message !== 'This account is inactive.'
             ? data.message
-            : `Tài khoản của bạn đã bị khóa${reasonSuffix}. Vui lòng liên hệ quản trị viên.`
+            : (extraParts.length > 0 ? `${baseMsg} (${extraParts.join(' · ')})` : baseMsg)
 
         const lockedError = new Error(lockMessage)
         lockedError.status = 403
