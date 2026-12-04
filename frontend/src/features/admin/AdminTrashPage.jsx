@@ -377,9 +377,9 @@ export default function AdminTrashPage() {
         onClearSelection={() => setSelectedIds([])}
         bulkActions={
           canManageTrash ? (
-            <>
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="secondary"
+                variant="primary"
                 size="sm"
                 leftIcon="restore"
                 onClick={() => setConfirmBulkRestore(true)}
@@ -394,7 +394,7 @@ export default function AdminTrashPage() {
               >
                 Xóa vĩnh viễn ({selectedIds.length})
               </Button>
-            </>
+            </div>
           ) : null
         }
         columns={columns}

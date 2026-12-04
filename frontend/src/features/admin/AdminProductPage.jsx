@@ -480,11 +480,11 @@ export default function AdminProductPage() {
         onSelectAll={handleToggleAll}
         onClearSelection={() => setSelectedIds([])}
         bulkActions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="outline"
+              variant="primary"
               size="sm"
-              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs"
+              leftIcon="visibility"
               onClick={() => handleBulkStatus('active')}
               disabled={bulkLoading}
             >
@@ -493,7 +493,8 @@ export default function AdminProductPage() {
             <Button
               variant="outline"
               size="sm"
-              className="bg-warning/30 text-white border-warning/50 hover:bg-warning/40 text-xs"
+              leftIcon="visibility_off"
+              className="text-amber-700 dark:text-amber-300 border-amber-500/40 hover:bg-amber-500/10"
               onClick={() => setBulkDeleteConfirmOpen(true)}
               disabled={bulkLoading}
             >

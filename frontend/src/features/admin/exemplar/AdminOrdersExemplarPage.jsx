@@ -304,7 +304,6 @@ export default function AdminOrdersExemplarPage() {
           variant="outline"
           size="sm"
           leftIcon="print"
-          className="bg-white/10 text-white border-white/20 hover:bg-white/20"
           onClick={() => {
             window.open(`/api/admin/orders/batch-print?order_ids=${selectedOrderIds.join(',')}&format=html`, '_blank')
           }}

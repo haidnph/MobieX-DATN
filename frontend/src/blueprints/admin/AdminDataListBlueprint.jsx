@@ -223,24 +223,33 @@ export default function AdminDataListBlueprint({
 
       {/* ── Bulk Action Floating Bar (when rows are checked) ── */}
       {selectedCount > 0 && (
-        <div className="sticky top-20 z-20 bg-primary-container text-on-primary-container p-3 sm:px-5 sm:py-3.5 rounded-2xl shadow-xl flex items-center justify-between gap-3 animate-in slide-in-from-top-4 duration-200">
-          <div className="flex items-center gap-2 font-bold text-xs sm:text-sm">
-            <Icon name="check_circle" size="sm" />
-            <span>Đã chọn {selectedCount} mục</span>
+        <div
+          role="region"
+          aria-label="Thanh thao tác hàng loạt"
+          className="sticky top-20 z-20 bg-surface-container-high text-on-surface border border-primary/30 p-3 sm:px-5 sm:py-3 rounded-2xl shadow-lg flex flex-wrap items-center justify-between gap-3 animate-in slide-in-from-top-4 duration-200"
+        >
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 text-primary border border-primary/20 font-bold">
+              <Icon name="check_circle" size="xs" />
+              <span>Đã chọn {selectedCount} mục</span>
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {bulkActions}
 
             {onClearSelection && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-on-primary-container hover:bg-white/10"
-                onClick={onClearSelection}
-              >
-                Bỏ chọn
-              </Button>
+              <>
+                <span className="h-5 w-px bg-outline-variant/40 hidden sm:inline-block" aria-hidden="true" />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leftIcon="close"
+                  onClick={onClearSelection}
+                >
+                  Bỏ chọn
+                </Button>
+              </>
             )}
           </div>
         </div>

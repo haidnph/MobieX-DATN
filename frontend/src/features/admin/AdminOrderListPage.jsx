@@ -476,15 +476,6 @@ export default function AdminOrderListPage() {
         primaryAction={
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              as={Link}
-              to="/admin/orders/operations"
-              variant="secondary"
-              size="sm"
-              leftIcon="bolt"
-            >
-              Tự động hóa & Lịch sử lô
-            </Button>
-            <Button
               variant="outline"
               size="sm"
               leftIcon="file_download"
@@ -522,12 +513,12 @@ export default function AdminOrderListPage() {
         onSelectAll={handleToggleAllCurrent}
         onClearSelection={handleClearSelected}
         bulkActions={
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             {canManageOrders && (
               <>
                 <Button
                   variant="primary"
-                  size="xs"
+                  size="sm"
                   leftIcon="task_alt"
                   onClick={() => setBulkModalAction('confirm')}
                 >
@@ -535,7 +526,7 @@ export default function AdminOrderListPage() {
                 </Button>
                 <Button
                   variant="secondary"
-                  size="xs"
+                  size="sm"
                   leftIcon="package_2"
                   onClick={() => setBulkModalAction('prepare')}
                 >
@@ -543,42 +534,41 @@ export default function AdminOrderListPage() {
                 </Button>
                 <Button
                   variant="outline"
-                  size="xs"
+                  size="sm"
                   leftIcon="sync_alt"
-                  className="bg-white/10 text-white border-white/25 hover:bg-white/20"
                   onClick={() => setBulkModalAction('update_status')}
                 >
                   Đổi trạng thái
-                </Button>
-                <Button
-                  variant="danger"
-                  size="xs"
-                  leftIcon="cancel"
-                  onClick={() => setBulkModalAction('cancel')}
-                >
-                  Hủy đơn
                 </Button>
               </>
             )}
             <Button
               variant="outline"
-              size="xs"
+              size="sm"
               leftIcon="file_download"
               loading={exporting}
-              className="bg-white/10 text-white border-white/25 hover:bg-white/20"
               onClick={() => handleExportCSV(false)}
             >
               Xuất CSV
             </Button>
             <Button
               variant="outline"
-              size="xs"
+              size="sm"
               leftIcon="print"
-              className="bg-white/10 text-white border-white/25 hover:bg-white/20"
               onClick={handleBatchPrint}
             >
               In phiếu
             </Button>
+            {canManageOrders && (
+              <Button
+                variant="danger"
+                size="sm"
+                leftIcon="cancel"
+                onClick={() => setBulkModalAction('cancel')}
+              >
+                Hủy đơn
+              </Button>
+            )}
           </div>
         }
         // Selection Banner (rendered directly above DataTable)
