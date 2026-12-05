@@ -74,7 +74,7 @@ class ReturnController extends Controller
             'items.*.order_item_id' => ['required', 'integer', 'distinct', 'exists:order_items,id'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'photos' => ['nullable', 'array', 'max:5'],
-            'photos.*' => ['image', 'max:5120'],
+            'photos.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
         $created = DB::transaction(function () use ($request, $validated) {
@@ -260,7 +260,7 @@ class ReturnController extends Controller
             'description' => ['nullable', 'string', 'max:3000'],
             'customer_note' => ['required', 'string', 'min:3', 'max:1000'],
             'photos' => ['nullable', 'array', 'max:5'],
-            'photos.*' => ['image', 'max:5120'],
+            'photos.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
         $return = ReturnRequest::where('user_id', $request->user()->id)->findOrFail($id);

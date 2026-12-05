@@ -12,6 +12,8 @@ use App\Models\ReturnRequest;
 use App\Models\ShippingMethod;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class CustomerReturnRequestTest extends TestCase
@@ -364,5 +366,154 @@ class CustomerReturnRequestTest extends TestCase
             'from_status' => 'needs_info',
             'status' => 'pending',
         ]);
+    }
+
+    public function test_customer_can_upload_jpg_png_webp_evidence_photos_and_files_are_stored(): void
+    {
+        Storage::fake('public');
+
+        $res = $this->actingAs($this->customer, 'sanctum')
+            ->post('/api/returns', [
+                'order_id' => $this->deliveredOrder->id,
+                'reason' => 'Lỗi màn hình',
+                'return_type' => 'refund',
+                'description' => 'Màn hình bị sọc xanh',
+                'items' => [
+                    ['order_item_id' => $this->orderItem->id, 'quantity' => 1],
+                ],
+                'photos' => [
+                    UploadedFile::fake()->image('evidence1.jpg', 400, 400),
+                    UploadedFile::fake()->image('evidence2.png', 400, 400),
+                    UploadedFile::fake()->image('evidence3.webp', 400, 400),
+                ],
+            ], ['Accept' => 'application/json']);
+
+        $res->assertStatus(201);
+        $attachments = $res->json('data.attachments');
+        $this->assertCount(3, $attachments);
+        foreach ($attachments as $path) {
+            Storage::disk('public')->assertExists($path);
+        }
+    }
+
+    public function test_customer_cannot_upload_invalid_file_type_or_oversized_photo(): void
+    {
+        Storage::fake('public');
+
+        $badTypeRes = $this->actingAs($this->customer, 'sanctum')
+            ->post('/api/returns', [
+                'order_id' => $this->deliveredOrder->id,
+                'reason' => 'Lỗi màn hình',
+                'return_type' => 'refund',
+                'items' => [
+                    ['order_item_id' => $this->orderItem->id, 'quantity' => 1],
+                ],
+                'photos' => [
+                    UploadedFile::fake()->create('document.pdf', 100, 'application/pdf'),
+                ],
+            ], ['Accept' => 'application/json']);
+
+        $badTypeRes->assertStatus(422)
+            ->assertJsonValidationErrors(['photos.0']);
+
+        $oversizedRes = $this->actingAs($this->customer, 'sanctum')
+            ->post('/api/returns', [
+                'order_id' => $this->deliveredOrder->id,
+                'reason' => 'Lỗi màn hình',
+                'return_type' => 'refund',
+                'items' => [
+                    ['order_item_id' => $this->orderItem->id, 'quantity' => 1],
+                ],
+                'photos' => [
+                    UploadedFile::fake()->image('huge.png')->size(6000),
+                ],
+            ], ['Accept' => 'application/json']);
+
+        $oversizedRes->assertStatus(422)
+            ->assertJsonValidationErrors(['photos.0']);
+    }
+
+    public function test_rejected_and_cancelled_returns_release_quantity_while_completed_retains_it(): void
+    {
+        // Order item has quantity 2 in setUp.
+        $rejected = ReturnRequest::create([
+            'return_code' => 'RTN-REJ-QTY-01',
+            'order_id' => $this->deliveredOrder->id,
+            'user_id' => $this->customer->id,
+            'status' => 'rejected',
+            'reason' => 'Không đủ điều kiện',
+            'return_type' => 'refund',
+            'refund_amount' => 30000000,
+        ]);
+        \App\Models\ReturnItem::create([
+            'return_request_id' => $rejected->id,
+            'order_item_id' => $this->orderItem->id,
+            'quantity' => 1,
+            'refund_amount' => 30000000,
+        ]);
+
+        $cancelled = ReturnRequest::create([
+            'return_code' => 'RTN-CAN-QTY-01',
+            'order_id' => $this->deliveredOrder->id,
+            'user_id' => $this->customer->id,
+            'status' => 'cancelled',
+            'reason' => 'Khách đổi ý',
+            'return_type' => 'refund',
+            'refund_amount' => 30000000,
+        ]);
+        \App\Models\ReturnItem::create([
+            'return_request_id' => $cancelled->id,
+            'order_item_id' => $this->orderItem->id,
+            'quantity' => 1,
+            'refund_amount' => 30000000,
+        ]);
+
+        $completed = ReturnRequest::create([
+            'return_code' => 'RTN-CMP-QTY-01',
+            'order_id' => $this->deliveredOrder->id,
+            'user_id' => $this->customer->id,
+            'status' => 'completed',
+            'reason' => 'Lỗi loa',
+            'return_type' => 'refund',
+            'refund_amount' => 30000000,
+            'refund_status' => 'refunded',
+        ]);
+        \App\Models\ReturnItem::create([
+            'return_request_id' => $completed->id,
+            'order_item_id' => $this->orderItem->id,
+            'quantity' => 1,
+            'refund_amount' => 30000000,
+        ]);
+
+        $orderRes = $this->actingAs($this->customer, 'sanctum')
+            ->getJson("/api/orders/{$this->deliveredOrder->id}");
+
+        // 2 purchased - 1 completed - 0 active (rejected & cancelled released) = 1 returnable
+        $orderRes->assertStatus(200)
+            ->assertJsonPath('data.total_returnable_quantity', 1)
+            ->assertJsonPath('data.items.0.returnable_quantity', 1);
+
+        // Requesting 2 must fail; requesting 1 must succeed
+        $overRes = $this->actingAs($this->customer, 'sanctum')
+            ->postJson('/api/returns', [
+                'order_id' => $this->deliveredOrder->id,
+                'reason' => 'Lỗi khác',
+                'return_type' => 'refund',
+                'items' => [
+                    ['order_item_id' => $this->orderItem->id, 'quantity' => 2],
+                ],
+            ]);
+        $overRes->assertStatus(422);
+
+        $okRes = $this->actingAs($this->customer, 'sanctum')
+            ->postJson('/api/returns', [
+                'order_id' => $this->deliveredOrder->id,
+                'reason' => 'Lỗi khác',
+                'return_type' => 'refund',
+                'items' => [
+                    ['order_item_id' => $this->orderItem->id, 'quantity' => 1],
+                ],
+            ]);
+        $okRes->assertStatus(201);
     }
 }
