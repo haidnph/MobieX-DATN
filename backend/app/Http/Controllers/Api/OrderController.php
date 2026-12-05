@@ -119,9 +119,16 @@ class OrderController extends Controller
             $returnIneligibleReason = 'Toàn bộ sản phẩm trong đơn hàng này đã được tạo yêu cầu đổi trả trước đó.';
         }
 
+        $alreadyRefundedTotal = (float) DB::table('return_requests')
+            ->where('order_id', $order->id)
+            ->where('return_type', 'refund')
+            ->whereNotIn('status', ['rejected', 'cancelled'])
+            ->sum('refund_amount');
+
         $order->setAttribute('return_window_days', $returnWindowDays);
         $order->setAttribute('return_deadline_at', $deadlineAt?->toIso8601String());
         $order->setAttribute('total_returnable_quantity', $totalReturnableQty);
+        $order->setAttribute('remaining_refundable', max(0, (float) $order->total_amount - $alreadyRefundedTotal));
         $order->setAttribute('return_eligible', $returnIneligibleReason === null);
         $order->setAttribute('return_ineligible_reason', $returnIneligibleReason);
 

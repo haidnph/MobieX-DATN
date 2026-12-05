@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
-import Spinner from '../../components/common/Spinner'
+import { Spinner, Icon } from '../../design-system'
 
 const REASONS = [
   'Sản phẩm bị lỗi kỹ thuật / không hoạt động',
@@ -28,6 +28,11 @@ const POPULAR_BANKS = [
   'Khác',
 ]
 
+const ALLOWED_IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp']
+const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp)$/i
+const MAX_PHOTO_COUNT = 5
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024
+
 export default function ReturnRequestPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -45,6 +50,8 @@ export default function ReturnRequestPage() {
   const [bankAccountName, setBankAccountName] = useState('')
   const [photos, setPhotos] = useState([])
   const [photoPreviews, setPhotoPreviews] = useState([])
+  const [photoError, setPhotoError] = useState('')
+  const [submitError, setSubmitError] = useState('')
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [reviewStep, setReviewStep] = useState(false)
@@ -55,9 +62,12 @@ export default function ReturnRequestPage() {
       .then(({ data }) => {
         const current = data.data ?? data
         setOrder(current)
+        const items = current.items || []
+        const eligibleItems = items.filter((item) => (item.returnable_quantity ?? item.quantity) > 0)
         const initial = {}
-        ;(current.items || []).forEach((item) => {
-          initial[item.id] = 0
+        items.forEach((item) => {
+          const maxQty = item.returnable_quantity ?? item.quantity
+          initial[item.id] = eligibleItems.length === 1 && maxQty > 0 ? maxQty : 0
         })
         setSelected(initial)
       })
@@ -68,19 +78,78 @@ export default function ReturnRequestPage() {
   }, [id, showToast])
 
   const handlePhotoChange = (e) => {
-    const files = Array.from(e.target.files || []).slice(0, 5)
-    setPhotos(files)
-    const previews = files.map((file) => URL.createObjectURL(file))
-    setPhotoPreviews(previews)
+    const incoming = Array.from(e.target.files || [])
+    e.target.value = ''
+    if (!incoming.length) return
+
+    setPhotoError('')
+    const errors = []
+    const accepted = []
+    const remainingSlots = MAX_PHOTO_COUNT - photos.length
+
+    for (const file of incoming) {
+      const validType = ALLOWED_IMAGE_MIME.includes(file.type) || ALLOWED_IMAGE_EXT.test(file.name)
+      if (!validType) {
+        errors.push(`"${file.name}" không đúng định dạng (chỉ hỗ trợ JPG, JPEG, PNG, WEBP).`)
+        continue
+      }
+      if (file.size > MAX_PHOTO_BYTES) {
+        errors.push(`"${file.name}" vượt quá dung lượng tối đa 5MB.`)
+        continue
+      }
+      if (accepted.length >= remainingSlots) {
+        errors.push(`Chỉ được tải tối đa ${MAX_PHOTO_COUNT} ảnh minh chứng.`)
+        break
+      }
+      accepted.push(file)
+    }
+
+    if (errors.length) {
+      setPhotoError(errors[0])
+      showToast(errors[0], 'warning')
+    }
+
+    if (accepted.length) {
+      const nextFiles = [...photos, ...accepted]
+      const newPreviews = accepted.map((file) => ({
+        url: URL.createObjectURL(file),
+        name: file.name,
+        sizeLabel: `${(file.size / 1024).toFixed(0)} KB`,
+      }))
+      setPhotos(nextFiles)
+      setPhotoPreviews((prev) => [...prev, ...newPreviews])
+    }
   }
 
-  // Calculate estimated refund total (discount-aware from backend item.estimated_unit_refund)
-  const estimatedRefundTotal = Object.entries(selected).reduce((acc, [itemId, qty]) => {
+  const removePhoto = (indexToRemove) => {
+    setPhotoError('')
+    setPhotos((prev) => prev.filter((_, idx) => idx !== indexToRemove))
+    setPhotoPreviews((prev) => {
+      const target = prev[indexToRemove]
+      if (target?.url) URL.revokeObjectURL(target.url)
+      return prev.filter((_, idx) => idx !== indexToRemove)
+    })
+  }
+
+  useEffect(() => {
+    return () => {
+      photoPreviews.forEach((item) => {
+        if (item?.url) URL.revokeObjectURL(item.url)
+      })
+    }
+  }, [])
+
+  // Calculate estimated refund total (discount-aware from backend item.estimated_unit_refund, capped by remaining_refundable)
+  const rawEstimatedRefundTotal = Object.entries(selected).reduce((acc, [itemId, qty]) => {
     if (qty <= 0) return acc
     const item = (order?.items || []).find((i) => i.id === Number(itemId))
     const unitRefund = item ? Number(item.estimated_unit_refund ?? item.price ?? 0) : 0
     return acc + unitRefund * qty
   }, 0)
+  const estimatedRefundTotal =
+    order?.remaining_refundable !== undefined
+      ? Math.min(rawEstimatedRefundTotal, Number(order.remaining_refundable))
+      : rawEstimatedRefundTotal
 
   const selectedLines = Object.entries(selected)
     .filter(([, quantity]) => Number(quantity) > 0)
@@ -141,6 +210,7 @@ export default function ReturnRequestPage() {
     photos.forEach((photo) => form.append('photos[]', photo))
 
     setSubmitting(true)
+    setSubmitError('')
     try {
       const { data } = await axiosClient.post(EP.RETURNS, form)
       showToast(data.message || 'Đã gửi yêu cầu đổi/trả hàng thành công.', 'success')
@@ -149,7 +219,9 @@ export default function ReturnRequestPage() {
       const message =
         error.response?.data?.message ||
         Object.values(error.response?.data?.errors || {}).flat()[0] ||
+        error.message ||
         'Không thể gửi yêu cầu đổi/trả hàng lúc này.'
+      setSubmitError(message)
       showToast(message, 'error')
     } finally {
       setSubmitting(false)
@@ -206,7 +278,7 @@ export default function ReturnRequestPage() {
       {!eligible ? (
         <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-6 space-y-2">
           <div className="flex items-center gap-2 text-warning font-semibold">
-            <span className="material-symbols-outlined">warning</span>
+            <Icon name="warning" />
             Đơn hàng chưa đủ điều kiện gửi yêu cầu đổi trả
           </div>
           <p className="text-sm text-on-surface-variant">
@@ -239,6 +311,7 @@ export default function ReturnRequestPage() {
                   type="radio"
                   name="return_type"
                   value="refund"
+                  disabled={reviewStep}
                   checked={returnType === 'refund'}
                   onChange={() => setReturnType('refund')}
                   className="mt-1 text-primary focus:ring-primary"
@@ -262,6 +335,7 @@ export default function ReturnRequestPage() {
                   type="radio"
                   name="return_type"
                   value="replacement"
+                  disabled={reviewStep}
                   checked={returnType === 'replacement'}
                   onChange={() => setReturnType('replacement')}
                   className="mt-1 text-primary focus:ring-primary"
@@ -286,6 +360,7 @@ export default function ReturnRequestPage() {
               <div className="flex items-center gap-3">
                 <button
                   type="button"
+                  disabled={reviewStep}
                   onClick={() => {
                     const next = {}
                     ;(order.items || []).forEach((item) => {
@@ -293,13 +368,13 @@ export default function ReturnRequestPage() {
                     })
                     setSelected(next)
                   }}
-                  className="text-xs font-semibold text-primary hover:underline"
+                  className="text-xs font-semibold text-primary hover:underline disabled:opacity-50"
                 >
                   Chọn tất cả khả dụng
                 </button>
                 {returnType === 'refund' && estimatedRefundTotal > 0 && (
                   <div className="text-xs font-semibold text-primary">
-                    Tạm tính hoàn lại: {estimatedRefundTotal.toLocaleString('vi-VN')} đ
+                    Tiền hoàn dự kiến (tạm tính): {estimatedRefundTotal.toLocaleString('vi-VN')} đ
                   </div>
                 )}
               </div>
@@ -311,9 +386,23 @@ export default function ReturnRequestPage() {
                 const alreadyReturned = Number(item.already_returned_quantity || 0)
                 const qty = Math.min(selected[item.id] ?? 0, maxReturnable)
                 const isExhausted = maxReturnable <= 0
+                const isChecked = qty > 0
                 return (
                   <div key={item.id} className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isExhausted ? 'opacity-60' : ''}`}>
                     <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        aria-label={`Chọn trả ${item.product_name}`}
+                        disabled={isExhausted || reviewStep}
+                        checked={isChecked}
+                        onChange={(e) => {
+                          setSelected((old) => ({
+                            ...old,
+                            [item.id]: e.target.checked ? maxReturnable : 0,
+                          }))
+                        }}
+                        className="w-4 h-4 rounded text-primary focus:ring-primary shrink-0 cursor-pointer disabled:opacity-50"
+                      />
                       {item.image_path ? (
                         <img
                           src={item.image_path.startsWith('http') ? item.image_path : `/storage/${item.image_path}`}
@@ -322,7 +411,7 @@ export default function ReturnRequestPage() {
                         />
                       ) : (
                         <div className="w-12 h-12 bg-surface-container grid place-items-center rounded-lg text-outline shrink-0">
-                          <span className="material-symbols-outlined text-lg">devices</span>
+                          <Icon name="devices" className="text-lg" />
                         </div>
                       )}
                       <div className="min-w-0">
@@ -336,30 +425,68 @@ export default function ReturnRequestPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 self-end sm:self-center">
-                      <label htmlFor={`qty-${item.id}`} className="text-xs text-on-surface-variant font-medium">
+                    <div className="flex items-center gap-2 self-end sm:self-center">
+                      <span className="text-xs text-on-surface-variant font-medium">
                         {isExhausted ? 'Đã trả hết' : 'Số lượng trả:'}
-                      </label>
-                      <input
-                        id={`qty-${item.id}`}
-                        type="number"
-                        min="0"
-                        max={maxReturnable}
-                        disabled={isExhausted || reviewStep}
-                        value={qty}
-                        onChange={(e) =>
-                          setSelected((old) => ({
-                            ...old,
-                            [item.id]: Math.min(maxReturnable, Math.max(0, Number(e.target.value) || 0)),
-                          }))
-                        }
-                        className="w-20 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-sm font-semibold text-center focus:ring-1 focus:ring-primary disabled:opacity-50"
-                      />
+                      </span>
+                      {!isExhausted && (
+                        <div className="flex items-center border border-outline-variant rounded-lg overflow-hidden bg-surface">
+                          <button
+                            type="button"
+                            aria-label={`Giảm số lượng ${item.product_name}`}
+                            disabled={reviewStep || qty <= 0}
+                            onClick={() =>
+                              setSelected((old) => ({
+                                ...old,
+                                [item.id]: Math.max(0, (old[item.id] ?? 0) - 1),
+                              }))
+                            }
+                            className="px-2.5 py-1.5 text-sm font-bold text-on-surface hover:bg-surface-container disabled:opacity-40"
+                          >
+                            −
+                          </button>
+                          <input
+                            id={`qty-${item.id}`}
+                            type="number"
+                            min="0"
+                            max={maxReturnable}
+                            disabled={isExhausted || reviewStep}
+                            value={qty}
+                            onChange={(e) => {
+                              const parsed = parseInt(e.target.value, 10)
+                              setSelected((old) => ({
+                                ...old,
+                                [item.id]: Number.isNaN(parsed) ? 0 : Math.min(maxReturnable, Math.max(0, parsed)),
+                              }))
+                            }}
+                            className="w-14 py-1.5 text-sm font-semibold text-center bg-transparent focus:outline-none disabled:opacity-50"
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Tăng số lượng ${item.product_name}`}
+                            disabled={reviewStep || qty >= maxReturnable}
+                            onClick={() =>
+                              setSelected((old) => ({
+                                ...old,
+                                [item.id]: Math.min(maxReturnable, (old[item.id] ?? 0) + 1),
+                              }))
+                            }
+                            className="px-2.5 py-1.5 text-sm font-bold text-on-surface hover:bg-surface-container disabled:opacity-40"
+                          >
+                            +
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )
               })}
             </div>
+            {returnType === 'refund' && (
+              <p className="text-[11px] text-on-surface-variant">
+                Lưu ý: Số tiền hiển thị là <strong>tiền hoàn dự kiến</strong> dựa trên giá thực trả và phân bổ giảm giá. Số tiền hoàn thực tế do Admin xác nhận sau khi thẩm định sản phẩm.
+              </p>
+            )}
           </section>
 
           {/* Section 3: Reason & Condition Description */}
@@ -374,8 +501,9 @@ export default function ReturnRequestPage() {
                 <label className="block text-xs font-semibold text-on-surface mb-1.5">Lý do chính *</label>
                 <select
                   value={reason}
+                  disabled={reviewStep}
                   onChange={(e) => setReason(e.target.value)}
-                  className="w-full rounded-xl border border-outline-variant bg-surface px-3.5 py-2.5 text-sm text-on-surface focus:ring-1 focus:ring-primary"
+                  className="w-full rounded-xl border border-outline-variant bg-surface px-3.5 py-2.5 text-sm text-on-surface focus:ring-1 focus:ring-primary disabled:opacity-60"
                 >
                   {REASONS.map((value) => (
                     <option key={value} value={value}>
@@ -391,11 +519,12 @@ export default function ReturnRequestPage() {
                 </label>
                 <textarea
                   value={description}
+                  disabled={reviewStep}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={4}
                   maxLength={3000}
                   placeholder="Mô tả cụ thể lỗi kỹ thuật, tình trạng tem mác, hộp đựng hoặc thiếu phụ kiện gì..."
-                  className="w-full rounded-xl border border-outline-variant bg-surface p-3.5 text-sm text-on-surface focus:ring-1 focus:ring-primary"
+                  className="w-full rounded-xl border border-outline-variant bg-surface p-3.5 text-sm text-on-surface focus:ring-1 focus:ring-primary disabled:opacity-60"
                   required
                 />
               </div>
@@ -407,10 +536,11 @@ export default function ReturnRequestPage() {
                 <input
                   type="text"
                   value={customerNote}
+                  disabled={reviewStep}
                   onChange={(e) => setCustomerNote(e.target.value)}
                   maxLength={1000}
                   placeholder="Ví dụ: Giờ có thể nghe máy bưu tá / nhân viên giao nhận, ghi chú địa chỉ gửi lại..."
-                  className="w-full rounded-xl border border-outline-variant bg-surface px-3.5 py-2.5 text-sm text-on-surface focus:ring-1 focus:ring-primary"
+                  className="w-full rounded-xl border border-outline-variant bg-surface px-3.5 py-2.5 text-sm text-on-surface focus:ring-1 focus:ring-primary disabled:opacity-60"
                 />
               </div>
             </div>
@@ -420,7 +550,7 @@ export default function ReturnRequestPage() {
           {returnType === 'refund' && (
             <section className="space-y-3 p-4 rounded-xl border border-outline-variant/30 bg-surface">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-lg">account_balance</span>
+                <Icon name="account_balance" className="text-primary text-lg" />
                 <h3 className="font-bold text-sm text-on-surface">Thông tin nhận tiền hoàn</h3>
               </div>
 
@@ -488,40 +618,74 @@ export default function ReturnRequestPage() {
 
           {/* Section 5: Evidence Photos Upload */}
           <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <span className="w-1.5 h-4 bg-primary rounded-full" />
-              <h2 className="font-bold text-on-surface text-base">4. Hình ảnh minh chứng (tối đa 5 ảnh, 5MB/ảnh)</h2>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-4 bg-primary rounded-full" />
+                <h2 className="font-bold text-on-surface text-base">
+                  4. Hình ảnh minh chứng ({photos.length}/{MAX_PHOTO_COUNT} ảnh, JPG/PNG/WEBP, tối đa 5MB/ảnh)
+                </h2>
+              </div>
             </div>
             <p className="text-xs text-on-surface-variant">
               Khuyến khích chụp rõ tem mác sản phẩm, phiếu bảo hành và vị trí hư hỏng để yêu cầu được phê duyệt nhanh chóng.
             </p>
             <input
               type="file"
-              accept="image/*"
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
               multiple
+              disabled={reviewStep || photos.length >= MAX_PHOTO_COUNT}
               onChange={handlePhotoChange}
-              className="block w-full text-xs text-on-surface-variant file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-on-primary hover:file:opacity-90 cursor-pointer"
+              className="block w-full text-xs text-on-surface-variant file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-on-primary hover:file:opacity-90 cursor-pointer disabled:opacity-60"
             />
+            {photoError && (
+              <p role="alert" className="text-xs font-semibold text-error">
+                {photoError}
+              </p>
+            )}
             {photoPreviews.length > 0 && (
               <div className="flex flex-wrap gap-3 pt-2">
-                {photoPreviews.map((src, index) => (
-                  <img
-                    key={index}
-                    src={src}
-                    alt={`Minh chứng ${index + 1}`}
-                    className="w-20 h-20 object-cover rounded-xl border border-outline-variant/30"
-                  />
+                {photoPreviews.map((item, index) => (
+                  <div
+                    key={`${item.name}-${index}`}
+                    className="relative w-24 rounded-xl border border-outline-variant/30 bg-surface p-1.5 space-y-1"
+                  >
+                    <img
+                      src={item.url}
+                      alt={item.name}
+                      className="w-full h-20 object-cover rounded-lg"
+                    />
+                    <p className="text-[10px] text-on-surface truncate" title={item.name}>
+                      {item.name}
+                    </p>
+                    <p className="text-[10px] text-on-surface-variant">{item.sizeLabel}</p>
+                    {!reviewStep && (
+                      <button
+                        type="button"
+                        aria-label={`Xóa ảnh ${item.name}`}
+                        onClick={() => removePhoto(index)}
+                        className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-error text-white text-xs font-bold flex items-center justify-center shadow hover:opacity-90"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             )}
           </section>
+
+          {submitError && (
+            <div role="alert" className="rounded-xl border border-error/40 bg-error/10 p-3.5 text-xs font-semibold text-error">
+              {submitError}
+            </div>
+          )}
 
           {/* Review Summary Panel before final submission */}
           {reviewStep && (
             <section className="rounded-2xl border-2 border-primary/40 bg-primary/5 p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-primary flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-lg">fact_check</span>
+                  <Icon name="fact_check" className="text-lg" />
                   Xem lại thông tin yêu cầu trước khi gửi
                 </h3>
                 <button
