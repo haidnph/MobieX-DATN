@@ -491,10 +491,9 @@ export default function AdminProductPage() {
               Khôi phục kinh doanh
             </Button>
             <Button
-              variant="outline"
+              variant="warning"
               size="sm"
               leftIcon="visibility_off"
-              className="text-amber-700 dark:text-amber-300 border-amber-500/40 hover:bg-amber-500/10"
               onClick={() => setBulkDeleteConfirmOpen(true)}
               disabled={bulkLoading}
             >

@@ -533,7 +533,7 @@ export default function AdminOrderListPage() {
                   Chuẩn bị hàng
                 </Button>
                 <Button
-                  variant="outline"
+                  variant="warning"
                   size="sm"
                   leftIcon="sync_alt"
                   onClick={() => setBulkModalAction('update_status')}
@@ -547,6 +547,7 @@ export default function AdminOrderListPage() {
               size="sm"
               leftIcon="file_download"
               loading={exporting}
+              className="bg-surface text-on-surface border-outline/60 shadow-sm hover:bg-surface-container-highest"
               onClick={() => handleExportCSV(false)}
             >
               Xuất CSV
@@ -555,6 +556,7 @@ export default function AdminOrderListPage() {
               variant="outline"
               size="sm"
               leftIcon="print"
+              className="bg-surface text-on-surface border-outline/60 shadow-sm hover:bg-surface-container-highest"
               onClick={handleBatchPrint}
             >
               In phiếu

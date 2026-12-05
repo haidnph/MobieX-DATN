@@ -5,7 +5,7 @@ import Icon from './Icon'
 
 /**
  * @param {{
- *   variant?: 'primary'|'secondary'|'outline'|'ghost'|'danger'|'success',
+ *   variant?: 'primary'|'secondary'|'outline'|'ghost'|'danger'|'success'|'warning',
  *   size?: 'xs'|'sm'|'md'|'lg',
  *   loading?: boolean,
  *   disabled?: boolean,
@@ -42,15 +42,17 @@ export default function Button({
     primary:
       'bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary shadow-sm hover:shadow-primary/20',
     secondary:
-      'bg-secondary-container/20 text-secondary border border-secondary/30 hover:bg-secondary-container/40',
+      'bg-secondary-container text-on-secondary-container border border-secondary/30 hover:bg-secondary hover:text-on-secondary shadow-sm',
     outline:
       'bg-transparent text-on-surface border border-outline-variant hover:bg-surface-container-high hover:border-outline',
     ghost:
       'bg-transparent text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface',
     danger:
-      'bg-error-container text-on-error-container hover:bg-error hover:text-on-error shadow-sm',
+      'bg-error text-on-error hover:bg-error/90 shadow-sm',
     success:
       'bg-secondary text-on-secondary hover:bg-secondary-container hover:text-on-secondary-container shadow-sm',
+    warning:
+      'bg-amber-600 text-white hover:bg-amber-700 shadow-sm',
   }
 
   const sizes = {

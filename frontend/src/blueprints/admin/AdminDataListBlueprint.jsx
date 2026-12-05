@@ -242,9 +242,10 @@ export default function AdminDataListBlueprint({
               <>
                 <span className="h-5 w-px bg-outline-variant/40 hidden sm:inline-block" aria-hidden="true" />
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   leftIcon="close"
+                  className="bg-surface text-on-surface border-outline-variant/70 hover:bg-surface-container-highest shadow-sm"
                   onClick={onClearSelection}
                 >
                   Bỏ chọn

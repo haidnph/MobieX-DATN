@@ -3,7 +3,7 @@
 
 /**
  * @param {{
- *   variant?: 'primary'|'secondary'|'ghost'|'danger',
+ *   variant?: 'primary'|'secondary'|'ghost'|'danger'|'warning',
  *   size?: 'sm'|'md'|'lg',
  *   loading?: boolean,
  *   disabled?: boolean,
@@ -27,9 +27,10 @@ export default function Button({
 
   const variants = {
     primary:   'bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary shadow-lg',
-    secondary: 'bg-secondary-container/20 text-secondary border border-secondary/20 hover:bg-secondary-container/40',
+    secondary: 'bg-secondary-container text-on-secondary-container border border-secondary/30 hover:bg-secondary hover:text-on-secondary shadow-sm',
     ghost:     'bg-transparent text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface',
-    danger:    'bg-error-container text-on-error-container hover:bg-error hover:text-on-error',
+    danger:    'bg-error text-on-error hover:bg-error/90 shadow-sm',
+    warning:   'bg-amber-600 text-white hover:bg-amber-700 shadow-sm',
   }
 
   const sizes = {

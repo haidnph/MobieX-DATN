@@ -60,10 +60,10 @@ export default function BulkActionBar({
             <Button
               type="button"
               size="sm"
-              variant="ghost"
+              variant="warning"
               loading={loading}
               onClick={onDeactivate}
-              className="flex items-center gap-1 text-xs border border-outline-variant/30"
+              className="flex items-center gap-1 text-xs"
             >
               <span className="material-symbols-outlined text-sm">visibility_off</span>
               Tạm ẩn
