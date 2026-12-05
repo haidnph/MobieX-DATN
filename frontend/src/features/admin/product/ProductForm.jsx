@@ -3,11 +3,12 @@
 // Features: 2-column responsive layout, dirty state tracking, slug generation,
 // integrated ProductImageGallery (draft & live), specification editor, and sticky action bar.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Input, Spinner, ConfirmModal } from '../../../design-system'
 import ProductImageGallery from '../../../components/admin/ProductImageGallery'
 import VariantImageManager from '../../../components/admin/VariantImageManager'
+import DynamicVariantBuilder, { buildAttributeSignature } from './DynamicVariantBuilder'
 import axiosClient from '../../../api/axiosClient'
 import EP from '../../../api/endpoints'
 import { flattenCategoryTree } from '../../../utils/categoryTree'
@@ -83,29 +84,11 @@ export default function ProductForm({
 
   const hierarchicalCategories = useMemo(() => flattenCategoryTree(categories), [categories])
 
-    // Thuộc tính và giá trị thuộc tính theo danh mục
-  const [categoryAttributes, setCategoryAttributes] = useState([])
-  const [loadingAttributes, setLoadingAttributes] = useState(false)
-  const [attributeError, setAttributeError] = useState('')
-
-  // Danh sách biến thể đang tạo
-  const [variantRows, setVariantRows] = useState([
-    {
-      id: 1,
-      attribute_value_ids: {},
-      price: '',
-      compare_price: '',
-      cost_price: '',
-      quantity: '0',
-      min_stock: '3',
-    },
-  ])
-
-  const [nextVariantId, setNextVariantId] = useState(2)
+  // Dynamic attributes & variant generator state
+  const [dynamicAttrGroups, setDynamicAttrGroups] = useState([])
+  const [generatedVariants, setGeneratedVariants] = useState([])
+  const [existingVariantEdits, setExistingVariantEdits] = useState({})
   const [variantFormError, setVariantFormError] = useState('')
-  const [selectedAttrValues, setSelectedAttrValues] = useState({})
-  const [bulkPrice, setBulkPrice] = useState('')
-  const [bulkQuantity, setBulkQuantity] = useState('')
   const [syncSuccessMessage, setSyncSuccessMessage] = useState('')
 
   // Populate initial data when available
@@ -145,6 +128,40 @@ export default function ProductForm({
           ]),
         ),
       )
+
+      // Hydrate existing variant edits & dynamic attribute groups from existing variants
+      const editsMap = {}
+      const groupMap = new Map()
+      ;(initialData.variants ?? []).forEach((variant) => {
+        editsMap[variant.id] = {
+          sku: variant.sku || '',
+          price: variant.price != null ? String(variant.price) : '0',
+          compare_price: variant.compare_price != null ? String(variant.compare_price) : '',
+          quantity: String(variant.inventory?.on_hand_quantity ?? 0),
+          is_active: variant.is_active !== false && variant.status !== 'inactive',
+        }
+        ;(variant.attribute_values || variant.attributeValues || []).forEach((av) => {
+          const attrName = av.attribute?.name
+          const attrVal = av.value
+          if (!attrName || !attrVal) return
+          const key = attrName.trim().toLowerCase()
+          if (!groupMap.has(key)) {
+            groupMap.set(key, {
+              id: `attr-init-${av.attribute_id || key}`,
+              name: attrName.trim(),
+              values: [],
+              draftInput: '',
+            })
+          }
+          const grp = groupMap.get(key)
+          if (!grp.values.some((v) => v.toLowerCase() === attrVal.trim().toLowerCase())) {
+            grp.values.push(attrVal.trim())
+          }
+        })
+      })
+      setExistingVariantEdits(editsMap)
+      setDynamicAttrGroups(Array.from(groupMap.values()))
+      setGeneratedVariants([])
     }
   }, [initialData])
 
@@ -241,229 +258,25 @@ export default function ProductForm({
     setIsDirty(true)
     setDraftGallery(draft)
   }
-    // Tải thuộc tính và giá trị thuộc tính theo danh mục
-  useEffect(() => {
-    if (isEdit || !form.category_id) {
-  setCategoryAttributes([])
-  setAttributeError('')
-  setLoadingAttributes(false)
-  return
-}
-
-    let cancelled = false
-
-    const loadCategoryAttributes = async () => {
-      setLoadingAttributes(true)
-      setAttributeError('')
-      setCategoryAttributes([])
-      setVariantFormError('')
-
-      try {
-        const response = await axiosClient.get(
-          EP.CATEGORY_ATTRIBUTES(form.category_id),
-        )
-
-        const attributes = response.data?.data?.attributes || []
-
-        const attributesWithValues = await Promise.all(
-  attributes.map(async (attribute) => {
-    const valueResponse = await axiosClient.get(
-      EP.ATTRIBUTE_VALUES(attribute.id),
-    )
-
-    return {
-      ...attribute,
-      values: valueResponse.data?.data || [],
-    }
-  }),
-)
-
-        if (!cancelled) {
-          setCategoryAttributes(attributesWithValues)
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setAttributeError(
-            error.message || 'Không thể tải thuộc tính của danh mục.',
-          )
-        }
-      } finally {
-        if (!cancelled) {
-          setLoadingAttributes(false)
-        }
-      }
-    }
-
-    loadCategoryAttributes()
-
-    // Xóa lựa chọn cũ khi đổi danh mục
-    setVariantRows((prev) =>
-      prev.map((row) => ({
-        ...row,
-        attribute_value_ids: {},
-      })),
-    )
-
-    return () => {
-      cancelled = true
-    }
-  }, [form.category_id, isEdit])
-
-  // Thêm một biến thể mới
-  const handleAddVariant = () => {
-    setVariantRows((prev) => [
+  const handleExistingVariantChange = (variantId, field, value) => {
+    setIsDirty(true)
+    setVariantFormError('')
+    setExistingVariantEdits((prev) => ({
       ...prev,
-      {
-        id: nextVariantId,
-        attribute_value_ids: {},
-        price: '',
-        compare_price: '',
-        cost_price: '',
-        quantity: '0',
-        min_stock: '3',
+      [variantId]: {
+        ...(prev[variantId] || {}),
+        [field]: value,
       },
-    ])
-
-    setNextVariantId((prev) => prev + 1)
-    setVariantFormError('')
-    setIsDirty(true)
-  }
-
-  // Xóa biến thể
-  const handleRemoveVariant = (rowId) => {
-    setVariantRows((prev) => prev.filter((row) => row.id !== rowId))
-    setVariantFormError('')
-    setIsDirty(true)
-  }
-
-  // Thay đổi thuộc tính của biến thể
-  const handleVariantAttributeChange = (rowId, attributeId, valueId) => {
-    setVariantRows((prev) =>
-      prev.map((row) =>
-        row.id === rowId
-          ? {
-              ...row,
-              attribute_value_ids: {
-                ...row.attribute_value_ids,
-                [attributeId]: valueId,
-              },
-            }
-          : row,
-      ),
-    )
-
-    setIsDirty(true)
-    setVariantFormError('')
-  }
-
-  // Thay đổi giá và tồn kho của biến thể
-  const handleVariantFieldChange = (rowId, field, value) => {
-    setVariantRows((prev) =>
-      prev.map((row) =>
-        row.id === rowId ? { ...row, [field]: value } : row,
-      ),
-    )
-
-    setIsDirty(true)
-    setVariantFormError('')
-  }
-
-  const toggleAttrValueSelect = (attrId, valId) => {
-    setSelectedAttrValues((prev) => {
-      const current = prev[attrId] || []
-      const next = current.includes(valId)
-        ? current.filter((id) => id !== valId)
-        : [...current, valId]
-      return { ...prev, [attrId]: next }
-    })
-  }
-
-  const handleGenerateCombinations = () => {
-    const activeAttrs = categoryAttributes.filter(
-      (a) => (selectedAttrValues[a.id] || []).length > 0,
-    )
-    if (activeAttrs.length === 0) {
-      setVariantFormError(
-        'Vui lòng chọn ít nhất một giá trị thuộc tính để sinh tổ hợp.',
-      )
-      return
+    }))
+    if (field === 'quantity') {
+      setVariantQuantities((prev) => ({ ...prev, [variantId]: value }))
     }
-
-    let combos = [[]]
-    for (const attr of activeAttrs) {
-      const vals = selectedAttrValues[attr.id] || []
-      const next = []
-      for (const c of combos) {
-        for (const v of vals) {
-          next.push([...c, { attrId: attr.id, valId: v }])
-        }
-      }
-      combos = next
-    }
-
-    if (combos.length > 100) {
-      setVariantFormError(
-        'Số lượng tổ hợp tối đa cho phép là 100 (D-11). Vui lòng chọn ít hơn.',
-      )
-      return
-    }
-
-    let currentId = nextVariantId
-    const newRows = combos.map((combo) => {
-      const attrValueIdsObj = {}
-      combo.forEach(({ attrId, valId }) => {
-        attrValueIdsObj[attrId] = valId
-      })
-
-      return {
-        id: currentId++,
-        attribute_value_ids: attrValueIdsObj,
-        price: bulkPrice || form.price || '',
-        compare_price: form.compare_price || '',
-        cost_price: '',
-        quantity: bulkQuantity || '10',
-        min_stock: '3',
-      }
-    })
-
-    setNextVariantId(currentId)
-    setVariantRows(newRows)
-    setVariantFormError('')
-    setIsDirty(true)
-  }
-
-  const handleApplyBulkPrice = () => {
-    if (!bulkPrice) return
-    setVariantRows((prev) =>
-      prev.map((row) => ({
-        ...row,
-        price: bulkPrice,
-      })),
-    )
-    setIsDirty(true)
-  }
-
-  const handleApplyBulkQuantity = () => {
-    if (!bulkQuantity) return
-    setVariantRows((prev) =>
-      prev.map((row) => ({
-        ...row,
-        quantity: bulkQuantity,
-      })),
-    )
-    setIsDirty(true)
   }
 
   const handleDeactivateVariant = async (variantId) => {
     try {
       await axiosClient.patch(EP.ADMIN_VARIANT_DEACTIVATE(variantId))
-      if (initialData?.variants) {
-        initialData.variants = initialData.variants.map((v) =>
-          v.id === variantId
-            ? { ...v, is_active: false, status: 'inactive' }
-            : v,
-        )
-      }
+      handleExistingVariantChange(variantId, 'is_active', false)
       setSyncSuccessMessage('Ngừng bán biến thể thành công.')
       setTimeout(() => setSyncSuccessMessage(''), 3000)
     } catch (err) {
@@ -487,111 +300,62 @@ export default function ProductForm({
 
   // Submit handler
   
+  const formRef = useRef(null)
+
   const handleSubmit = async (e) => {
-    e.preventDefault()
+    e?.preventDefault?.()
+    if (formRef.current && !formRef.current.reportValidity()) return
     if (!onSubmit) return
 
-    if (!isEdit) {
-      // Không cho gửi khi thuộc tính vẫn đang tải
-      if (loadingAttributes) {
-        setVariantFormError('Vui lòng chờ tải thuộc tính danh mục.')
-        return
-      }
+    setVariantFormError('')
+    setSpecificationError('')
 
-      // Kiểm tra lỗi tải thuộc tính trước
-if (attributeError) {
-  setVariantFormError(
-    'Không thể tải thuộc tính danh mục. Vui lòng thử chọn lại danh mục.',
-  )
-  return
-}
-
-// Danh mục phải có thuộc tính để tạo biến thể
-if (categoryAttributes.length === 0) {
-  setVariantFormError(
-    'Danh mục chưa có thuộc tính. Vui lòng cấu hình thuộc tính cho danh mục trước khi tạo biến thể.',
-  )
-  return
-}
-
-      if (variantRows.length === 0) {
-        setVariantFormError('Bạn cần thêm ít nhất một biến thể.')
-        return
-      }
-
-      for (let i = 0; i < variantRows.length; i++) {
-        const row = variantRows[i]
-
-        // Kiểm tra đã chọn đủ thuộc tính
-        if (
-          categoryAttributes.some(
-            (attribute) => !row.attribute_value_ids[attribute.id],
-          )
-        ) {
-          setVariantFormError(
-            `Vui lòng chọn đầy đủ thuộc tính ở phiên bản ${i + 1}.`,
-          )
+    if (generatedVariants.length > 0) {
+      const seenCombos = new Set()
+      for (let i = 0; i < generatedVariants.length; i++) {
+        const row = generatedVariants[i]
+        if (!row.attributes?.length) {
+          setVariantFormError(`Biến thể #${i + 1} thiếu thuộc tính.`)
           return
         }
-
-        // Kiểm tra giá bán
-        if (
-          row.price === '' ||
-          !Number.isFinite(Number(row.price)) ||
-          Number(row.price) < 0
-        ) {
-          setVariantFormError(
-            `Vui lòng nhập giá bán hợp lệ ở phiên bản ${i + 1}.`,
-          )
+        const sig = buildAttributeSignature(row.attributes)
+        if (seenCombos.has(sig)) {
+          setVariantFormError(`Có hai biến thể mới trùng tổ hợp thuộc tính (#${i + 1}).`)
           return
         }
+        seenCombos.add(sig)
 
-        // Kiểm tra các trường số không được âm hoặc không hợp lệ
-        const numericFields = [
-          { name: 'giá niêm yết', value: row.compare_price },
-          { name: 'giá vốn', value: row.cost_price },
-          { name: 'số lượng nhập kho', value: row.quantity },
-          { name: 'ngưỡng tồn kho', value: row.min_stock },
-        ]
-
-        for (const field of numericFields) {
-          if (
-            field.value !== '' &&
-            (!Number.isFinite(Number(field.value)) ||
-              Number(field.value) < 0)
-          ) {
-            setVariantFormError(
-              `${field.name} không hợp lệ ở phiên bản ${i + 1}.`,
-            )
-            return
-          }
+        if (row.price === '' || !Number.isFinite(Number(row.price)) || Number(row.price) < 0) {
+          setVariantFormError(`Vui lòng nhập giá bán hợp lệ cho biến thể #${i + 1}.`)
+          return
         }
-
-        if (
-          row.compare_price !== '' &&
-          Number(row.compare_price) > 0 &&
-          Number(row.compare_price) <= Number(row.price)
-        ) {
-          setVariantFormError(
-            `Giá niêm yết ở phiên bản ${i + 1} phải lớn hơn giá bán hiện tại.`,
-          )
+        if (row.compare_price !== '' && Number(row.compare_price) > 0 && Number(row.compare_price) <= Number(row.price)) {
+          setVariantFormError(`Giá niêm yết ở biến thể #${i + 1} phải lớn hơn giá bán.`)
+          return
+        }
+        if (row.quantity !== '' && (!Number.isFinite(Number(row.quantity)) || Number(row.quantity) < 0)) {
+          setVariantFormError(`Số lượng tồn kho ở biến thể #${i + 1} không hợp lệ.`)
           return
         }
       }
+    }
 
-      // Không cho phép hai biến thể trùng tổ hợp thuộc tính
-      const combinations = variantRows.map((row) =>
-        Object.values(row.attribute_value_ids)
-          .map(Number)
-          .sort((a, b) => a - b)
-          .join('-'),
-      )
-
-      if (new Set(combinations).size !== combinations.length) {
-        setVariantFormError(
-          'Có hai phiên bản đang sử dụng cùng một tổ hợp thuộc tính.',
-        )
-        return
+    if (isEdit && (initialData?.variants?.length ?? 0) > 0) {
+      for (const variant of initialData.variants) {
+        const editRow = existingVariantEdits[variant.id]
+        if (!editRow) continue
+        if (editRow.price === '' || !Number.isFinite(Number(editRow.price)) || Number(editRow.price) < 0) {
+          setVariantFormError(`Giá bán của biến thể ${variant.sku || variant.id} không hợp lệ.`)
+          return
+        }
+        if (editRow.compare_price !== '' && Number(editRow.compare_price) > 0 && Number(editRow.compare_price) <= Number(editRow.price)) {
+          setVariantFormError(`Giá niêm yết của biến thể ${variant.sku || variant.id} phải lớn hơn giá bán.`)
+          return
+        }
+        if (editRow.quantity === '' || !Number.isFinite(Number(editRow.quantity)) || Number(editRow.quantity) < 0) {
+          setVariantFormError(`Tồn kho của biến thể ${variant.sku || variant.id} không hợp lệ.`)
+          return
+        }
       }
     }
 
@@ -612,18 +376,34 @@ if (categoryAttributes.length === 0) {
         sort_order: index,
       }))
 
-    const variantsPayload = variantRows.map((row) => ({
-      attribute_value_ids: Object.values(row.attribute_value_ids).map(Number),
+    const variantsPayload = generatedVariants.map((row) => ({
+      attributes: row.attributes,
+      ...(row.sku?.trim() ? { sku: row.sku.trim().toUpperCase() } : {}),
       price: Number(row.price),
-      compare_price:
-        row.compare_price === '' ? null : Number(row.compare_price),
+      compare_price: row.compare_price === '' ? null : Number(row.compare_price),
       cost_price: row.cost_price === '' ? 0 : Number(row.cost_price),
       quantity: Number(row.quantity || 0),
       min_stock: Number(row.min_stock || 0),
+      is_active: row.is_active !== false,
     }))
 
+    const variantUpdatesPayload =
+      isEdit && (initialData?.variants?.length ?? 0) > 0
+        ? initialData.variants.map((variant) => {
+            const row = existingVariantEdits[variant.id] || {}
+            return {
+              id: variant.id,
+              sku: row.sku?.trim() ? row.sku.trim().toUpperCase() : variant.sku,
+              price: Number(row.price ?? variant.price ?? 0),
+              compare_price: row.compare_price === '' ? null : Number(row.compare_price),
+              quantity: Number(row.quantity ?? variant.inventory?.on_hand_quantity ?? 0),
+              is_active: row.is_active !== false,
+            }
+          })
+        : []
+
     if (
-      (isEdit || categoryAttributes.length === 0) &&
+      (isEdit || generatedVariants.length === 0) &&
       form.compare_price !== '' &&
       Number(form.compare_price) > 0 &&
       Number(form.compare_price) <= Number(form.price || 0)
@@ -640,9 +420,11 @@ if (categoryAttributes.length === 0) {
         isEdit && (initialData?.variants?.length ?? 0) > 1
           ? initialData.variants.map((variant) => ({
               id: variant.id,
-              quantity: Number(variantQuantities[variant.id] ?? 0),
+              quantity: Number(variantQuantities[variant.id] ?? existingVariantEdits[variant.id]?.quantity ?? 0),
             }))
           : [],
+      variantUpdates: variantUpdatesPayload,
+      newVariants: isEdit ? variantsPayload : [],
       variants: isEdit ? undefined : variantsPayload,
     })
 
@@ -669,7 +451,16 @@ if (categoryAttributes.length === 0) {
   const variants = initialData?.variants || []
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 pb-24">
+    <form
+      ref={formRef}
+      onSubmit={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.target?.tagName === 'INPUT') {
+          e.preventDefault()
+        }
+      }}
+      className="space-y-6 pb-24"
+    >
       {/* 2-Column Responsive Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* ── LEFT COLUMN (Main Content: 8/12) ── */}
@@ -885,422 +676,22 @@ if (categoryAttributes.length === 0) {
               </Button>
             </div>
           </section>
-                      {/* Section: Variant Builder (Create Mode Only) */}
-          {!isEdit && (
-            <section className="bg-surface-container-high rounded-2xl p-5 sm:p-6 border border-outline-variant/30 shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-outline-variant/20">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-primary text-xl">
-                    layers
-                  </span>
-                  <div>
-                    <h2 className="text-base font-bold text-on-surface">
-                      Cấu hình biến thể sản phẩm
-                    </h2>
-                    <p className="text-xs text-on-surface-variant">
-                      Thiết lập màu sắc, RAM, dung lượng, giá bán và tồn kho cho
-                      từng phiên bản.
-                    </p>
-                  </div>
-                </div>
-
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary">
-                  {variantRows.length} biến thể
-                </span>
-              </div>
-
-              {loadingAttributes ? (
-                <div className="py-6 flex justify-center items-center gap-2 text-sm text-on-surface-variant">
-                  <Spinner size="md" />
-                  Đang tải thuộc tính danh mục...
-                </div>
-              ) : attributeError ? (
-                <p className="text-sm text-error">{attributeError}</p>
-              ) : categoryAttributes.length === 0 ? (
-                <div className="p-4 rounded-xl bg-surface-container-low text-sm text-on-surface-variant">
-                  Danh mục này chưa có thuộc tính để tạo biến thể. Bạn hãy kiểm
-                  tra phần quản lý thuộc tính danh mục.
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {/* Automated Combination Generator */}
-                  <div className="p-4 rounded-2xl bg-surface-container border border-primary/20 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-primary flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-base">auto_fix_high</span>
-                        Bộ sinh tổ hợp thuộc tính tự động (YC-01)
-                      </span>
-                      <span className="text-[11px] text-on-surface-variant">Chọn các thuộc tính cần kết hợp</span>
-                    </div>
-
-                    <div className="space-y-3">
-                      {categoryAttributes.map((attr) => (
-                        <div key={attr.id} className="space-y-1.5">
-                          <span className="text-xs font-semibold text-on-surface">{attr.name}:</span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {(attr.values || []).map((val) => {
-                              const isSelected = (selectedAttrValues[attr.id] || []).includes(val.id)
-                              return (
-                                <button
-                                  key={val.id}
-                                  type="button"
-                                  onClick={() => toggleAttrValueSelect(attr.id, val.id)}
-                                  className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
-                                    isSelected
-                                      ? 'bg-primary text-on-primary border-primary'
-                                      : 'bg-surface-container-low text-on-surface border-outline-variant/50 hover:bg-surface-container-high'
-                                  }`}
-                                >
-                                  {val.value}
-                                </button>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="pt-2 border-t border-outline-variant/20 flex flex-wrap items-center gap-2">
-                      <input
-                        type="number"
-                        placeholder="Giá chung (VNĐ)"
-                        value={bulkPrice}
-                        onChange={(e) => setBulkPrice(e.target.value)}
-                        className="px-2.5 py-1.5 text-xs rounded-lg bg-surface-container-low border border-outline-variant/50 text-on-surface w-32"
-                      />
-                      <input
-                        type="number"
-                        placeholder="Tồn kho chung"
-                        value={bulkQuantity}
-                        onChange={(e) => setBulkQuantity(e.target.value)}
-                        className="px-2.5 py-1.5 text-xs rounded-lg bg-surface-container-low border border-outline-variant/50 text-on-surface w-28"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleGenerateCombinations}
-                        className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:opacity-90 flex items-center gap-1 shadow-xs"
-                      >
-                        <span className="material-symbols-outlined text-sm">magic_button</span>
-                        Tự động sinh tổ hợp
-                      </button>
-                      {variantRows.length > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={handleApplyBulkPrice}
-                            className="px-2.5 py-1.5 rounded-lg bg-surface-container-high text-xs font-medium hover:bg-surface-container-highest text-on-surface"
-                          >
-                            Áp giá tất cả
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleApplyBulkQuantity}
-                            className="px-2.5 py-1.5 rounded-lg bg-surface-container-high text-xs font-medium hover:bg-surface-container-highest text-on-surface"
-                          >
-                            Áp tồn tất cả
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {variantRows.map((row, index) => (
-                    <div
-                      key={row.id}
-                      className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/30 space-y-4"
-                    >
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-on-surface">
-                          Phiên bản {index + 1}
-                        </h3>
-
-                        {variantRows.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveVariant(row.id)}
-                            className="text-xs text-error hover:underline flex items-center gap-1"
-                          >
-                            <span className="material-symbols-outlined text-sm">
-                              delete
-                            </span>
-                            Xóa phiên bản
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Thuộc tính */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {categoryAttributes.map((attribute) => {
-                          const selectedValue =
-                            row.attribute_value_ids[attribute.id] || ''
-
-                          const selectedOption = attribute.values?.find(
-                            (value) => String(value.id) === String(selectedValue),
-                          )
-
-                          return (
-                            <div key={attribute.id} className="space-y-1.5">
-                              <label className="text-xs font-semibold text-on-surface-variant">
-                                {attribute.name} *
-                              </label>
-
-                              <select
-                                value={selectedValue}
-                                onChange={(e) =>
-                                  handleVariantAttributeChange(
-                                    row.id,
-                                    attribute.id,
-                                    e.target.value,
-                                  )
-                                }
-                                className="w-full bg-surface-container text-on-surface rounded-lg px-3 py-2 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary"
-                              >
-                                <option value="">
-                                  -- Chọn {attribute.name} --
-                                </option>
-
-                                {(attribute.values || []).map((value) => (
-                                  <option key={value.id} value={value.id}>
-                                    {value.value}
-                                  </option>
-                                ))}
-                              </select>
-
-                              {attribute.type === 'color' &&
-                                selectedOption?.color_code && (
-                                  <div className="flex items-center gap-2 text-xs text-on-surface-variant">
-                                    <span
-                                      className="w-4 h-4 rounded-full border border-outline-variant"
-                                      style={{
-                                        backgroundColor: selectedOption.color_code,
-                                      }}
-                                    />
-                                    {selectedOption.value}
-                                  </div>
-                                )}
-                            </div>
-                          )
-                        })}
-                      </div>
-
-                      {/* Giá và kho */}
-                      <div className="pt-3 border-t border-outline-variant/20">
-                        <h4 className="text-xs font-bold text-on-surface mb-3">
-                          Giá bán và tồn kho của phiên bản
-                        </h4>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="text-xs text-on-surface-variant">
-                              Giá bán (VNĐ) *
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              value={row.price}
-                              onChange={(e) =>
-                                handleVariantFieldChange(
-                                  row.id,
-                                  'price',
-                                  e.target.value,
-                                )
-                              }
-                              placeholder="Ví dụ: 25000000"
-                              className="w-full mt-1 bg-surface-container text-on-surface rounded-lg px-3 py-2 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="text-xs text-on-surface-variant">
-                              Giá niêm yết (VNĐ)
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              value={row.compare_price}
-                              onChange={(e) =>
-                                handleVariantFieldChange(
-                                  row.id,
-                                  'compare_price',
-                                  e.target.value,
-                                )
-                              }
-                              placeholder="Ví dụ: 27000000"
-                              className="w-full mt-1 bg-surface-container text-on-surface rounded-lg px-3 py-2 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="text-xs text-on-surface-variant">
-                              Giá vốn (VNĐ)
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              value={row.cost_price}
-                              onChange={(e) =>
-                                handleVariantFieldChange(
-                                  row.id,
-                                  'cost_price',
-                                  e.target.value,
-                                )
-                              }
-                              placeholder="Ví dụ: 22000000"
-                              className="w-full mt-1 bg-surface-container text-on-surface rounded-lg px-3 py-2 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="text-xs text-on-surface-variant">
-                              Số lượng nhập kho ban đầu *
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              value={row.quantity}
-                              onChange={(e) =>
-                                handleVariantFieldChange(
-                                  row.id,
-                                  'quantity',
-                                  e.target.value,
-                                )
-                              }
-                              className="w-full mt-1 bg-surface-container text-on-surface rounded-lg px-3 py-2 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="text-xs text-on-surface-variant">
-                              Ngưỡng cảnh báo tồn kho
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              value={row.min_stock}
-                              onChange={(e) =>
-                                handleVariantFieldChange(
-                                  row.id,
-                                  'min_stock',
-                                  e.target.value,
-                                )
-                              }
-                              className="w-full mt-1 bg-surface-container text-on-surface rounded-lg px-3 py-2 text-sm border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-primary"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {variantFormError && (
-                <p className="text-sm text-error">{variantFormError}</p>
-              )}
-
-              <button
-                type="button"
-                onClick={handleAddVariant}
-                disabled={loadingAttributes || categoryAttributes.length === 0}
-                className="w-full py-3 rounded-xl border border-dashed border-primary/50 text-primary hover:bg-primary/5 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-              >
-                <span className="material-symbols-outlined text-lg">
-                  add_circle
-                </span>
-                Thêm biến thể
-              </button>
-
-              <p className="text-[11px] text-on-surface-variant">
-                Mã SKU sẽ được hệ thống tự động tạo dựa trên các thuộc tính của
-                từng phiên bản.
-              </p>
-            </section>
-          )}
-          {/* Section 4: Variants Overview (Edit Mode Only) */}
-          {isEdit && variants.length > 0 && (
-            <section className="bg-surface-container-high rounded-2xl p-5 sm:p-6 border border-outline-variant/30 shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-outline-variant/20">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-primary text-xl">layers</span>
-                  <div>
-                    <h2 className="text-base font-bold text-on-surface">Các phiên bản cấu hình (Variants)</h2>
-                    <p className="text-xs text-on-surface-variant">
-                      Tổng cộng {variants.length} phiên bản SKU được tạo cho sản phẩm này.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-surface-container-low text-on-surface-variant uppercase text-[10px] tracking-wider border-b border-outline-variant/20">
-                    <tr>
-                      <th className="px-3 py-2.5">Phiên bản</th>
-                      <th className="px-3 py-2.5">SKU</th>
-                      <th className="px-3 py-2.5 text-right">Giá bán</th>
-                      <th className="px-3 py-2.5 text-right">Giá so sánh</th>
-                      <th className="px-3 py-2.5 text-right">Tồn kho</th>
-                      <th className="px-3 py-2.5 text-center">Trạng thái</th>
-                      <th className="px-3 py-2.5 text-right">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-variant/10">
-                    {variants.map((v) => (
-                      <tr key={v.id} className="hover:bg-surface-container-low/50">
-                        <td className="px-3 py-2 font-medium text-on-surface">
-                          {v.option_signature || `Phiên bản #${v.id}`}
-                        </td>
-                        <td className="px-3 py-2 font-mono text-outline">{v.sku || '—'}</td>
-                        <td className="px-3 py-2 text-right font-semibold text-primary">
-                          {Number(v.price || 0).toLocaleString('vi-VN')} đ
-                        </td>
-                        <td className="px-3 py-2 text-right text-outline">
-                          {v.compare_price
-                            ? `${Number(v.compare_price).toLocaleString('vi-VN')} đ`
-                            : '—'}
-                        </td>
-                        <td className="min-w-32 px-3 py-2">
-                          <Input
-                            aria-label={`Tồn kho ${v.option_signature || v.sku || v.id}`}
-                            type="number"
-                            min="0"
-                            value={variantQuantities[v.id] ?? String(v.inventory?.on_hand_quantity ?? 0)}
-                            onChange={(event) => handleVariantQuantityChange(v.id, event.target.value)}
-                          />
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                              v.is_active !== false && v.status !== 'inactive'
-                                ? 'bg-success/10 text-success'
-                                : 'bg-error/10 text-error'
-                            }`}
-                          >
-                            {v.is_active !== false && v.status !== 'inactive'
-                              ? 'Đang bán'
-                              : 'Ngừng bán'}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {v.is_active !== false && v.status !== 'inactive' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleDeactivateVariant(v.id)}
-                              className="text-[11px] text-error hover:underline font-medium"
-                            >
-                              Ngừng bán
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-outline">Đã ngừng</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
+          {/* Section: Dynamic Attributes & Variant Generator (Create & Edit Mode) */}
+          <DynamicVariantBuilder
+            isEdit={isEdit}
+            attributeGroups={dynamicAttrGroups}
+            setAttributeGroups={setDynamicAttrGroups}
+            generatedVariants={generatedVariants}
+            setGeneratedVariants={setGeneratedVariants}
+            existingVariants={variants}
+            existingEdits={existingVariantEdits}
+            onExistingVariantChange={handleExistingVariantChange}
+            onDeactivateVariant={handleDeactivateVariant}
+            defaultPrice={form.price}
+            defaultComparePrice={form.compare_price}
+            errorMessage={variantFormError}
+            onDirty={() => setIsDirty(true)}
+          />
         </div>
 
         {/* ── RIGHT COLUMN (Sidebar Attributes: 4/12) ── */}
@@ -1490,9 +881,10 @@ if (categoryAttributes.length === 0) {
               Hủy bỏ
             </Button>
             <Button
-              type="submit"
+              type="button"
               variant="primary"
               loading={submitting}
+              onClick={handleSubmit}
               className="flex items-center gap-1.5 shadow-md cursor-pointer"
             >
               <span className="material-symbols-outlined text-base">

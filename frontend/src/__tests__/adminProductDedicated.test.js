@@ -174,4 +174,39 @@ describe('Admin Product Dedicated Form & UX Logic', () => {
       'Phụ kiện',
     ])
   })
+
+  it('computes Cartesian product combinations and case-insensitive attribute signatures accurately', async () => {
+    const {
+      computeCartesianCombinations,
+      buildAttributeSignature,
+    } = await import('../features/admin/product/DynamicVariantBuilder')
+
+    const groups = [
+      { id: '1', name: 'Màu sắc', values: ['Đen', 'Trắng', 'Bạc'] },
+      { id: '2', name: 'RAM', values: ['8GB', '12GB'] },
+      { id: '3', name: 'Dung lượng', values: ['128GB', '256GB'] },
+    ]
+
+    const combos = computeCartesianCombinations(groups)
+    expect(combos).toHaveLength(12)
+    expect(combos[0]).toEqual([
+      { name: 'Màu sắc', value: 'Đen' },
+      { name: 'RAM', value: '8GB' },
+      { name: 'Dung lượng', value: '128GB' },
+    ])
+
+    // Signature is order-independent & case-insensitive
+    const sigA = buildAttributeSignature([
+      { name: 'RAM', value: '8GB' },
+      { name: 'Màu sắc', value: 'Đen' },
+    ])
+    const sigB = buildAttributeSignature([
+      { name: 'màu sắc', value: 'đen' },
+      { name: 'ram', value: '8gb' },
+    ])
+    expect(sigA).toBe(sigB)
+
+    // Empty / incomplete groups yield empty combinations
+    expect(computeCartesianCombinations([{ id: '1', name: 'Màu sắc', values: [] }])).toEqual([])
+  })
 })

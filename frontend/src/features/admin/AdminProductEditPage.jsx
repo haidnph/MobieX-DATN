@@ -63,7 +63,7 @@ export default function AdminProductEditPage() {
       .finally(() => setLoading(false))
   }, [id, showToast])
 
-  const handleSubmit = async ({ form, specifications, variantInventories }) => {
+  const handleSubmit = async ({ form, specifications, variantInventories, variantUpdates, newVariants }) => {
     setSubmitting(true)
     setErrors({})
 
@@ -78,9 +78,14 @@ export default function AdminProductEditPage() {
       compare_price: form.compare_price ? Number(form.compare_price) : null,
       image_url: form.image_url.trim() || null,
       specifications,
-      ...(variantInventories.length > 0
+      ...(Array.isArray(variantUpdates) && variantUpdates.length > 0
+        ? { variant_updates: variantUpdates }
+        : variantInventories.length > 0
         ? { variant_inventories: variantInventories }
         : { stock_quantity: form.stock_quantity !== '' && form.stock_quantity != null ? Number(form.stock_quantity) : 0 }),
+      ...(Array.isArray(newVariants) && newVariants.length > 0
+        ? { new_variants: newVariants }
+        : {}),
     }
 
     try {

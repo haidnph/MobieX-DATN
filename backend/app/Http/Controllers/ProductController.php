@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Attribute;
 use App\Models\AttributeValue;
 use App\Models\Brand;
 use App\Models\Category;
@@ -95,6 +96,225 @@ class ProductController extends Controller
         }
 
         return $sku;
+    }
+
+    /**
+     * Resolve attribute values from either attribute_value_ids or dynamic { name, value } pairs.
+     */
+    private function resolveVariantAttributeValues(array $variantData, string $errorPrefix): \Illuminate\Support\Collection
+    {
+        if (! empty($variantData['attribute_value_ids'])) {
+            $attributeValueIds = array_map('intval', $variantData['attribute_value_ids']);
+            if (count($attributeValueIds) !== count(array_unique($attributeValueIds))) {
+                throw ValidationException::withMessages([
+                    "{$errorPrefix}.attribute_value_ids" => [
+                        'Không được chọn trùng giá trị thuộc tính trong cùng một biến thể.',
+                    ],
+                ]);
+            }
+
+            $attributeValues = AttributeValue::with('attribute')
+                ->whereIn('id', $attributeValueIds)
+                ->get();
+
+            if ($attributeValues->count() !== count($attributeValueIds)) {
+                throw ValidationException::withMessages([
+                    "{$errorPrefix}.attribute_value_ids" => [
+                        'Có giá trị thuộc tính không tồn tại.',
+                    ],
+                ]);
+            }
+
+            if ($attributeValues->contains(fn ($value) => ! $value->is_active)) {
+                throw ValidationException::withMessages([
+                    "{$errorPrefix}.attribute_value_ids" => [
+                        'Không thể sử dụng giá trị thuộc tính đã bị vô hiệu hóa.',
+                    ],
+                ]);
+            }
+
+            return $attributeValues;
+        }
+
+        $dynamicAttributes = $variantData['attributes'] ?? [];
+        if (empty($dynamicAttributes)) {
+            throw ValidationException::withMessages([
+                "{$errorPrefix}.attributes" => ['Biến thể phải có ít nhất một thuộc tính.'],
+            ]);
+        }
+
+        $resolved = collect();
+        $seenAttrNames = [];
+
+        foreach ($dynamicAttributes as $entry) {
+            $attrName = trim((string) ($entry['name'] ?? ''));
+            $attrValue = trim((string) ($entry['value'] ?? ''));
+
+            if ($attrName === '' || $attrValue === '') {
+                throw ValidationException::withMessages([
+                    "{$errorPrefix}.attributes" => ['Tên và giá trị thuộc tính không được để trống.'],
+                ]);
+            }
+
+            $normalizedAttrName = mb_strtolower($attrName);
+            if (isset($seenAttrNames[$normalizedAttrName])) {
+                throw ValidationException::withMessages([
+                    "{$errorPrefix}.attributes" => ["Thuộc tính \"{$attrName}\" bị lặp lại trong cùng biến thể."],
+                ]);
+            }
+            $seenAttrNames[$normalizedAttrName] = true;
+
+            $attrCode = Str::slug($attrName, '_') ?: 'attr_'.substr(md5($attrName), 0, 8);
+            $attribute = Attribute::query()
+                ->whereRaw('LOWER(name) = ?', [$normalizedAttrName])
+                ->orWhere('code', $attrCode)
+                ->first();
+
+            if (! $attribute) {
+                $isColor = str_contains($normalizedAttrName, 'màu') || str_contains($normalizedAttrName, 'color');
+                $attribute = Attribute::create([
+                    'name' => $attrName,
+                    'code' => $attrCode,
+                    'type' => $isColor ? 'color' : 'select',
+                    'display_type' => $isColor ? 'color' : 'button',
+                    'sort_order' => 0,
+                    'is_active' => true,
+                    'status' => true,
+                ]);
+            } elseif (! $attribute->is_active || ! $attribute->status) {
+                $attribute->update(['is_active' => true, 'status' => true]);
+            }
+
+            $normalizedVal = mb_strtolower($attrValue);
+            $valCode = Str::slug($attrValue, '_') ?: 'val_'.substr(md5($attrValue), 0, 8);
+            $valueRecord = AttributeValue::query()
+                ->where('attribute_id', $attribute->id)
+                ->where(function ($q) use ($normalizedVal, $valCode): void {
+                    $q->whereRaw('LOWER(value) = ?', [$normalizedVal])
+                        ->orWhere('code', $valCode);
+                })
+                ->first();
+
+            if (! $valueRecord) {
+                $uniqueValCode = $valCode;
+                $suffix = 1;
+                while (AttributeValue::where('attribute_id', $attribute->id)->where('code', $uniqueValCode)->exists()) {
+                    $uniqueValCode = $valCode.'_'.$suffix;
+                    $suffix++;
+                }
+
+                $valueRecord = AttributeValue::create([
+                    'attribute_id' => $attribute->id,
+                    'code' => $uniqueValCode,
+                    'value' => $attrValue,
+                    'sort_order' => 0,
+                    'is_active' => true,
+                    'status' => true,
+                ]);
+            } elseif (! $valueRecord->is_active || ! $valueRecord->status) {
+                $valueRecord->update(['is_active' => true, 'status' => true]);
+            }
+
+            $valueRecord->setRelation('attribute', $attribute);
+            $resolved->push($valueRecord);
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * Validate combination uniqueness and create a ProductVariant + Inventory.
+     */
+    private function createVariantForProduct(
+        Product $product,
+        array $variantData,
+        string $errorPrefix,
+        array &$seenCombinations
+    ): ProductVariant {
+        $this->assertValidComparePrice(
+            (float) $variantData['price'],
+            isset($variantData['compare_price']) ? (float) $variantData['compare_price'] : null,
+            "{$errorPrefix}.compare_price"
+        );
+
+        $attributeValues = $this->resolveVariantAttributeValues($variantData, $errorPrefix);
+
+        $attributeIds = $attributeValues->pluck('attribute_id');
+        if ($attributeIds->unique()->count() !== $attributeIds->count()) {
+            throw ValidationException::withMessages([
+                "{$errorPrefix}.attribute_value_ids" => [
+                    'Một biến thể không được chọn nhiều giá trị của cùng một thuộc tính.',
+                ],
+            ]);
+        }
+
+        $combinationKey = $attributeValues->pluck('id')->sort()->implode('-');
+        if (isset($seenCombinations[$combinationKey])) {
+            throw ValidationException::withMessages([
+                "{$errorPrefix}.attribute_value_ids" => [
+                    'Tổ hợp thuộc tính này đã được khai báo ở biến thể khác.',
+                ],
+            ]);
+        }
+        $seenCombinations[$combinationKey] = true;
+
+        if (! empty($variantData['sku'])) {
+            $sku = strtoupper(trim((string) $variantData['sku']));
+            if (ProductVariant::where('sku', $sku)->exists()) {
+                throw ValidationException::withMessages([
+                    "{$errorPrefix}.sku" => ["SKU \"{$sku}\" đã tồn tại trong hệ thống."],
+                ]);
+            }
+        } else {
+            $sku = $this->generateVariantSkuFromAttributes($product, $attributeValues);
+        }
+
+        $optionSignature = $attributeValues
+            ->sortBy('attribute_id')
+            ->map(fn ($value) => $value->attribute->name.': '.$value->value)
+            ->implode(' | ');
+
+        $sortedIds = $attributeValues->pluck('id')->map('intval')->sort()->values()->all();
+        $comboHash = ! empty($sortedIds) ? hash('sha256', implode(',', $sortedIds)) : null;
+        $isActive = array_key_exists('is_active', $variantData) ? (bool) $variantData['is_active'] : true;
+
+        $variant = $product->variants()->create([
+            'sku' => $sku,
+            'option_signature' => $optionSignature,
+            'combination_hash' => $comboHash,
+            'price' => $variantData['price'],
+            'compare_price' => $variantData['compare_price'] ?? null,
+            'cost_price' => $variantData['cost_price'] ?? null,
+            'is_active' => $isActive,
+            'status' => $isActive ? 'active' : 'inactive',
+        ]);
+
+        $syncData = [];
+        foreach ($attributeValues as $attributeValue) {
+            $syncData[$attributeValue->id] = ['attribute_id' => $attributeValue->attribute_id];
+        }
+        $variant->attributeValues()->sync($syncData);
+
+        $quantity = (int) ($variantData['quantity'] ?? 0);
+        $minStock = (int) ($variantData['min_stock'] ?? 5);
+
+        $variant->inventory()->create([
+            'on_hand_quantity' => $quantity,
+            'reserved_quantity' => 0,
+            'min_stock' => $minStock,
+        ]);
+
+        if ($quantity > 0) {
+            $this->createInventoryTransaction(
+                $variant,
+                $quantity,
+                'import',
+                $product->id,
+                'Nhập tồn kho ban đầu khi tạo biến thể sản phẩm'
+            );
+        }
+
+        return $variant;
     }
 
     /**
@@ -1110,6 +1330,55 @@ class ProductController extends Controller
             ], 404);
         }
 
+        $authUserId = request()->user('sanctum')?->id;
+        if ($authUserId !== null && ! empty($product['variants'])) {
+            $saleVariantIds = collect($product['variants'])
+                ->filter(fn (array $v): bool => isset($v['flash_sale_price']) && $v['flash_sale_price'] !== null)
+                ->pluck('id')
+                ->map(fn ($vid): int => (int) $vid)
+                ->values()
+                ->all();
+
+            if ($saleVariantIds !== []) {
+                $eligibleForUser = app(\App\Services\FlashSalePricing::class)
+                    ->activeItemsForVariants($saleVariantIds, (int) $authUserId);
+
+                $product['variants'] = collect($product['variants'])
+                    ->map(function (array $v) use ($eligibleForUser): array {
+                        if (isset($v['flash_sale_price']) && ! $eligibleForUser->has((int) $v['id'])) {
+                            unset($v['flash_sale_price'], $v['flash_sale_original_price'], $v['flash_sale_end_at']);
+                            $v['final_price'] = (float) ($v['price'] ?? 0);
+                        }
+
+                        return $v;
+                    })
+                    ->all();
+
+                $firstEligible = collect($product['variants'])
+                    ->first(fn (array $v): bool => isset($v['flash_sale_price']) && $v['flash_sale_price'] !== null);
+
+                if ($firstEligible) {
+                    $saleItem = $eligibleForUser->get((int) $firstEligible['id']);
+                    $product['flash_sale'] = [
+                        'id' => $saleItem?->flash_sale_id,
+                        'name' => $saleItem?->flashSale?->name,
+                        'sale_price' => $firstEligible['flash_sale_price'],
+                        'original_price' => $firstEligible['flash_sale_original_price'],
+                        'end_at' => $firstEligible['flash_sale_end_at'],
+                    ];
+                } else {
+                    unset($product['flash_sale']);
+                }
+
+                $effectiveMin = collect($product['variants'])
+                    ->where('is_active', true)
+                    ->min(fn (array $v): float => (float) ($v['final_price'] ?? $v['price'] ?? 0));
+                if ($effectiveMin !== null && (float) $effectiveMin > 0) {
+                    $product['min_price'] = (float) $effectiveMin;
+                }
+            }
+        }
+
         return response()->json([
             'status' => true,
             'message' => 'Lấy chi tiết sản phẩm thành công',
@@ -1237,17 +1506,22 @@ class ProductController extends Controller
 
             // Danh sách biến thể
             'variants' => 'sometimes|array|min:1',
-            'variants.*.attribute_value_ids' => 'required|array|min:1',
+            'variants.*.attribute_value_ids' => 'required_without:variants.*.attributes|array|min:1',
             'variants.*.attribute_value_ids.*' => [
                 'required',
                 'integer',
                 'exists:attribute_values,id',
             ],
+            'variants.*.attributes' => 'required_without:variants.*.attribute_value_ids|array|min:1',
+            'variants.*.attributes.*.name' => 'required_with:variants.*.attributes|string|max:100',
+            'variants.*.attributes.*.value' => 'required_with:variants.*.attributes|string|max:100',
+            'variants.*.sku' => 'nullable|string|max:100',
             'variants.*.price' => 'required|numeric|min:0',
             'variants.*.compare_price' => 'nullable|numeric|min:0',
             'variants.*.cost_price' => 'nullable|numeric|min:0',
             'variants.*.quantity' => 'nullable|integer|min:0',
             'variants.*.min_stock' => 'nullable|integer|min:0',
+            'variants.*.is_active' => 'nullable|boolean',
 
             'image_url' => 'nullable|string|max:1000',
             'images' => 'nullable|array|max:10',
@@ -1296,123 +1570,14 @@ class ProductController extends Controller
                 $combinations = [];
 
                 foreach ($validated['variants'] as $index => $variantData) {
-                    $this->assertValidComparePrice(
-                        (float) $variantData['price'],
-                        isset($variantData['compare_price']) ? (float) $variantData['compare_price'] : null,
-                        "variants.{$index}.compare_price"
+                    $createdVariants->push(
+                        $this->createVariantForProduct(
+                            $product,
+                            $variantData,
+                            "variants.{$index}",
+                            $combinations
+                        )
                     );
-                    $attributeValueIds = array_map(
-                        'intval',
-                        $variantData['attribute_value_ids']
-                    );
-                    if (count($attributeValueIds) !== count(array_unique($attributeValueIds))) {
-                        throw ValidationException::withMessages([
-                            "variants.{$index}.attribute_value_ids" => [
-                                'Không được chọn trùng giá trị thuộc tính trong cùng một biến thể.',
-                            ],
-                        ]);
-                    }
-
-                    $attributeValues = AttributeValue::with('attribute')
-                        ->whereIn('id', $attributeValueIds)
-                        ->get();
-
-                    if ($attributeValues->count() !== count($attributeValueIds)) {
-                        throw ValidationException::withMessages([
-                            "variants.{$index}.attribute_value_ids" => [
-                                'Có giá trị thuộc tính không tồn tại.',
-                            ],
-                        ]);
-                    }
-
-                    if ($attributeValues->contains(fn ($value) => ! $value->is_active)) {
-                        throw ValidationException::withMessages([
-                            "variants.{$index}.attribute_value_ids" => [
-                                'Không thể sử dụng giá trị thuộc tính đã bị vô hiệu hóa.',
-                            ],
-                        ]);
-                    }
-
-                    // Mỗi biến thể chỉ được chọn một giá trị cho mỗi thuộc tính.
-                    $attributeIds = $attributeValues
-                        ->pluck('attribute_id');
-
-                    if ($attributeIds->unique()->count() !== $attributeIds->count()) {
-                        throw ValidationException::withMessages([
-                            "variants.{$index}.attribute_value_ids" => [
-                                'Một biến thể không được chọn nhiều giá trị của cùng một thuộc tính.',
-                            ],
-                        ]);
-                    }
-
-                    // Không cho phép hai biến thể có cùng tổ hợp thuộc tính.
-                    $combinationKey = $attributeValues
-                        ->pluck('id')
-                        ->sort()
-                        ->implode('-');
-
-                    if (isset($combinations[$combinationKey])) {
-                        throw ValidationException::withMessages([
-                            "variants.{$index}.attribute_value_ids" => [
-                                'Tổ hợp thuộc tính này đã được khai báo ở biến thể khác.',
-                            ],
-                        ]);
-                    }
-
-                    $combinations[$combinationKey] = true;
-
-                    // Sinh SKU riêng cho từng tổ hợp.
-                    $sku = $this->generateVariantSkuFromAttributes(
-                        $product,
-                        $attributeValues
-                    );
-
-                    // Tạo chuỗi mô tả tổ hợp thuộc tính.
-                    $optionSignature = $attributeValues
-                        ->map(fn ($value) => $value->attribute->name.': '.$value->value)
-                        ->implode(' | ');
-
-                    $variant = $product->variants()->create([
-                        'sku' => $sku,
-                        'option_signature' => $optionSignature,
-                        'price' => $variantData['price'],
-                        'compare_price' => $variantData['compare_price'] ?? null,
-                        'cost_price' => $variantData['cost_price'] ?? null,
-                        'status' => 'active',
-                    ]);
-
-                    // Đồng bộ cả attribute_id và attribute_value_id.
-                    $syncData = [];
-
-                    foreach ($attributeValues as $attributeValue) {
-                        $syncData[$attributeValue->id] = [
-                            'attribute_id' => $attributeValue->attribute_id,
-                        ];
-                    }
-
-                    $variant->attributeValues()->sync($syncData);
-
-                    // Tạo tồn kho riêng cho từng biến thể.
-                    $quantity = (int) ($variantData['quantity'] ?? 0);
-                    $minStock = (int) ($variantData['min_stock'] ?? 5);
-
-                    $variant->inventory()->create([
-                        'on_hand_quantity' => $quantity,
-                        'reserved_quantity' => 0,
-                        'min_stock' => $minStock,
-                    ]);
-
-                    if ($quantity > 0) {
-                        $this->createInventoryTransaction(
-                            $variant,
-                            $quantity,
-                            'import',
-                            $product->id,
-                            'Nhập tồn kho ban đầu khi tạo biến thể sản phẩm'
-                        );
-                    }
-
-                    $createdVariants->push($variant);
                 }
             } else {
                 // Tạo một biến thể mặc định từ dữ liệu hợp lệ (không gán giá hay tồn kho giả mặc định).
@@ -1562,6 +1727,27 @@ class ProductController extends Controller
             'variant_inventories' => 'sometimes|array|min:1',
             'variant_inventories.*.id' => 'required|integer|distinct|exists:product_variants,id',
             'variant_inventories.*.quantity' => 'required|integer|min:0',
+            'variant_updates' => 'sometimes|array',
+            'variant_updates.*.id' => 'required|integer|distinct|exists:product_variants,id',
+            'variant_updates.*.sku' => 'nullable|string|max:100',
+            'variant_updates.*.price' => 'required|numeric|min:0',
+            'variant_updates.*.compare_price' => 'nullable|numeric|min:0',
+            'variant_updates.*.cost_price' => 'nullable|numeric|min:0',
+            'variant_updates.*.quantity' => 'required|integer|min:0',
+            'variant_updates.*.is_active' => 'nullable|boolean',
+            'new_variants' => 'sometimes|array',
+            'new_variants.*.attribute_value_ids' => 'required_without:new_variants.*.attributes|array|min:1',
+            'new_variants.*.attribute_value_ids.*' => 'required|integer|exists:attribute_values,id',
+            'new_variants.*.attributes' => 'required_without:new_variants.*.attribute_value_ids|array|min:1',
+            'new_variants.*.attributes.*.name' => 'required_with:new_variants.*.attributes|string|max:100',
+            'new_variants.*.attributes.*.value' => 'required_with:new_variants.*.attributes|string|max:100',
+            'new_variants.*.sku' => 'nullable|string|max:100',
+            'new_variants.*.price' => 'required|numeric|min:0',
+            'new_variants.*.compare_price' => 'nullable|numeric|min:0',
+            'new_variants.*.cost_price' => 'nullable|numeric|min:0',
+            'new_variants.*.quantity' => 'nullable|integer|min:0',
+            'new_variants.*.min_stock' => 'nullable|integer|min:0',
+            'new_variants.*.is_active' => 'nullable|boolean',
             'specifications' => 'sometimes|array|max:50',
             'specifications.*.name' => 'required|string|max:255',
             'specifications.*.value' => 'required|string|max:1000',
@@ -1769,6 +1955,115 @@ class ProductController extends Controller
                         $difference > 0
                             ? 'Điều chỉnh tăng tồn kho khi cập nhật sản phẩm'
                             : 'Điều chỉnh giảm tồn kho khi cập nhật sản phẩm'
+                    );
+                }
+            }
+
+            if (array_key_exists('variant_updates', $validated)) {
+                foreach ($validated['variant_updates'] as $index => $variantInput) {
+                    $variant = $product->variants()
+                        ->whereKey($variantInput['id'])
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $variant) {
+                        throw ValidationException::withMessages([
+                            "variant_updates.{$index}.id" => ['Biến thể không thuộc sản phẩm này.'],
+                        ]);
+                    }
+
+                    $comparePrice = array_key_exists('compare_price', $variantInput) && $variantInput['compare_price'] !== null
+                        ? (float) $variantInput['compare_price']
+                        : null;
+                    $this->assertValidComparePrice(
+                        (float) $variantInput['price'],
+                        $comparePrice,
+                        "variant_updates.{$index}.compare_price"
+                    );
+
+                    $updateFields = [
+                        'price' => $variantInput['price'],
+                        'compare_price' => $comparePrice,
+                    ];
+
+                    if (array_key_exists('cost_price', $variantInput)) {
+                        $updateFields['cost_price'] = $variantInput['cost_price'];
+                    }
+
+                    if (! empty($variantInput['sku'])) {
+                        $normalizedSku = strtoupper(trim((string) $variantInput['sku']));
+                        $skuExists = ProductVariant::query()
+                            ->where('sku', $normalizedSku)
+                            ->where('id', '!=', $variant->id)
+                            ->exists();
+                        if ($skuExists) {
+                            throw ValidationException::withMessages([
+                                "variant_updates.{$index}.sku" => ["SKU \"{$normalizedSku}\" đã tồn tại."],
+                            ]);
+                        }
+                        $updateFields['sku'] = $normalizedSku;
+                    }
+
+                    if (array_key_exists('is_active', $variantInput) && $variantInput['is_active'] !== null) {
+                        $active = (bool) $variantInput['is_active'];
+                        $updateFields['is_active'] = $active;
+                        $updateFields['status'] = $active ? 'active' : 'inactive';
+                    }
+
+                    $variant->update($updateFields);
+
+                    $inventory = $variant->inventory()->lockForUpdate()->first();
+                    if (! $inventory) {
+                        $inventory = $variant->inventory()->create([
+                            'on_hand_quantity' => 0,
+                            'reserved_quantity' => 0,
+                            'min_stock' => 5,
+                        ]);
+                    }
+
+                    $newQuantity = (int) $variantInput['quantity'];
+                    $oldQuantity = (int) $inventory->on_hand_quantity;
+                    $reservedQuantity = (int) $inventory->reserved_quantity;
+                    if ($newQuantity < $reservedQuantity) {
+                        throw ValidationException::withMessages([
+                            "variant_updates.{$index}.quantity" => [
+                                'Tồn kho không được nhỏ hơn số lượng sản phẩm đang được giữ chỗ.',
+                            ],
+                        ]);
+                    }
+
+                    $difference = $newQuantity - $oldQuantity;
+                    if ($difference !== 0) {
+                        $inventory->update(['on_hand_quantity' => $newQuantity]);
+                        $this->createInventoryTransaction(
+                            $variant,
+                            abs($difference),
+                            $difference > 0 ? 'import' : 'export',
+                            $product->id,
+                            $difference > 0
+                                ? 'Điều chỉnh tăng tồn kho khi cập nhật biến thể'
+                                : 'Điều chỉnh giảm tồn kho khi cập nhật biến thể'
+                        );
+                    }
+                }
+            }
+
+            if (! empty($validated['new_variants'])) {
+                $existingCombinations = [];
+                $existingVariants = $product->variants()->with('attributeValues')->get();
+                foreach ($existingVariants as $existingVariant) {
+                    $key = $existingVariant->attributeValues->pluck('id')->sort()->implode('-');
+                    if ($key !== '') {
+                        $existingCombinations[$key] = true;
+                    }
+                }
+
+                foreach ($validated['new_variants'] as $index => $newVariantData) {
+                    $this->createVariantForProduct(
+                        $product,
+                        $newVariantData,
+                        "new_variants.{$index}",
+                        $existingCombinations
                     );
                 }
             }
