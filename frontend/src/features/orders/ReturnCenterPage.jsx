@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
-import Spinner from '../../components/common/Spinner'
+import { Spinner, Icon, Pagination } from '../../design-system'
 
 const STATUS_CONFIG = {
   pending: { label: 'Chờ duyệt', color: 'bg-amber-100 text-amber-800 border-amber-200' },
@@ -18,7 +18,7 @@ const STATUS_CONFIG = {
   cancelled: { label: 'Đã hủy', color: 'bg-gray-100 text-gray-700 border-gray-200' },
 }
 
-const STEPS = [
+const REFUND_STEPS = [
   { key: 'pending', label: 'Tiếp nhận' },
   { key: 'approved', label: 'Duyệt yêu cầu' },
   { key: 'shipping_back', label: 'Gửi hàng về' },
@@ -28,9 +28,35 @@ const STEPS = [
   { key: 'completed', label: 'Hoàn tất' },
 ]
 
+const REPLACEMENT_STEPS = [
+  { key: 'pending', label: 'Tiếp nhận' },
+  { key: 'approved', label: 'Duyệt yêu cầu' },
+  { key: 'shipping_back', label: 'Gửi hàng về' },
+  { key: 'received', label: 'Kho nhận hàng' },
+  { key: 'inspecting', label: 'Thẩm định' },
+  { key: 'completed', label: 'Hoàn tất' },
+]
+
+const CONDITION_LABELS = {
+  good: 'Tốt / Nguyên seal',
+  opened: 'Đã bóc hộp / sử dụng nhẹ',
+  damaged: 'Hư hỏng / trầy xước',
+  missing_accessory: 'Thiếu phụ kiện',
+  defective: 'Lỗi kỹ thuật',
+}
+
+const REFUND_METHOD_LABELS = {
+  original_gateway: 'Cổng thanh toán ban đầu',
+  bank_transfer: 'Chuyển khoản ngân hàng',
+  cash: 'Tiền mặt tại cửa hàng',
+  other: 'Khác',
+}
+
 export default function ReturnCenterPage() {
   const [rows, setRows] = useState([])
   const [statusFilter, setStatusFilter] = useState('all')
+  const [page, setPage] = useState(1)
+  const [lastPage, setLastPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [shippingDrafts, setShippingDrafts] = useState({})
   const [supplementDrafts, setSupplementDrafts] = useState({})
@@ -38,18 +64,22 @@ export default function ReturnCenterPage() {
   const [expandedHistories, setExpandedHistories] = useState({})
   const { showToast } = useToast()
 
-  const load = () => {
+  const load = (targetPage = page) => {
     setLoading(true)
     axiosClient
-      .get(EP.RETURNS, { params: { per_page: 50 } })
-      .then(({ data }) => setRows(data.data || []))
+      .get(EP.RETURNS, { params: { per_page: 20, page: targetPage } })
+      .then(({ data }) => {
+        setRows(data.data || [])
+        setPage(data.current_page || 1)
+        setLastPage(data.last_page || 1)
+      })
       .catch(() => showToast('Không tải được lịch sử đổi trả.', 'error'))
       .finally(() => setLoading(false))
   }
 
   useEffect(() => {
-    load()
-  }, [])
+    load(page)
+  }, [page])
 
   const updateDraft = (id, field, value) => {
     setShippingDrafts((old) => ({
@@ -150,12 +180,22 @@ export default function ReturnCenterPage() {
             Theo dõi tiến trình thẩm định, thông tin vận chuyển và kết quả giải quyết yêu cầu.
           </p>
         </div>
-        <Link
-          to="/orders"
-          className="text-xs px-3.5 py-2 rounded-xl border border-outline-variant font-semibold hover:bg-surface-container transition-colors"
-        >
-          ← Danh sách đơn hàng
-        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => load(page)}
+            className="text-xs px-3 py-2 rounded-xl border border-outline-variant font-semibold hover:bg-surface-container transition-colors flex items-center gap-1"
+          >
+            <Icon name="refresh" className="text-sm" />
+            Làm mới
+          </button>
+          <Link
+            to="/orders"
+            className="text-xs px-3.5 py-2 rounded-xl border border-outline-variant font-semibold hover:bg-surface-container transition-colors"
+          >
+            ← Danh sách đơn hàng
+          </Link>
+        </div>
       </div>
 
       {/* Status Filters */}
@@ -192,7 +232,7 @@ export default function ReturnCenterPage() {
       {/* List */}
       {filteredRows.length === 0 ? (
         <div className="rounded-2xl border border-outline-variant/20 bg-surface-container p-12 text-center space-y-3">
-          <span className="material-symbols-outlined text-5xl text-outline">assignment_return</span>
+          <Icon name="assignment_return" className="text-5xl text-outline" />
           <p className="font-semibold text-on-surface">Không có yêu cầu đổi trả nào</p>
           <p className="text-xs text-on-surface-variant">
             {statusFilter === 'all'
@@ -243,7 +283,11 @@ export default function ReturnCenterPage() {
                     </span>
                     {row.refund_amount > 0 && (
                       <span className="text-xs font-bold text-primary px-2.5 py-1 rounded-lg bg-primary/10">
-                        {row.refund_status === 'refunded' ? 'Đã hoàn:' : 'Ước tính hoàn:'}{' '}
+                        {row.refund_status === 'refunded'
+                          ? 'Đã hoàn:'
+                          : row.refund_status === 'processing'
+                          ? 'Đang hoàn:'
+                          : 'Ước tính hoàn:'}{' '}
                         {Number(row.refund_amount).toLocaleString('vi-VN')} đ
                       </span>
                     )}
@@ -251,49 +295,52 @@ export default function ReturnCenterPage() {
                 </div>
 
                 {/* Progress Stepper (if not rejected or cancelled) */}
-                {!isTerminal && (
-                  <div className="py-2 overflow-x-auto">
-                    <div className="flex items-center justify-between min-w-[500px] text-xs">
-                      {STEPS.map((step, idx) => {
-                        const stepOrder = ['pending', 'approved', 'shipping_back', 'received', 'inspecting', 'refunding', 'completed']
-                        const effectiveStatus = row.status === 'needs_info' ? 'pending' : row.status
-                        const currentIndex = stepOrder.indexOf(effectiveStatus)
-                        const isCurrent = effectiveStatus === step.key
-                        const isPast = currentIndex >= idx
+                {!isTerminal && (() => {
+                  const steps = row.return_type === 'replacement' ? REPLACEMENT_STEPS : REFUND_STEPS
+                  const stepOrder = steps.map((s) => s.key)
+                  const effectiveStatus = row.status === 'needs_info' ? 'pending' : row.status
+                  const currentIndex = stepOrder.indexOf(effectiveStatus)
+                  return (
+                    <div className="py-2 overflow-x-auto">
+                      <div className="flex items-center justify-between min-w-[500px] text-xs">
+                        {steps.map((step, idx) => {
+                          const isCurrent = effectiveStatus === step.key
+                          const isPast = currentIndex >= idx
 
-                        return (
-                          <div key={step.key} className="flex-1 flex flex-col items-center relative text-center">
-                            {idx > 0 && (
+                          return (
+                            <div key={step.key} className="flex-1 flex flex-col items-center relative text-center">
+                              {idx > 0 && (
+                                <div
+                                  className={`absolute top-2.5 -left-1/2 w-full h-0.5 ${
+                                    isPast ? 'bg-primary' : 'bg-outline-variant/30'
+                                  }`}
+                                />
+                              )}
                               <div
-                                className={`absolute top-2.5 -left-1/2 w-full h-0.5 ${
-                                  isPast ? 'bg-primary' : 'bg-outline-variant/30'
+                                className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[11px] z-10 transition-colors ${
+                                  isCurrent
+                                    ? 'bg-primary text-on-primary ring-4 ring-primary/20'
+                                    : isPast
+                                    ? 'bg-primary text-on-primary'
+                                    : 'bg-surface-container-high text-outline border border-outline-variant/40'
                                 }`}
-                              />
-                            )}
-                            <div
-                              className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[11px] z-10 transition-colors ${
-                                isCurrent
-                                  ? 'bg-primary text-on-primary ring-4 ring-primary/20'
-                                  : isPast
-                                  ? 'bg-primary text-on-primary'
-                                  : 'bg-surface-container-high text-outline border border-outline-variant/40'
-                              }`}
-                            >
-                              {isPast ? '✓' : idx + 1}
+                              >
+                                {isPast ? '✓' : idx + 1}
+                              </div>
+                              <span
+                                className={`mt-1 font-medium text-[11px] ${
+                                  isCurrent ? 'text-primary font-bold' : isPast ? 'text-on-surface' : 'text-outline'
+                                }`}
+                              >
+                                {step.label}
+                              </span>
                             </div>
-                            <span
-                              className={`mt-1 font-medium text-[11px] ${
-                                isCurrent ? 'text-primary font-bold' : isPast ? 'text-on-surface' : 'text-outline'
-                              }`}
-                            >
-                              {step.label}
-                            </span>
-                          </div>
-                        )
-                      })}
+                          )
+                        })}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )
+                })()}
 
                 {/* Returned Products */}
                 <div className="space-y-2">
@@ -316,7 +363,7 @@ export default function ReturnCenterPage() {
                           <p className="font-bold text-on-surface">SL trả: {line.quantity}</p>
                           {line.inspection_condition && (
                             <span className="text-[11px] text-primary font-medium">
-                              Tình trạng: {line.inspection_condition}
+                              Thẩm định: {CONDITION_LABELS[line.inspection_condition] || line.inspection_condition}
                             </span>
                           )}
                         </div>
@@ -352,6 +399,13 @@ export default function ReturnCenterPage() {
                     <p className="text-emerald-700 font-semibold">
                       <strong>Vận đơn gửi hàng đổi mới:</strong> {row.replacement_carrier} · Mã:{' '}
                       <span className="font-mono">{row.replacement_tracking_code}</span>
+                    </p>
+                  )}
+                  {row.refund_status === 'refunded' && row.refund_transaction_id && (
+                    <p className="text-primary font-semibold">
+                      <strong>Hoàn tiền thành công:</strong> {Number(row.refund_amount).toLocaleString('vi-VN')} đ ·{' '}
+                      {REFUND_METHOD_LABELS[row.refund_method] || row.refund_method} · Mã GD:{' '}
+                      <span className="font-mono">{row.refund_transaction_id}</span>
                     </p>
                   )}
                 </div>
@@ -390,9 +444,7 @@ export default function ReturnCenterPage() {
                     }`}
                   >
                     <p className="font-bold flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-sm">
-                        {row.status === 'rejected' ? 'error' : 'storefront'}
-                      </span>
+                      <Icon name={row.status === 'rejected' ? 'error' : 'storefront'} className="text-sm" />
                       Phản hồi từ cửa hàng:
                     </p>
                     <p className="whitespace-pre-wrap">{row.admin_note}</p>
@@ -403,7 +455,7 @@ export default function ReturnCenterPage() {
                 {row.status === 'approved' && (
                   <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 space-y-3">
                     <div className="flex items-center gap-2 text-primary font-bold text-xs">
-                      <span className="material-symbols-outlined text-sm">local_shipping</span>
+                      <Icon name="local_shipping" className="text-sm" />
                       Yêu cầu đã được duyệt — Vui lòng gửi sản phẩm về kho và cập nhật vận đơn
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -480,7 +532,7 @@ export default function ReturnCenterPage() {
                       disabled={submittingId === row.id}
                       className="text-xs font-semibold text-error hover:underline flex items-center gap-1"
                     >
-                      <span className="material-symbols-outlined text-sm">cancel</span>
+                      <Icon name="cancel" className="text-sm" />
                       Hủy yêu cầu đổi/trả này
                     </button>
                   </div>
@@ -493,9 +545,7 @@ export default function ReturnCenterPage() {
                       onClick={() => toggleHistory(row.id)}
                       className="text-xs font-semibold text-on-surface-variant hover:text-on-surface flex items-center gap-1"
                     >
-                      <span className="material-symbols-outlined text-sm">
-                        {expandedHistories[row.id] ? 'expand_less' : 'history'}
-                      </span>
+                      <Icon name={expandedHistories[row.id] ? 'expand_less' : 'history'} className="text-sm" />
                       {expandedHistories[row.id] ? 'Thu gọn lịch sử xử lý' : 'Xem lịch sử xử lý'}
                     </button>
 
@@ -521,6 +571,12 @@ export default function ReturnCenterPage() {
               </article>
             )
           })}
+        </div>
+      )}
+
+      {lastPage > 1 && (
+        <div className="pt-2 flex justify-center">
+          <Pagination currentPage={page} lastPage={lastPage} onPageChange={(p) => setPage(p)} />
         </div>
       )}
     </div>
