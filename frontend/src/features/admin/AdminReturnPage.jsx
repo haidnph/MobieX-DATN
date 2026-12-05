@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
 import EP from '../../api/endpoints'
 import { useToast } from '../../contexts/ToastContext'
-import { Spinner, Icon } from '../../design-system'
+import { Spinner, Icon, Pagination } from '../../design-system'
 
 const STATUS = {
   pending: { label: 'Chờ duyệt', color: 'bg-amber-100 text-amber-800 border-amber-200' },
@@ -24,6 +24,9 @@ export default function AdminReturnPage() {
   const [status, setStatus] = useState('')
   const [returnTypeFilter, setReturnTypeFilter] = useState('')
   const [keyword, setKeyword] = useState('')
+  const [page, setPage] = useState(1)
+  const [lastPage, setLastPage] = useState(1)
+  const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
 
@@ -49,7 +52,7 @@ export default function AdminReturnPage() {
 
   const { showToast } = useToast()
 
-  const load = () => {
+  const load = (targetPage = page) => {
     setLoading(true)
     axiosClient
       .get(EP.ADMIN_RETURNS, {
@@ -57,12 +60,16 @@ export default function AdminReturnPage() {
           status: status || undefined,
           return_type: returnTypeFilter || undefined,
           q: keyword || undefined,
-          per_page: 50,
+          per_page: 15,
+          page: targetPage,
         },
       })
       .then(({ data }) => {
         const list = data.data || []
         setRows(list)
+        setPage(data.current_page || 1)
+        setLastPage(data.last_page || 1)
+        setTotal(data.total ?? list.length)
         if (selected) {
           const fresh = list.find((r) => r.id === selected.id)
           if (fresh) openDetail(fresh.id)
@@ -73,8 +80,8 @@ export default function AdminReturnPage() {
   }
 
   useEffect(() => {
-    load()
-  }, [status, returnTypeFilter])
+    load(page)
+  }, [status, returnTypeFilter, page])
 
   const openDetail = async (id) => {
     try {
@@ -185,6 +192,10 @@ export default function AdminReturnPage() {
     if (isNaN(amt) || amt <= 0) {
       return showToast('Vui lòng nhập số tiền hoàn hợp lệ (> 0).', 'warning')
     }
+    const maxCap = selected.remaining_refundable ?? Number(selected.order?.total_amount || 0)
+    if (maxCap > 0 && amt > maxCap + 0.01) {
+      return showToast(`Số tiền hoàn vượt quá giới hạn còn lại của đơn hàng (${maxCap.toLocaleString('vi-VN')} đ).`, 'warning')
+    }
     if (!refundTxId.trim()) {
       return showToast('Vui lòng nhập mã giao dịch hoàn tiền hoặc mã tham chiếu chuyển khoản.', 'warning')
     }
@@ -218,10 +229,10 @@ export default function AdminReturnPage() {
           </p>
         </div>
         <button
-          onClick={load}
+          onClick={() => load(page)}
           className="text-xs px-3.5 py-2 rounded-xl border border-outline-variant hover:bg-surface-container font-semibold flex items-center gap-1.5 transition-colors"
         >
-          <span className="material-symbols-outlined text-sm">refresh</span>
+          <Icon name="refresh" className="text-sm" />
           Làm mới
         </button>
       </div>
@@ -232,12 +243,20 @@ export default function AdminReturnPage() {
           <input
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && load()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                if (page !== 1) setPage(1)
+                else load(1)
+              }
+            }}
             placeholder="Tìm theo mã RTN, mã đơn hàng, tên khách, email..."
             className="flex-1 rounded-xl border border-outline-variant bg-surface px-3.5 py-2 text-xs text-on-surface"
           />
           <button
-            onClick={load}
+            onClick={() => {
+              if (page !== 1) setPage(1)
+              else load(1)
+            }}
             className="rounded-xl bg-primary text-on-primary px-4 py-2 text-xs font-semibold hover:opacity-95"
           >
             Tìm
@@ -247,7 +266,10 @@ export default function AdminReturnPage() {
         <div className="md:col-span-4 flex gap-2">
           <select
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => {
+              setStatus(e.target.value)
+              setPage(1)
+            }}
             className="flex-1 rounded-xl border border-outline-variant bg-surface px-3 py-2 text-xs text-on-surface"
           >
             <option value="">Tất cả trạng thái</option>
@@ -262,7 +284,10 @@ export default function AdminReturnPage() {
         <div className="md:col-span-3">
           <select
             value={returnTypeFilter}
-            onChange={(e) => setReturnTypeFilter(e.target.value)}
+            onChange={(e) => {
+              setReturnTypeFilter(e.target.value)
+              setPage(1)
+            }}
             className="w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 text-xs text-on-surface"
           >
             <option value="">Tất cả loại yêu cầu</option>
@@ -277,7 +302,8 @@ export default function AdminReturnPage() {
         {/* Left: Request List */}
         <section className="rounded-2xl border border-outline-variant/20 bg-surface-container overflow-hidden">
           <div className="p-4 border-b border-outline-variant/15 font-semibold text-xs text-on-surface-variant flex items-center justify-between">
-            <span>Danh sách yêu cầu ({rows.length})</span>
+            <span>Danh sách yêu cầu ({total})</span>
+            {lastPage > 1 && <span>Trang {page}/{lastPage}</span>}
           </div>
 
           {loading ? (
@@ -328,13 +354,18 @@ export default function AdminReturnPage() {
               })}
             </div>
           )}
+          {lastPage > 1 && (
+            <div className="p-3 border-t border-outline-variant/15 flex justify-center">
+              <Pagination currentPage={page} lastPage={lastPage} onPageChange={(p) => setPage(p)} />
+            </div>
+          )}
         </section>
 
         {/* Right: Selected Details & Action Panel */}
         <section className="rounded-2xl border border-outline-variant/20 bg-surface-container p-5 md:p-6 space-y-6">
           {!selected ? (
             <div className="py-24 text-center space-y-2">
-              <span className="material-symbols-outlined text-5xl text-outline">touch_app</span>
+              <Icon name="touch_app" className="text-5xl text-outline" />
               <p className="text-sm font-semibold text-on-surface">Chưa chọn yêu cầu nào</p>
               <p className="text-xs text-on-surface-variant">Chọn một yêu cầu bên trái để xem chi tiết và xử lý.</p>
             </div>
@@ -365,12 +396,43 @@ export default function AdminReturnPage() {
                   </p>
                 </div>
 
-                <div className="text-right">
-                  <span className="text-xs font-bold px-3 py-1 rounded-lg bg-surface border border-outline-variant/30 text-on-surface">
+                <div className="text-right space-y-1">
+                  <span className="inline-block text-xs font-bold px-3 py-1 rounded-lg bg-surface border border-outline-variant/30 text-on-surface">
                     {selected.return_type === 'replacement' ? 'Phương án: Đổi hàng mới' : 'Phương án: Trả hàng & Hoàn tiền'}
                   </span>
+                  {selected.order && (
+                    <p className="text-[11px] text-on-surface-variant">
+                      Tổng đơn: <strong className="text-on-surface">{Number(selected.order.total_amount || 0).toLocaleString('vi-VN')} đ</strong>
+                      {' · '}TT: <span className="uppercase font-semibold">{selected.order.payment_method}</span>
+                      {' '}({selected.order.payment_status})
+                    </p>
+                  )}
                 </div>
               </div>
+
+              {/* Financial Summary Banner for Refunds */}
+              {selected.return_type === 'refund' && selected.order && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-3 rounded-xl bg-surface border border-outline-variant/20">
+                    <p className="text-[11px] text-on-surface-variant">Tổng thực trả đơn hàng</p>
+                    <p className="font-bold text-on-surface font-mono mt-0.5">
+                      {Number(selected.order.total_amount || 0).toLocaleString('vi-VN')} đ
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-surface border border-outline-variant/20">
+                    <p className="text-[11px] text-on-surface-variant">Đã hoàn trước đó</p>
+                    <p className="font-bold text-on-surface font-mono mt-0.5">
+                      {Number(selected.previously_refunded || 0).toLocaleString('vi-VN')} đ
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-primary/5 border border-primary/20">
+                    <p className="text-[11px] text-primary">Còn được phép hoàn tối đa</p>
+                    <p className="font-bold text-primary font-mono mt-0.5">
+                      {Number(selected.remaining_refundable ?? selected.order.total_amount ?? 0).toLocaleString('vi-VN')} đ
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* Items Table */}
               <div className="space-y-2">
@@ -434,17 +496,23 @@ export default function AdminReturnPage() {
                             </div>
 
                             <div className="sm:col-span-3 flex items-end pb-1.5">
-                              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-primary">
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(restockables[line.id])}
-                                  onChange={(e) =>
-                                    setRestockables((old) => ({ ...old, [line.id]: e.target.checked }))
-                                  }
-                                  className="rounded text-primary focus:ring-primary"
-                                />
-                                Nhập lại kho
-                              </label>
+                              {line.restocked_at ? (
+                                <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-1 rounded-lg">
+                                  Đã nhập lại kho
+                                </span>
+                              ) : (
+                                <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-primary">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(restockables[line.id])}
+                                    onChange={(e) =>
+                                      setRestockables((old) => ({ ...old, [line.id]: e.target.checked }))
+                                    }
+                                    className="rounded text-primary focus:ring-primary"
+                                  />
+                                  Nhập lại kho
+                                </label>
+                              )}
                             </div>
                           </div>
                         )}
@@ -606,13 +674,45 @@ export default function AdminReturnPage() {
                           required
                         />
                       </div>
-                      <button
-                        disabled={busy}
-                        onClick={handleSaveInspection}
-                        className="rounded-xl bg-surface-container-high border border-outline-variant px-4 py-2 text-xs font-bold hover:bg-surface-container-highest disabled:opacity-50"
-                      >
-                        Lưu kết quả thẩm định
-                      </button>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            disabled={busy}
+                            onClick={handleSaveInspection}
+                            className="rounded-xl bg-surface-container-high border border-outline-variant px-4 py-2 text-xs font-bold hover:bg-surface-container-highest disabled:opacity-50"
+                          >
+                            Lưu kết quả thẩm định
+                          </button>
+                          {selected.status === 'inspecting' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                if (!inspectionNote.trim() || inspectionNote.trim().length < 5) {
+                                  return showToast('Vui lòng nhập nội dung cần khách bổ sung vào ô kết quả thẩm định (tối thiểu 5 ký tự).', 'warning')
+                                }
+                                act(EP.ADMIN_RETURN_REQUEST_INFO(selected.id), { admin_note: inspectionNote.trim() })
+                              }}
+                              className="rounded-xl bg-amber-600 text-white px-4 py-2 text-xs font-bold hover:bg-amber-700 disabled:opacity-50"
+                            >
+                              Yêu cầu khách bổ sung
+                            </button>
+                          )}
+                          {['received', 'inspecting'].includes(selected.status) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                if (!inspectionNote.trim()) {
+                                  return showToast('Vui lòng nhập lý do từ chối vào ô kết quả thẩm định.', 'warning')
+                                }
+                                act(EP.ADMIN_RETURN_REJECT(selected.id), { admin_note: inspectionNote.trim() })
+                              }}
+                              className="rounded-xl bg-red-600 text-white px-4 py-2 text-xs font-bold hover:bg-red-700 disabled:opacity-50"
+                            >
+                              Từ chối sau thẩm định
+                            </button>
+                          )}
+                        </div>
                     </div>
 
                     {/* Complete resolution: Replacement or Refund */}
@@ -670,6 +770,11 @@ export default function AdminReturnPage() {
                         <p className="text-xs font-bold text-primary">
                           Xác nhận hoàn tiền cho đơn hàng:
                         </p>
+                        {refundMethod === 'original_gateway' && (
+                          <p className="text-[11px] text-on-surface-variant bg-surface p-2.5 rounded-lg border border-outline-variant/20">
+                            Lưu ý: Thực hiện giao dịch hoàn tiền trên cổng thanh toán (hoặc tab Thanh toán đơn hàng), sau đó nhập mã giao dịch đối soát bên dưới để xác nhận hoàn tất.
+                          </p>
+                        )}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                           <div>
                             <label className="block text-[11px] font-semibold text-on-surface mb-1">

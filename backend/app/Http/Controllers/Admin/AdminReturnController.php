@@ -70,6 +70,17 @@ class AdminReturnController extends Controller
             'histories.user:id,name',
         ])->findOrFail($id);
 
+        $previouslyRefunded = (float) ReturnRequest::query()
+            ->where('order_id', $return->order_id)
+            ->where('id', '!=', $return->id)
+            ->where('return_type', 'refund')
+            ->where('refund_status', 'refunded')
+            ->sum('refund_amount');
+
+        $orderTotal = (float) ($return->order?->total_amount ?? 0);
+        $return->setAttribute('previously_refunded', $previouslyRefunded);
+        $return->setAttribute('remaining_refundable', max(0, $orderTotal - $previouslyRefunded));
+
         return response()->json(['data' => $return]);
     }
 
@@ -82,7 +93,7 @@ class AdminReturnController extends Controller
             'admin_note' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $note = $validated['admin_note'] ?: 'Cửa hàng đã duyệt yêu cầu đổi/trả. Khách hàng vui lòng đóng gói và gửi sản phẩm về kho.';
+        $note = trim((string) ($validated['admin_note'] ?? '')) ?: 'Cửa hàng đã duyệt yêu cầu đổi/trả. Khách hàng vui lòng đóng gói và gửi sản phẩm về kho.';
 
         return $this->transition(
             $request,
@@ -145,7 +156,7 @@ class AdminReturnController extends Controller
             'admin_note' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $note = $validated['admin_note'] ?: 'Kho MobieX đã nhận được kiện hàng hoàn trả từ khách hàng. Bắt đầu thẩm định sản phẩm.';
+        $note = trim((string) ($validated['admin_note'] ?? '')) ?: 'Kho MobieX đã nhận được kiện hàng hoàn trả từ khách hàng. Bắt đầu thẩm định sản phẩm.';
 
         return $this->transition(
             $request,
