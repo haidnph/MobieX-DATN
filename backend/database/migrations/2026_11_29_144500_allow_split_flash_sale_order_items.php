@@ -14,8 +14,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('order_items', function (Blueprint $table) {
-            $table->dropUnique('uq_order_items_order_variant');
             $table->index(['order_id', 'product_variant_id'], 'idx_order_items_order_variant');
+            $table->dropUnique('uq_order_items_order_variant');
         });
     }
 
@@ -25,8 +25,8 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('order_items', function (Blueprint $table) {
-            $table->dropIndex('idx_order_items_order_variant');
             $table->unique(['order_id', 'product_variant_id'], 'uq_order_items_order_variant');
+            $table->dropIndex('idx_order_items_order_variant');
         });
     }
 };

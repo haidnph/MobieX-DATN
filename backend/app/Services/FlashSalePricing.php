@@ -46,11 +46,57 @@ class FlashSalePricing
             ->keyBy('product_variant_id');
     }
 
-    public function customerRemaining(FlashSaleItem $item, ?int $userId): int
-    {
-        if ($userId === null || $item->max_per_customer === null) {
+    public function customerRemaining(
+        FlashSaleItem $item,
+        ?int $userId,
+        ?string $guestPhone = null,
+        ?string $guestEmail = null,
+    ): int {
+        if ($item->max_per_customer === null) {
             return PHP_INT_MAX;
         }
+
+        if ($userId === null) {
+            $normalizedPhone = $guestPhone ? preg_replace('/^\+84/', '0', preg_replace('/\s+/', '', trim($guestPhone))) : null;
+            $normalizedEmail = $guestEmail ? strtolower(trim($guestEmail)) : null;
+
+            if (! $normalizedPhone && ! $normalizedEmail) {
+                return (int) $item->max_per_customer;
+            }
+
+            $used = OrderItem::query()
+                ->select('order_items.quantity')
+                ->join('orders', 'orders.id', '=', 'order_items.order_id')
+                ->where('flash_sale_id', $item->flash_sale_id)
+                ->where('order_items.product_variant_id', $item->product_variant_id)
+                ->where(function ($query) use ($normalizedPhone, $normalizedEmail): void {
+                    if ($normalizedPhone) {
+                        $query->where('orders.shipping_phone', $normalizedPhone)
+                            ->orWhere('orders.recipient_phone', $normalizedPhone);
+                    }
+                    if ($normalizedEmail) {
+                        if ($normalizedPhone) {
+                            $query->orWhereRaw('LOWER(orders.customer_email) = ?', [$normalizedEmail]);
+                        } else {
+                            $query->whereRaw('LOWER(orders.customer_email) = ?', [$normalizedEmail]);
+                        }
+                    }
+                })
+                ->where(function ($query): void {
+                    $query->whereIn('orders.flash_sale_reservation_status', ['reserved', 'consumed'])
+                        ->orWhere(function ($legacyQuery): void {
+                            $legacyQuery->whereNull('orders.flash_sale_reservation_status')
+                                ->where('orders.status', '!=', 'cancelled');
+                        });
+                })
+                ->orderBy('order_items.id')
+                ->lockForUpdate()
+                ->get()
+                ->sum('quantity');
+
+            return max(0, (int) $item->max_per_customer - (int) $used);
+        }
+
         $used = OrderItem::query()
             ->select('order_items.quantity')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')

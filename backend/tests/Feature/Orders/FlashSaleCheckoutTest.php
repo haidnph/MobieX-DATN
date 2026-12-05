@@ -314,6 +314,43 @@ class FlashSaleCheckoutTest extends TestCase
         ]);
     }
 
+    public function test_guest_checkout_enforces_max_per_customer_by_phone_and_email(): void
+    {
+        $this->saleItem->update([
+            'quantity_limit' => 5,
+            'max_per_customer' => 1,
+        ]);
+
+        // 1. First guest order succeeds at Flash Sale price
+        $first = $this->postJson('/api/orders', [
+            ...$this->checkoutPayload(),
+            'shipping_phone' => '0909111222',
+            'customer_email' => 'guest1@example.com',
+            'buy_now_variant_id' => $this->variant->id,
+            'buy_now_quantity' => 1,
+        ])->assertCreated();
+
+        $this->assertEquals(750000.0, (float) $first->json('data.subtotal'));
+
+        // 2. Second guest order with same phone is blocked from getting another Flash Sale slot
+        $this->postJson('/api/orders', [
+            ...$this->checkoutPayload(),
+            'shipping_phone' => '0909111222',
+            'customer_email' => 'other@example.com',
+            'buy_now_variant_id' => $this->variant->id,
+            'buy_now_quantity' => 1,
+        ])->assertUnprocessable();
+
+        // 3. Third guest order with different phone but same email (case-insensitive) is also blocked
+        $this->postJson('/api/orders', [
+            ...$this->checkoutPayload(),
+            'shipping_phone' => '0909888777',
+            'customer_email' => 'GUEST1@example.com',
+            'buy_now_variant_id' => $this->variant->id,
+            'buy_now_quantity' => 1,
+        ])->assertUnprocessable();
+    }
+
     private function putCartItem(int $quantity): void
     {
         $cart = Cart::firstOrCreate(['user_id' => $this->user->id], ['status' => 'active']);

@@ -892,7 +892,12 @@ class OrderController extends Controller
                             - (int) $flashSaleItem->quantity_reserved
                             - (int) $flashSaleItem->quantity_sold);
                     $remainingCustomerQuantity = app(FlashSalePricing::class)
-                        ->customerRemaining($flashSaleItem, (int) $userId);
+                        ->customerRemaining(
+                            $flashSaleItem,
+                            $userId !== null ? (int) $userId : null,
+                            $normalizedRecipientPhone ?: ($validated['shipping_phone'] ?? null),
+                            $customerEmail,
+                        );
                     $saleAvailable = max(0, min((int) $inventory->available_quantity, $remainingSaleQuantity, $remainingCustomerQuantity));
 
                     if ($itemTotalQty > $saleAvailable && empty($request->input('coupon_code')) && ! $request->boolean('allow_split') && ! $request->filled('expected_total') && ! $request->filled('expected_amount')) {

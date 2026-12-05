@@ -50,7 +50,10 @@ class AdminFlashSaleController extends Controller
                     ->whereHas('brand', fn ($b) => $b->where('is_active', true))
                     ->whereHas('category', fn ($c) => $c->where('is_active', true));
             })
-            ->with('product:id,name')
+            ->with([
+                'product:id,name',
+                'inventory:id,product_variant_id,on_hand_quantity,reserved_quantity',
+            ])
             ->orderBy('product_id')
             ->orderBy('id');
 

@@ -81,6 +81,9 @@ export default function AdminFlashSalesPage() {
 
   const [sales, setSales] = useState([])
   const [variants, setVariants] = useState([])
+  const [variantsLoading, setVariantsLoading] = useState(false)
+  const [variantsError, setVariantsError] = useState('')
+  const [editingVariantMap, setEditingVariantMap] = useState({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
@@ -128,25 +131,59 @@ export default function AdminFlashSalesPage() {
       .catch((error) => showToast(error.message || 'Không tải được chiến dịch Flash Sale.', 'error'))
       .finally(() => setLoading(false))
 
+  const loadVariants = async (search = '') => {
+    setVariantsLoading(true)
+    setVariantsError('')
+    try {
+      const { data } = await axiosClient.get(EP.ADMIN_FLASH_SALE_VARIANTS, {
+        params: {
+          per_page: 100,
+          search: search.trim() || undefined,
+        },
+      })
+      const rows = Array.isArray(data?.data) ? data.data : (data?.data?.data ?? [])
+      setVariants(rows)
+    } catch (error) {
+      const msg = error.message || 'Không tải được danh sách phiên bản sản phẩm.'
+      setVariantsError(msg)
+      showToast(msg, 'error')
+    } finally {
+      setVariantsLoading(false)
+    }
+  }
+
   useEffect(() => {
     loadSales()
-    if (canManage) {
-      axiosClient
-        .get(EP.ADMIN_FLASH_SALE_VARIANTS, { params: { per_page: 100 } })
-        .then(({ data }) => setVariants(data?.data?.data ?? []))
-        .catch((error) => showToast(error.message || 'Không tải được danh sách phiên bản sản phẩm.', 'error'))
-    }
   }, [])
+
+  useEffect(() => {
+    if (!canManage) return undefined
+    const timer = setTimeout(() => {
+      loadVariants(variantSearch)
+    }, variantSearch ? 250 : 0)
+    return () => clearTimeout(timer)
+  }, [canManage, variantSearch])
+
+  const allKnownVariants = useMemo(() => {
+    const map = new Map()
+    Object.values(editingVariantMap).forEach((v) => {
+      if (v?.id) map.set(String(v.id), v)
+    })
+    variants.forEach((v) => {
+      if (v?.id) map.set(String(v.id), v)
+    })
+    return Array.from(map.values())
+  }, [variants, editingVariantMap])
 
   const filteredVariants = useMemo(() => {
     const needle = variantSearch.trim().toLowerCase()
-    if (!needle) return variants
-    return variants.filter((variant) =>
+    if (!needle) return allKnownVariants
+    return allKnownVariants.filter((variant) =>
       `${variant.product?.name ?? ''} ${variant.sku ?? ''} ${variant.option_signature ?? ''}`
         .toLowerCase()
         .includes(needle),
     )
-  }, [variantSearch, variants])
+  }, [variantSearch, allKnownVariants])
 
   const activeCount = sales.filter((sale) => sale.status === 'active').length
   const upcomingCount = sales.filter((sale) => sale.status === 'scheduled').length
@@ -154,6 +191,7 @@ export default function AdminFlashSalesPage() {
   const startCreate = () => {
     setEditingId(null)
     setOriginalItems('')
+    setEditingVariantMap({})
     setForm({
       ...EMPTY_FORM,
       items: [{ product_variant_id: '', sale_price: '', quantity_limit: '', max_per_customer: '1' }],
@@ -161,13 +199,20 @@ export default function AdminFlashSalesPage() {
   }
 
   const startEdit = (sale) => {
-    const items = (sale.items ?? []).map((item) => ({
-      product_variant_id: String(item.product_variant_id),
-      sale_price: String(item.sale_price),
-      quantity_limit: item.quantity_limit == null ? '' : String(item.quantity_limit),
-      max_per_customer: item.max_per_customer == null ? '' : String(item.max_per_customer),
-    }))
+    const vMap = {}
+    const items = (sale.items ?? []).map((item) => {
+      if (item.variant) {
+        vMap[String(item.product_variant_id)] = item.variant
+      }
+      return {
+        product_variant_id: String(item.product_variant_id),
+        sale_price: String(item.sale_price),
+        quantity_limit: item.quantity_limit == null ? '' : String(item.quantity_limit),
+        max_per_customer: item.max_per_customer == null ? '' : String(item.max_per_customer),
+      }
+    })
     setEditingId(sale.id)
+    setEditingVariantMap(vMap)
     setOriginalItems(JSON.stringify(items))
     setForm({
       name: sale.name,
@@ -208,6 +253,15 @@ export default function AdminFlashSalesPage() {
   }
 
   const updateItem = (index, field, value) => {
+    if (field === 'product_variant_id' && value) {
+      const duplicate = form.items.some(
+        (other, idx) => idx !== index && String(other.product_variant_id) === String(value),
+      )
+      if (duplicate) {
+        showToast('Phiên bản này đã được thêm trong chiến dịch. Không thể chọn trùng.', 'warning')
+        return
+      }
+    }
     setForm((current) => ({
       ...current,
       items: current.items.map((item, itemIndex) => (itemIndex === index ? { ...item, [field]: value } : item)),
@@ -216,6 +270,67 @@ export default function AdminFlashSalesPage() {
 
   const save = async (event) => {
     event.preventDefault()
+
+    if (form.start_at && form.end_at && new Date(form.end_at).getTime() <= new Date(form.start_at).getTime()) {
+      showToast('Thời điểm kết thúc phải sau thời điểm bắt đầu.', 'warning')
+      return
+    }
+    if (!form.items.length) {
+      showToast('Vui lòng thêm ít nhất 1 phiên bản sản phẩm.', 'warning')
+      return
+    }
+
+    const seenVariantIds = new Set()
+    for (let i = 0; i < form.items.length; i += 1) {
+      const row = form.items[i]
+      if (!row.product_variant_id) {
+        showToast(`Dòng #${i + 1}: Vui lòng chọn phiên bản sản phẩm.`, 'warning')
+        return
+      }
+      if (seenVariantIds.has(String(row.product_variant_id))) {
+        showToast('Không được thêm trùng cùng một phiên bản trong chiến dịch.', 'warning')
+        return
+      }
+      seenVariantIds.add(String(row.product_variant_id))
+
+      const salePrice = Number(row.sale_price)
+      if (!Number.isFinite(salePrice) || salePrice <= 0 || !Number.isInteger(salePrice)) {
+        showToast(`Dòng #${i + 1}: Giá Flash Sale phải là số nguyên dương hợp lệ.`, 'warning')
+        return
+      }
+      const matchedVariant = allKnownVariants.find((v) => String(v.id) === String(row.product_variant_id))
+      if (matchedVariant && salePrice >= Number(matchedVariant.price)) {
+        showToast(
+          `Dòng #${i + 1}: Giá Flash Sale (${formatCurrencyVND(salePrice)}) phải thấp hơn giá gốc (${formatCurrencyVND(matchedVariant.price)}).`,
+          'warning',
+        )
+        return
+      }
+      if (row.quantity_limit !== '') {
+        const qtyLimit = Number(row.quantity_limit)
+        if (!Number.isInteger(qtyLimit) || qtyLimit < 1) {
+          showToast(`Dòng #${i + 1}: Quota tổng phải là số nguyên >= 1 hoặc để trống.`, 'warning')
+          return
+        }
+        const avail = matchedVariant?.inventory?.available_quantity
+        if (avail !== undefined && qtyLimit > Number(avail)) {
+          showToast(`Dòng #${i + 1}: Quota tổng (${qtyLimit}) không được vượt quá tồn khả dụng (${avail}).`, 'warning')
+          return
+        }
+      }
+      if (row.max_per_customer !== '') {
+        const maxCust = Number(row.max_per_customer)
+        if (!Number.isInteger(maxCust) || maxCust < 1) {
+          showToast(`Dòng #${i + 1}: Max / khách phải là số nguyên >= 1 hoặc để trống.`, 'warning')
+          return
+        }
+        if (row.quantity_limit !== '' && maxCust > Number(row.quantity_limit)) {
+          showToast(`Dòng #${i + 1}: Giới hạn mỗi khách (${maxCust}) không được vượt quá quota tổng (${row.quantity_limit}).`, 'warning')
+          return
+        }
+      }
+    }
+
     setSaving(true)
     try {
       const normalizedItems = form.items.map((item) => ({
@@ -442,16 +557,48 @@ export default function AdminFlashSalesPage() {
               </Button>
             </div>
 
-            <div className="max-w-md">
-              <Input
-                placeholder="Lọc nhanh phiên bản theo tên sản phẩm hoặc SKU..."
-                value={variantSearch}
-                onChange={(e) => setVariantSearch(e.target.value)}
-              />
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="max-w-md flex-1 min-w-[260px]">
+                <Input
+                  placeholder="Lọc nhanh phiên bản theo tên sản phẩm hoặc SKU..."
+                  value={variantSearch}
+                  onChange={(e) => setVariantSearch(e.target.value)}
+                />
+              </div>
+              {variantsLoading && (
+                <span className="text-xs text-on-surface-variant flex items-center gap-1.5">
+                  <Spinner size="sm" /> Đang tải phiên bản...
+                </span>
+              )}
+              {!variantsLoading && variantsError && (
+                <div className="flex items-center gap-2 text-xs text-error">
+                  <span>{variantsError}</span>
+                  <button
+                    type="button"
+                    onClick={() => loadVariants(variantSearch)}
+                    className="underline font-semibold cursor-pointer"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              )}
+              {!variantsLoading && !variantsError && filteredVariants.length === 0 && (
+                <span className="text-xs text-on-surface-variant">
+                  Không tìm thấy phiên bản sản phẩm phù hợp.
+                </span>
+              )}
             </div>
 
             <div className="space-y-3">
-              {form.items.map((item, index) => (
+              {form.items.map((item, index) => {
+                const selectedVariant = allKnownVariants.find((v) => String(v.id) === String(item.product_variant_id))
+                const otherSelectedIds = new Set(
+                  form.items
+                    .filter((_, idx) => idx !== index)
+                    .map((other) => String(other.product_variant_id))
+                    .filter(Boolean),
+                )
+                return (
                 <div
                   key={index}
                   className="grid gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low p-4 md:grid-cols-[2fr_1fr_1fr_1fr_auto] items-end"
@@ -466,23 +613,43 @@ export default function AdminFlashSalesPage() {
                       value={item.product_variant_id}
                       onChange={(e) => updateItem(index, 'product_variant_id', e.target.value)}
                     >
-                      <option value="">Chọn phiên bản</option>
-                      {filteredVariants.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.product?.name} · {v.option_signature || v.sku} · {formatCurrencyVND(v.price)}
-                        </option>
-                      ))}
+                      <option value="">
+                        {variantsLoading
+                          ? 'Đang tải danh sách phiên bản...'
+                          : filteredVariants.length === 0
+                          ? 'Không có phiên bản khả dụng'
+                          : 'Chọn phiên bản'}
+                      </option>
+                      {filteredVariants.map((v) => {
+                        const isTaken = otherSelectedIds.has(String(v.id))
+                        const stockQty = v.inventory?.available_quantity
+                        const stockText = stockQty !== undefined ? ` · Tồn: ${stockQty}` : ''
+                        return (
+                          <option key={v.id} value={v.id} disabled={isTaken}>
+                            {v.product?.name} · {v.option_signature || v.sku} · {formatCurrencyVND(v.price)}{stockText}{isTaken ? ' (Đã chọn)' : ''}
+                          </option>
+                        )
+                      })}
                     </select>
                   </div>
 
-                  <Input
-                    label="Giá Sale (VNĐ)"
-                    type="number"
-                    min="1"
-                    required
-                    value={item.sale_price}
-                    onChange={(e) => updateItem(index, 'sale_price', e.target.value)}
-                  />
+                  <div>
+                    <Input
+                      label="Giá Sale (VNĐ)"
+                      type="number"
+                      min="1"
+                      required
+                      value={item.sale_price}
+                      onChange={(e) => updateItem(index, 'sale_price', e.target.value)}
+                    />
+                    {selectedVariant && Number(item.sale_price) > 0 && (
+                      <p className={`text-[11px] mt-1 ${Number(item.sale_price) >= Number(selectedVariant.price) ? 'text-error font-semibold' : 'text-secondary'}`}>
+                        {Number(item.sale_price) >= Number(selectedVariant.price)
+                          ? `Phải nhỏ hơn giá gốc ${formatCurrencyVND(selectedVariant.price)}`
+                          : `Giảm ${Math.round(((Number(selectedVariant.price) - Number(item.sale_price)) / Number(selectedVariant.price)) * 100)}% so với ${formatCurrencyVND(selectedVariant.price)}`}
+                      </p>
+                    )}
+                  </div>
                   <Input
                     label="Quota tổng (trống = vô hạn)"
                     type="number"
@@ -511,7 +678,8 @@ export default function AdminFlashSalesPage() {
                     <Icon name="delete" size="sm" />
                   </button>
                 </div>
-              ))}
+                )
+              })}
             </div>
           </div>
 
